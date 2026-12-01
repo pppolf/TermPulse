@@ -96,13 +96,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Optional Apple notarization / code signing secrets
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: v__VERSION__
           releaseName: "TermPulse v__VERSION__"
@@ -162,7 +155,7 @@ jobs:
           ASSETS_DIR="${WORK_DIR}/${RELEASE_TAG}"
           mkdir -p "${ASSETS_DIR}"
 
-          gh release download "${RELEASE_TAG}" --dir "${ASSETS_DIR}"
+          gh release download "${RELEASE_TAG}" --dir "${ASSETS_DIR}" --clobber
 
           BASE_URL="${DEPLOY_BASE_URL:-https://yanghyy.com/termpulse/releases}"
           BASE_URL="${BASE_URL%/}"
