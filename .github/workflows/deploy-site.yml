@@ -1,0 +1,77 @@
+name: Deploy Download Portal Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/deploy-site.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-site:
+    name: Sync site/ to Cloud Portal
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync static portal with cache-busting revision
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SITE_DIR: ${{ secrets.DEPLOY_SITE_DIR }}
+          ASSET_REV: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEPLOY_SSH_KEY:-}" || -z "${DEPLOY_HOST:-}" ]]; then
+            echo "DEPLOY_SSH_KEY / DEPLOY_HOST not configured; skipping portal site sync."
+            exit 0
+          fi
+
+          SSH_USER="${DEPLOY_USER:-termpulse-deploy}"
+          REMOTE_SITE_DIR="${DEPLOY_SITE_DIR:-/var/www/termpulse-site}"
+          SHORT_REV="${ASSET_REV:0:8}"
+
+          STAGE_DIR="$(mktemp -d)"
+          trap 'rm -rf "${STAGE_DIR}" "${HOME}/.ssh/deploy_key"' EXIT
+          cp -a site/. "${STAGE_DIR}/"
+
+          # Stamp styles.css & app.js query revision so Cloudflare/browser caches update immediately
+          python3 - "${STAGE_DIR}/index.html" "${SHORT_REV}" <<'PY'
+          import re, sys
+
+          path, rev = sys.argv[1], sys.argv[2]
+          with open(path, "r", encoding="utf-8") as f:
+              html = f.read()
+
+          html = re.sub(
+              r'(\./(?:styles\.css|app\.js))(?:\?v=[^"\']*)?',
+              rf'\1?v={rev}',
+              html,
+          )
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(html)
+          PY
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if ! ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1; then
+            echo "::error::DEPLOY_SSH_KEY is not a valid OpenSSH private key."
+            exit 1
+          fi
+          ssh-keyscan -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          SSH_OPTS="-i ${HOME}/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
+          ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "mkdir -p '${REMOTE_SITE_DIR}'"
+          rsync -avz --chmod=F644,D755 -e "ssh ${SSH_OPTS}" "${STAGE_DIR}/" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_SITE_DIR}/"
+          echo "Portal site synced to ${DEPLOY_HOST}:${REMOTE_SITE_DIR} (rev=${SHORT_REV})"
