@@ -1,0 +1,134 @@
+name: Mobile Build (Android APK & iOS Check)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Android APK build mode (debug = ready to sideload; release = unsigned/signed release)"
+        required: false
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "src-tauri/capabilities/mobile.json"
+      - "src-tauri/Info.ios.plist"
+      - ".github/workflows/build-mobile.yml"
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build Android ARM64 APK
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-arm64
+
+      - name: Configure Android SDK & NDK environment
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [[ ! -d "${SDK_ROOT}" ]]; then
+            echo "::error::ANDROID_HOME not found at ${SDK_ROOT}"
+            exit 1
+          fi
+          NDK_ROOT="$(ls -d "${SDK_ROOT}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "${NDK_ROOT}" ]]; then
+            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+            NDK_ROOT="${SDK_ROOT}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "NDK_HOME=${NDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_HOME=${NDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "Resolved ANDROID_HOME=${SDK_ROOT}, NDK_HOME=${NDK_ROOT}"
+
+      - name: Install frontend dependencies and build dist
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Initialize Android project and apply TermPulse native overlay
+        run: |
+          set -euo pipefail
+          node mobile/android/apply-android-overlay.mjs --enable-mobile-crate-types
+          pnpm tauri android init --ci --skip-targets-install
+          node mobile/android/apply-android-overlay.mjs
+
+      - name: Build Android ARM64 APK
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'debug' }}
+        run: |
+          set -euo pipefail
+          if [[ "${BUILD_MODE}" == "release" ]]; then
+            pnpm tauri android build --apk --target aarch64 --ci
+          else
+            pnpm tauri android build --apk --debug --target aarch64 --ci
+          fi
+
+      - name: Collect built APK artifact
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-artifacts
+          APK_PATH="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          if [[ -z "${APK_PATH}" ]]; then
+            echo "::error::No APK produced under src-tauri/gen/android/app/build/outputs/apk"
+            exit 1
+          fi
+          cp "${APK_PATH}" "mobile-artifacts/TermPulse-android-arm64.apk"
+          ls -lh mobile-artifacts/
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TermPulse-android-arm64-apk
+          path: mobile-artifacts/TermPulse-android-arm64.apk
+          retention-days: 14
+
+  ios-core-check:
+    name: Verify iOS ARM64 Rust Core Compilation
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-arm64
+
+      - name: Check ssh-core compiles for aarch64-apple-ios (iOS Keychain + russh + SQLite)
+        run: cargo check -p ssh-core --target aarch64-apple-ios

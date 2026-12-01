@@ -21,6 +21,7 @@ import {
   Globe,
   History,
   KeyRound,
+  MoreVertical,
   Pencil,
   Plus,
   Rows2,
@@ -34,7 +35,19 @@ import {
   Zap,
 } from "@lucide/vue";
 
+const props = withDefaults(
+  defineProps<{
+    mobileMode?: boolean;
+    mode?: "hosts" | "monitor";
+  }>(),
+  {
+    mobileMode: false,
+    mode: undefined,
+  },
+);
+
 const emit = defineEmits<{
+  "update:mode": [mode: "hosts" | "monitor"];
   connectHost: [host: HostConfig];
   connectHostSplit: [host: HostConfig, direction: SplitDirection];
   newHost: [groupId?: string | null];
@@ -52,7 +65,14 @@ const emit = defineEmits<{
 const hostsStore = useHostsStore();
 const sessionsStore = useSessionsStore();
 const hostMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
-const sidebarMode = ref<"hosts" | "monitor">("hosts");
+const internalMode = ref<"hosts" | "monitor">("hosts");
+const sidebarMode = computed<"hosts" | "monitor">({
+  get: () => props.mode ?? internalMode.value,
+  set: (val) => {
+    internalMode.value = val;
+    emit("update:mode", val);
+  },
+});
 const collapsedGroups = ref<Record<string, boolean>>({});
 const newGroupName = ref("");
 const addingGroup = ref(false);
@@ -197,15 +217,17 @@ watch(
     clearPollTimer();
     telemetryReqSeq += 1;
     if (sid && state === "connected") {
-      // Automatically surface live server metrics & services when a new connection succeeds
+      // Automatically surface live server metrics & services when a new connection succeeds on desktop
       if (!seenConnectedSessionIds.has(sid)) {
         seenConnectedSessionIds.add(sid);
-        sidebarMode.value = "monitor";
+        if (!props.mobileMode) {
+          sidebarMode.value = "monitor";
+        }
       }
       if (!paused) {
         void pollActiveTelemetry(true);
       }
-    } else if (sessionsStore.tabs.length === 0) {
+    } else if (sessionsStore.tabs.length === 0 && !props.mobileMode) {
       sidebarMode.value = "hosts";
     }
   },
@@ -311,8 +333,12 @@ function meterLevel(value: number): string | undefined {
 </script>
 
 <template>
-  <aside class="host-sidebar" aria-label="主机与服务器监控侧边栏">
-    <div class="sidebar-top">
+  <aside
+    class="host-sidebar"
+    :class="{ 'is-mobile': props.mobileMode }"
+    aria-label="主机与服务器监控侧边栏"
+  >
+    <div v-if="!props.mobileMode" class="sidebar-top">
       <div
         class="segmented segmented-block sidebar-tabs"
         role="tablist"
@@ -550,23 +576,35 @@ function meterLevel(value: number): string | undefined {
               </button>
               <div class="row-ops">
                 <button
+                  v-if="props.mobileMode"
                   type="button"
-                  class="op-btn"
-                  title="编辑主机"
-                  aria-label="编辑主机"
-                  @click="emit('editHost', host)"
+                  class="op-btn op-btn-more"
+                  title="主机操作菜单"
+                  :aria-label="`${host.name} 更多操作`"
+                  @click="openHostContextMenu($event, host)"
                 >
-                  <Pencil :size="13" />
+                  <MoreVertical :size="16" />
                 </button>
-                <button
-                  type="button"
-                  class="op-btn danger"
-                  title="删除主机"
-                  aria-label="删除主机"
-                  @click="handleDeleteHost(host)"
-                >
-                  <Trash2 :size="13" />
-                </button>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="op-btn"
+                    title="编辑主机"
+                    aria-label="编辑主机"
+                    @click="emit('editHost', host)"
+                  >
+                    <Pencil :size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="op-btn danger"
+                    title="删除主机"
+                    aria-label="删除主机"
+                    @click="handleDeleteHost(host)"
+                  >
+                    <Trash2 :size="13" />
+                  </button>
+                </template>
               </div>
             </li>
             <li v-if="hostsInGroup(group.id).length === 0" class="group-empty">
@@ -633,23 +671,35 @@ function meterLevel(value: number): string | undefined {
               </button>
               <div class="row-ops">
                 <button
+                  v-if="props.mobileMode"
                   type="button"
-                  class="op-btn"
-                  title="编辑主机"
-                  aria-label="编辑主机"
-                  @click="emit('editHost', host)"
+                  class="op-btn op-btn-more"
+                  title="主机操作菜单"
+                  :aria-label="`${host.name} 更多操作`"
+                  @click="openHostContextMenu($event, host)"
                 >
-                  <Pencil :size="13" />
+                  <MoreVertical :size="16" />
                 </button>
-                <button
-                  type="button"
-                  class="op-btn danger"
-                  title="删除主机"
-                  aria-label="删除主机"
-                  @click="handleDeleteHost(host)"
-                >
-                  <Trash2 :size="13" />
-                </button>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="op-btn"
+                    title="编辑主机"
+                    aria-label="编辑主机"
+                    @click="emit('editHost', host)"
+                  >
+                    <Pencil :size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="op-btn danger"
+                    title="删除主机"
+                    aria-label="删除主机"
+                    @click="handleDeleteHost(host)"
+                  >
+                    <Trash2 :size="13" />
+                  </button>
+                </template>
               </div>
             </li>
           </ul>
@@ -1262,5 +1312,74 @@ function meterLevel(value: number): string | undefined {
   font-weight: 600;
   line-height: 14px;
   text-align: center;
+}
+
+/* ---------- Mobile full-screen hosts / monitor adaptation ---------- */
+.host-sidebar.is-mobile {
+  width: 100%;
+  flex: 1 1 auto;
+  border-inline-end: 0;
+}
+
+.host-sidebar.is-mobile .sidebar-header {
+  padding: 10px 10px 6px 14px;
+}
+
+.host-sidebar.is-mobile .search-wrap {
+  padding: 2px 12px 10px;
+}
+
+.host-sidebar.is-mobile .search-wrap input {
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.host-sidebar.is-mobile .tree-scroll {
+  padding: 2px 10px 14px;
+}
+
+.host-sidebar.is-mobile .group-header {
+  height: 38px;
+}
+
+.host-sidebar.is-mobile .host-main-btn {
+  min-height: 54px;
+  padding: 8px 6px 8px 10px;
+  gap: 12px;
+}
+
+.host-sidebar.is-mobile .host-avatar {
+  width: 36px;
+  height: 36px;
+  font-size: var(--fs-md);
+}
+
+.host-sidebar.is-mobile .host-name {
+  font-size: var(--fs-lg);
+}
+
+.host-sidebar.is-mobile .row-ops {
+  opacity: 1;
+}
+
+.host-sidebar.is-mobile .op-btn {
+  width: 38px;
+  height: 38px;
+}
+
+.host-sidebar.is-mobile .sidebar-footer {
+  padding: 8px 12px;
+  gap: 6px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .row-ops {
+    opacity: 1;
+  }
+
+  .op-btn {
+    width: 36px;
+    height: 36px;
+  }
 }
 </style>

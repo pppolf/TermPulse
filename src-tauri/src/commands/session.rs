@@ -681,6 +681,45 @@ pub async fn session_disconnect(
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionProbeResult {
+    pub alive: bool,
+    pub reason: Option<String>,
+}
+
+#[tauri::command]
+pub async fn session_probe(
+    session_id: String,
+    timeout_ms: Option<u64>,
+    state: State<'_, AppState>,
+) -> Result<SessionProbeResult, ErrorPayload> {
+    let managed = state.sessions.read().await.get(&session_id).cloned();
+    let Some(managed) = managed else {
+        return Ok(SessionProbeResult {
+            alive: false,
+            reason: Some("会话已关闭或已被系统回收".into()),
+        });
+    };
+
+    let timeout = Duration::from_millis(timeout_ms.unwrap_or(3000).clamp(500, 10_000));
+    let alive = managed.ssh.probe_alive(timeout).await;
+    if !alive {
+        if let Some(removed) = state.sessions.write().await.remove(&session_id) {
+            removed.forwards.stop_all().await;
+            let _ = removed.ssh.disconnect();
+        }
+        return Ok(SessionProbeResult {
+            alive: false,
+            reason: Some("网络切换或后台休眠导致 SSH 连接中断".into()),
+        });
+    }
+    Ok(SessionProbeResult {
+        alive: true,
+        reason: None,
+    })
+}
+
 #[tauri::command]
 pub async fn session_telemetry(
     session_id: String,

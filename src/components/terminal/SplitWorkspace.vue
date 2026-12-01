@@ -23,10 +23,21 @@ import {
   type SplitDirection,
   type SplitterBar,
 } from "@/utils/paneTree";
+import type { StickyModifierState } from "@/utils/mobileKeys";
 
-const props = defineProps<{
-  setTerminalRef: (tabId: string, el: unknown) => void;
-}>();
+const props = withDefaults(
+  defineProps<{
+    setTerminalRef: (tabId: string, el: unknown) => void;
+    isMobile?: boolean;
+    workspaceVisible?: boolean;
+    stickyModifiers?: StickyModifierState;
+  }>(),
+  {
+    isMobile: false,
+    workspaceVisible: true,
+    stickyModifiers: () => ({ ctrl: "off", alt: "off" }),
+  },
+);
 
 const emit = defineEmits<{
   terminalData: [tab: SessionTab, text: string];
@@ -35,6 +46,7 @@ const emit = defineEmits<{
   closePane: [tab: SessionTab];
   reconnectPane: [tab: SessionTab];
   openPortForwards: [tab: SessionTab];
+  consumeModifiers: [consumed: { ctrl: boolean; alt: boolean }];
 }>();
 
 const hostsStore = useHostsStore();
@@ -57,6 +69,30 @@ const layout = computed(() => {
   }
   const allRects = computePaneRects(ws.root);
   const paneCount = allRects.length;
+
+  // On phone screens, render the focused pane full-bleed for touch readability
+  // while keeping sibling panes mounted (v-show) with zero scrollback loss.
+  if (props.isMobile) {
+    const focusId = allRects.some((r) => r.tabId === ws.focusedTabId)
+      ? ws.focusedTabId
+      : allRects[0]?.tabId;
+    const singleMap = new Map<string, PaneRect>();
+    if (focusId) {
+      singleMap.set(focusId, {
+        tabId: focusId,
+        left: 0,
+        top: 0,
+        width: 100,
+        height: 100,
+      });
+    }
+    return {
+      rects: singleMap,
+      splitters: [] as SplitterBar[],
+      paneCount: 1,
+      zoomed: false,
+    };
+  }
 
   if (ws.zoomedTabId && allRects.some((r) => r.tabId === ws.zoomedTabId)) {
     const zoomedMap = new Map<string, PaneRect>([
@@ -326,7 +362,7 @@ function splitterStyle(bar: SplitterBar) {
         <div class="pane-terminal-body">
           <TerminalView
             :ref="(el) => props.setTerminalRef(tab.tabId, el)"
-            :visible="layout.rects.has(tab.tabId)"
+            :visible="props.workspaceVisible && layout.rects.has(tab.tabId)"
             :font-size="hostsStore.settings.fontSize"
             :scrollback="hostsStore.settings.scrollback"
             :theme-id="hostsStore.settings.terminalTheme"
@@ -336,6 +372,8 @@ function splitterStyle(bar: SplitterBar) {
             :enable-inline-popup="hostsStore.settings.enableInlinePopup"
             :copy-on-select="hostsStore.settings.copyOnSelect"
             :right-click-paste="hostsStore.settings.rightClickPaste"
+            :is-mobile="props.isMobile"
+            :sticky-modifiers="props.stickyModifiers"
             :session-id="tab.sessionId"
             :host-id="tab.hostId"
             :username="tab.username"
@@ -350,6 +388,7 @@ function splitterStyle(bar: SplitterBar) {
             @split-right="emit('splitPane', tab, 'horizontal')"
             @split-down="emit('splitPane', tab, 'vertical')"
             @open-port-forwards="emit('openPortForwards', tab)"
+            @consume-modifiers="(c) => emit('consumeModifiers', c)"
           />
         </div>
       </div>

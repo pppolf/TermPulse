@@ -1,4 +1,5 @@
 mod commands;
+mod mobile_fs;
 mod state;
 
 use serde::Serialize;
@@ -22,12 +23,13 @@ use crate::commands::host::{
 };
 use crate::commands::session::{
     session_ack, session_auth_reply, session_connect, session_disconnect, session_hostkey_decision,
-    session_input, session_resize, session_telemetry,
+    session_input, session_probe, session_resize, session_telemetry,
 };
 use crate::commands::sftp::{
-    sftp_cancel_transfer, sftp_chmod, sftp_delete, sftp_discard_partial, sftp_download,
-    sftp_home_dir, sftp_list_dir, sftp_mkdir, sftp_pause_transfer, sftp_read_text_file,
-    sftp_rename, sftp_stat_local_is_dir, sftp_upload, sftp_write_text_file,
+    sftp_cancel_transfer, sftp_chmod, sftp_default_download_path, sftp_delete,
+    sftp_discard_partial, sftp_download, sftp_home_dir, sftp_list_dir, sftp_mkdir,
+    sftp_pause_transfer, sftp_read_text_file, sftp_rename, sftp_stat_local_is_dir, sftp_upload,
+    sftp_write_text_file,
 };
 use crate::state::AppState;
 
@@ -39,6 +41,14 @@ pub struct HealthStatus {
     pub status: &'static str,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformInfo {
+    pub os: &'static str,
+    pub is_mobile: bool,
+    pub supports_biometric_plugin: bool,
+}
+
 #[tauri::command]
 fn ping() -> HealthStatus {
     HealthStatus {
@@ -48,14 +58,27 @@ fn ping() -> HealthStatus {
     }
 }
 
+#[tauri::command]
+fn app_platform_info() -> PlatformInfo {
+    PlatformInfo {
+        os: std::env::consts::OS,
+        is_mobile: cfg!(any(target_os = "android", target_os = "ios")),
+        supports_biometric_plugin: cfg!(any(target_os = "android", target_os = "ios")),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let builder = builder.plugin(tauri_plugin_biometric::init());
 
     builder
         .setup(|app| {
@@ -70,6 +93,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ping,
+            app_platform_info,
             // Host, Group, Credential, Import/Export, Settings
             host_list_tree,
             host_group_upsert,
@@ -102,6 +126,7 @@ pub fn run() {
             session_resize,
             session_ack,
             session_disconnect,
+            session_probe,
             session_telemetry,
             // Port Forwarding
             port_forward_rule_list,
@@ -129,6 +154,7 @@ pub fn run() {
             sftp_delete,
             sftp_upload,
             sftp_download,
+            sftp_default_download_path,
             sftp_stat_local_is_dir,
             sftp_pause_transfer,
             sftp_cancel_transfer,

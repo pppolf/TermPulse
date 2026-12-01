@@ -169,6 +169,9 @@ export interface AppSettings {
   defaultHistoryEnabled: boolean;
   copyOnSelect: boolean;
   rightClickPaste: boolean;
+  mobileAutoProbeOnResume: boolean;
+  mobileKeepAliveNotification: boolean;
+  mobileBiometricUnlock: boolean;
   customSpecsJson: string;
 }
 
@@ -182,5 +185,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultHistoryEnabled: false,
   copyOnSelect: false,
   rightClickPaste: false,
+  mobileAutoProbeOnResume: true,
+  mobileKeepAliveNotification: true,
+  mobileBiometricUnlock: false,
   customSpecsJson: "",
 };

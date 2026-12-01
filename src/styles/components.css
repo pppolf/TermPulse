@@ -695,8 +695,8 @@ dialog.modal-dialog {
   /* Layout lives on the base rule so it survives the exit transition
      (display stays "flex" until the discrete transition ends). */
   flex-direction: column;
-  width: min(540px, calc(100vw - 48px));
-  max-height: min(860px, calc(100vh - 48px));
+  width: min(540px, calc(100dvw - 48px));
+  max-height: min(860px, calc(100dvh - 48px));
   padding: 0;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
@@ -759,15 +759,66 @@ dialog.modal-dialog[open]::backdrop {
 }
 
 dialog.modal-dialog.modal-sm {
-  width: min(420px, calc(100vw - 48px));
+  width: min(420px, calc(100dvw - 48px));
 }
 
 dialog.modal-dialog.modal-lg {
-  width: min(720px, calc(100vw - 48px));
+  width: min(720px, calc(100dvw - 48px));
 }
 
 dialog.modal-dialog.modal-xl {
-  width: min(960px, calc(100vw - 48px));
+  width: min(960px, calc(100dvw - 48px));
+}
+
+@media (max-width: 768px) {
+  dialog.modal-dialog,
+  dialog.modal-dialog.modal-sm,
+  dialog.modal-dialog.modal-lg,
+  dialog.modal-dialog.modal-xl {
+    width: calc(100dvw - max(16px, var(--safe-left) + var(--safe-right)));
+    max-width: 100dvw;
+    max-height: calc(var(--app-vh, 100dvh) - max(24px, var(--safe-top) + var(--safe-bottom)));
+    margin: auto;
+    border-radius: var(--radius-lg);
+  }
+
+  .modal-header {
+    padding: 14px 16px 12px;
+  }
+
+  .modal-body,
+  .modal-form {
+    padding: 14px 16px 16px;
+  }
+
+  .modal-actions {
+    padding: 10px 16px calc(10px + var(--safe-bottom));
+    flex-wrap: wrap;
+  }
+
+  .modal-form > footer.actions,
+  .modal-body > footer.actions {
+    margin: 4px -16px 0;
+    padding: 10px 16px calc(10px + var(--safe-bottom));
+    flex-wrap: wrap;
+  }
+}
+
+@media (pointer: coarse) {
+  :where(
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], .bare),
+      select:not(.bare),
+      textarea:not(.bare)
+    ) {
+    /* 16px prevents iOS Safari / WKWebView auto-zoom on form field focus */
+    font-size: 16px;
+  }
+
+  .ctx-menu-list > button {
+    min-block-size: 44px;
+    padding: 8px 12px;
+    font-size: var(--fs-md);
+  }
 }
 
 .modal-header {

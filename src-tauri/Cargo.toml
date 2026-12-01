@@ -23,6 +23,7 @@ tauri-build = { version = "2", features = [] }
 ssh-core = { path = "../crates/ssh-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
 tauri-plugin-process = "2"
 serde.workspace = true
 serde_json.workspace = true
@@ -33,3 +34,6 @@ zeroize.workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-biometric = "2"

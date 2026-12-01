@@ -937,6 +937,226 @@ impl DualSftpClient {
             resumed_from_bytes: None,
         })
     }
+
+    /// Streams an already-opened async file handle (e.g. Android SAF `content://` or iOS
+    /// security-scoped Document Picker descriptor) to `remote_path` in 64KB chunks via a
+    /// remote `.part` temporary file and atomic `posix-rename` replacement (AC-07 safe).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upload_stream(
+        &self,
+        mut reader: tokio::fs::File,
+        total_bytes: u64,
+        remote_path: &str,
+        conflict_policy: ConflictPolicy,
+        transfer_id: String,
+        signal: Arc<TransferSignal>,
+        progress_tx: Option<mpsc::UnboundedSender<TransferProgress>>,
+    ) -> Result<UploadOutcome, CoreError> {
+        let mut target_path = normalize_posix_file(remote_path);
+        let transfer = self.transfer().await?;
+
+        let mut target_exists = transfer
+            .try_exists(target_path.clone())
+            .await
+            .map_err(|e| map_sftp_error(e, &target_path))?;
+
+        if target_exists {
+            match conflict_policy {
+                ConflictPolicy::FailIfExists => {
+                    return Err(CoreError::SftpTargetExists(target_path));
+                }
+                ConflictPolicy::Rename => {
+                    target_path = find_available_remote_name(&transfer, &target_path).await?;
+                    target_exists = false;
+                }
+                ConflictPolicy::Overwrite => {}
+            }
+        }
+
+        let (parent_dir, file_name) = split_posix_parent(&target_path);
+        let tmp_name = format!(".{file_name}.termpulse.{}.part", Uuid::new_v4());
+        let tmp_path = join_posix_path(&parent_dir, &tmp_name);
+
+        let mut remote_tmp = transfer
+            .open_with_flags(
+                tmp_path.clone(),
+                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+            )
+            .await
+            .map_err(|e| map_sftp_error(e, &tmp_path))?;
+
+        let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
+        let mut written = 0u64;
+
+        loop {
+            if signal.is_cancelled() || signal.is_paused() {
+                let _ = remote_tmp.close().await;
+                let _ = transfer.remove_file(tmp_path.clone()).await;
+                return Err(CoreError::TransferCancelled);
+            }
+
+            let read_n = match reader.read(&mut buf).await {
+                Ok(n) => n,
+                Err(err) => {
+                    let _ = remote_tmp.close().await;
+                    let _ = transfer.remove_file(tmp_path.clone()).await;
+                    return Err(CoreError::Io(err));
+                }
+            };
+            if read_n == 0 {
+                break;
+            }
+
+            if let Err(err) = remote_tmp.write_all(&buf[..read_n]).await {
+                let _ = remote_tmp.close().await;
+                let _ = transfer.remove_file(tmp_path.clone()).await;
+                return Err(CoreError::SftpFailed(err.to_string()));
+            }
+
+            written += read_n as u64;
+            if let Some(tx) = &progress_tx {
+                let _ = tx.send(TransferProgress {
+                    transfer_id: transfer_id.clone(),
+                    transferred_bytes: written,
+                    total_bytes: total_bytes.max(written),
+                    resumed_from_bytes: None,
+                    files_done: None,
+                    files_total: None,
+                    current_file: None,
+                });
+            }
+            tokio::task::yield_now().await;
+        }
+
+        if let Err(err) = remote_tmp.flush().await {
+            let _ = remote_tmp.close().await;
+            let _ = transfer.remove_file(tmp_path.clone()).await;
+            return Err(CoreError::SftpFailed(err.to_string()));
+        }
+        remote_tmp
+            .close()
+            .await
+            .map_err(|e| map_sftp_error(e.into(), &tmp_path))?;
+
+        if signal.is_cancelled() || signal.is_paused() {
+            let _ = transfer.remove_file(tmp_path.clone()).await;
+            return Err(CoreError::TransferCancelled);
+        }
+
+        let atomic_replaced = if target_exists {
+            match transfer
+                .posix_rename(tmp_path.clone(), target_path.clone())
+                .await
+            {
+                Ok(true) => true,
+                Ok(false) => {
+                    return Err(CoreError::SftpAtomicReplaceUnsupported {
+                        temp_path: tmp_path,
+                        target_path,
+                    });
+                }
+                Err(err) => {
+                    let _ = transfer.remove_file(tmp_path.clone()).await;
+                    return Err(map_sftp_error(err, &target_path));
+                }
+            }
+        } else {
+            if let Err(err) = transfer
+                .rename(tmp_path.clone(), target_path.clone())
+                .await
+            {
+                let _ = transfer.remove_file(tmp_path.clone()).await;
+                return Err(map_sftp_error(err, &target_path));
+            }
+            false
+        };
+
+        self.invalidate_cache(Some(&parent_dir)).await;
+
+        Ok(UploadOutcome {
+            remote_path: target_path,
+            bytes_written: written,
+            atomic_replaced,
+            resumed_from_bytes: None,
+        })
+    }
+
+    /// Streams `remote_path` into an already-opened writable async file descriptor
+    /// (e.g. Android SAF `content://` or iOS Document Picker destination) in 64KB chunks.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn download_stream(
+        &self,
+        remote_path: &str,
+        mut writer: tokio::fs::File,
+        display_target: String,
+        transfer_id: String,
+        signal: Arc<TransferSignal>,
+        progress_tx: Option<mpsc::UnboundedSender<TransferProgress>>,
+    ) -> Result<DownloadOutcome, CoreError> {
+        let remote_norm = normalize_posix_file(remote_path);
+        let transfer = self.transfer().await?;
+
+        let meta = transfer
+            .metadata(remote_norm.clone())
+            .await
+            .map_err(|e| map_sftp_error(e, &remote_norm))?;
+        let total_bytes = meta.size.unwrap_or(0);
+
+        let mut remote_file = transfer
+            .open_with_flags(remote_norm.clone(), OpenFlags::READ)
+            .await
+            .map_err(|e| map_sftp_error(e, &remote_norm))?;
+
+        let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
+        let mut written = 0u64;
+
+        loop {
+            if signal.is_cancelled() || signal.is_paused() {
+                let _ = remote_file.close().await;
+                return Err(CoreError::TransferCancelled);
+            }
+
+            let read_n = match remote_file.read(&mut buf).await {
+                Ok(n) => n,
+                Err(err) => {
+                    let _ = remote_file.close().await;
+                    return Err(CoreError::SftpFailed(err.to_string()));
+                }
+            };
+            if read_n == 0 {
+                break;
+            }
+
+            if let Err(err) = writer.write_all(&buf[..read_n]).await {
+                let _ = remote_file.close().await;
+                return Err(CoreError::Io(err));
+            }
+
+            written += read_n as u64;
+            if let Some(tx) = &progress_tx {
+                let _ = tx.send(TransferProgress {
+                    transfer_id: transfer_id.clone(),
+                    transferred_bytes: written,
+                    total_bytes: total_bytes.max(written),
+                    resumed_from_bytes: None,
+                    files_done: None,
+                    files_total: None,
+                    current_file: None,
+                });
+            }
+            tokio::task::yield_now().await;
+        }
+
+        let _ = remote_file.close().await;
+        writer.flush().await?;
+        let _ = writer.sync_all().await;
+
+        Ok(DownloadOutcome {
+            local_path: display_target,
+            bytes_written: written,
+            resumed_from_bytes: None,
+        })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

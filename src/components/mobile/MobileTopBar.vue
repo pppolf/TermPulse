@@ -1,0 +1,334 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import {
+  ChevronDown,
+  Lock,
+  Moon,
+  MoreHorizontal,
+  RotateCw,
+  Settings,
+  SquareTerminal,
+  Sun,
+  WifiOff,
+  Zap,
+} from "@lucide/vue";
+import type { SessionTab } from "@/stores/sessions";
+
+export type MobileView = "hosts" | "terminal" | "files" | "monitor";
+
+const props = defineProps<{
+  activeView: MobileView;
+  activeTab: SessionTab | null;
+  sessionCount: number;
+  isOffline: boolean;
+  isDark: boolean;
+  activeForwardCount: number;
+  showVaultBadge: boolean;
+  vaultLegacy: boolean;
+}>();
+
+const emit = defineEmits<{
+  openSessionSheet: [];
+  quickConnect: [];
+  reconnect: [];
+  toggleAppearance: [];
+  openVault: [];
+  openSettings: [];
+}>();
+
+const stateLabel = computed(() => {
+  const tab = props.activeTab;
+  if (!tab) {
+    return "";
+  }
+  switch (tab.state) {
+    case "connecting":
+      return "连接中";
+    case "verifying_host_key":
+      return "核对指纹";
+    case "authenticating":
+      return "认证中";
+    case "connected":
+      return tab.isReconnectSession ? "新会话" : "已连接";
+    case "disconnected":
+      return "已断开";
+  }
+});
+
+const viewHeading = computed(() => {
+  switch (props.activeView) {
+    case "hosts":
+      return "TermPulse";
+    case "files":
+      return "远程文件";
+    case "monitor":
+      return "实时监控";
+    default:
+      return "终端";
+  }
+});
+</script>
+
+<template>
+  <header class="mobile-topbar">
+    <!-- Left / Primary Identity or Active Session Switcher -->
+    <div class="mtop-main">
+      <button
+        v-if="props.activeTab && props.activeView !== 'hosts'"
+        type="button"
+        class="session-pill"
+        :aria-label="`当前会话 ${props.activeTab.title}，点按切换会话或打开操作菜单`"
+        @click="emit('openSessionSheet')"
+      >
+        <span
+          class="status-dot"
+          :data-state="props.activeTab.state"
+          aria-hidden="true"
+        />
+        <span class="session-pill-text">
+          <span class="session-pill-name">{{ props.activeTab.title }}</span>
+          <span class="session-pill-sub">
+            {{ stateLabel }}
+            <template v-if="props.activeForwardCount > 0">
+              · {{ props.activeForwardCount }} 转发
+            </template>
+          </span>
+        </span>
+        <span v-if="props.sessionCount > 1" class="badge badge-accent session-count">
+          {{ props.sessionCount }}
+        </span>
+        <ChevronDown class="pill-chevron" aria-hidden="true" />
+      </button>
+
+      <div v-else class="mtop-brand">
+        <span class="mtop-mark" aria-hidden="true">
+          <SquareTerminal :stroke-width="2.25" />
+        </span>
+        <strong class="mtop-title">{{ viewHeading }}</strong>
+      </div>
+
+      <span
+        v-if="props.isOffline"
+        class="badge badge-danger badge-pill offline-badge"
+        role="status"
+      >
+        <WifiOff aria-hidden="true" />
+        离线
+      </span>
+    </div>
+
+    <!-- Right contextual actions -->
+    <div class="mtop-actions">
+      <button
+        v-if="props.showVaultBadge"
+        type="button"
+        class="btn btn-sm mtop-vault-btn"
+        :aria-label="props.vaultLegacy ? '升级凭据保险库' : '解锁凭据保险库'"
+        @click="emit('openVault')"
+      >
+        <Lock aria-hidden="true" />
+        <span>{{ props.vaultLegacy ? "升级" : "解锁" }}</span>
+      </button>
+
+      <button
+        v-if="props.activeTab && props.activeTab.state === 'disconnected' && props.activeView !== 'hosts'"
+        type="button"
+        class="btn btn-primary btn-sm mtop-reconnect"
+        @click="emit('reconnect')"
+      >
+        <RotateCw aria-hidden="true" />
+        <span>重连</span>
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon mtop-icon-btn"
+        aria-label="快速连接"
+        title="快速连接"
+        @click="emit('quickConnect')"
+      >
+        <Zap aria-hidden="true" />
+      </button>
+
+      <button
+        v-if="props.activeView === 'hosts'"
+        type="button"
+        class="btn btn-ghost btn-icon mtop-icon-btn"
+        :aria-label="props.isDark ? '切换到浅色外观' : '切换到深色外观'"
+        @click="emit('toggleAppearance')"
+      >
+        <Sun v-if="props.isDark" aria-hidden="true" />
+        <Moon v-else aria-hidden="true" />
+      </button>
+
+      <button
+        v-if="props.activeView === 'hosts'"
+        type="button"
+        class="btn btn-ghost btn-icon mtop-icon-btn"
+        aria-label="应用设置"
+        @click="emit('openSettings')"
+      >
+        <Settings aria-hidden="true" />
+      </button>
+
+      <button
+        v-else
+        type="button"
+        class="btn btn-ghost btn-icon mtop-icon-btn"
+        aria-label="会话与终端操作菜单"
+        @click="emit('openSessionSheet')"
+      >
+        <MoreHorizontal aria-hidden="true" />
+      </button>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.mobile-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: calc(var(--mobile-topbar-h) + var(--safe-top));
+  padding: var(--safe-top) max(8px, var(--safe-right)) 0 max(10px, var(--safe-left));
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border-subtle);
+  flex: none;
+}
+
+.mtop-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mtop-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mtop-mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 7px;
+  color: #fff;
+  background: linear-gradient(135deg, #7c87ff 0%, #5865f2 55%, #3b3fc4 100%);
+}
+
+.mtop-mark :deep(svg) {
+  width: 15px;
+  height: 15px;
+}
+
+.mtop-title {
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.session-pill:active {
+  background: var(--bg-active);
+}
+
+.session-pill-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.session-pill-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-pill-sub {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+}
+
+.offline-badge {
+  flex: none;
+}
+
+.mtop-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.mtop-icon-btn {
+  width: 38px;
+  height: 38px;
+}
+
+.mtop-icon-btn :deep(svg) {
+  width: 18px;
+  height: 18px;
+}
+
+.mtop-vault-btn {
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.mtop-reconnect {
+  padding-inline: 10px;
+}
+
+@media (pointer: coarse) {
+  .mtop-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .session-pill {
+    min-height: 40px;
+  }
+}
+</style>

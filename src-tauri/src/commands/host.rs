@@ -11,9 +11,10 @@ use ssh_core::db::{
 use ssh_core::error::{CoreError, ErrorPayload};
 use ssh_core::secret::{SecretStore, VaultStatus};
 use ssh_core::ssh::ProxyConfig;
-use tauri::State;
+use tauri::{AppHandle, State};
 use uuid::Uuid;
 
+use crate::mobile_fs;
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -398,6 +399,7 @@ pub fn import_ssh_hosts_commit(
 
 #[tauri::command]
 pub fn export_encrypted_bundle(
+    app: AppHandle,
     file_path: String,
     passphrase: String,
     include_secrets: bool,
@@ -436,18 +438,20 @@ pub fn export_encrypted_bundle(
         .map_err(|e| ErrorPayload::from(&e))?;
     let json = serde_json::to_string_pretty(&envelope)
         .map_err(|e| ErrorPayload::from(&CoreError::Crypto(e.to_string())))?;
-    std::fs::write(&file_path, json).map_err(|e| ErrorPayload::from(&CoreError::Io(e)))?;
+    mobile_fs::write_bytes(&app, &file_path, json.as_bytes())
+        .map_err(|e| ErrorPayload::from(&e))?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn import_encrypted_bundle(
+    app: AppHandle,
     file_path: String,
     passphrase: String,
     state: State<'_, AppState>,
 ) -> Result<BundleImportSummary, ErrorPayload> {
-    let raw = std::fs::read_to_string(&file_path)
-        .map_err(|e| ErrorPayload::from(&CoreError::Io(e)))?;
+    let raw = mobile_fs::read_text_limited(&app, &file_path, 16 * 1024 * 1024)
+        .map_err(|e| ErrorPayload::from(&e))?;
     let envelope: EncryptedEnvelope = serde_json::from_str(&raw)
         .map_err(|e| ErrorPayload::from(&CoreError::Crypto(format!("invalid bundle JSON: {e}"))))?;
     let payload = ssh_core::db::Database::decrypt_bundle(&envelope, &passphrase)
@@ -520,16 +524,8 @@ pub fn settings_set(
 }
 
 #[tauri::command]
-pub fn read_local_key_file(file_path: String) -> Result<String, ErrorPayload> {
-    let path = PathBuf::from(&file_path);
-    let meta = std::fs::metadata(&path)
-        .map_err(|e| ErrorPayload::from(&CoreError::Io(e)))?;
-    if meta.len() > 128 * 1024 {
-        return Err(ErrorPayload::from(&CoreError::InvalidArgument(
-            "private key file exceeds 128 KB limit".into(),
-        )));
-    }
-    std::fs::read_to_string(&path).map_err(|e| ErrorPayload::from(&CoreError::Io(e)))
+pub fn read_local_key_file(app: AppHandle, file_path: String) -> Result<String, ErrorPayload> {
+    mobile_fs::read_text_limited(&app, &file_path, 128 * 1024).map_err(|e| ErrorPayload::from(&e))
 }
 
 #[tauri::command]
@@ -606,7 +602,11 @@ pub fn vault_lock(state: State<'_, AppState>) -> VaultStatus {
 }
 
 #[tauri::command]
-pub fn export_session_log(file_path: String, content: String) -> Result<usize, ErrorPayload> {
+pub fn export_session_log(
+    app: AppHandle,
+    file_path: String,
+    content: String,
+) -> Result<usize, ErrorPayload> {
     const MAX_LOG_BYTES: usize = 32 * 1024 * 1024;
     if content.len() > MAX_LOG_BYTES {
         return Err(ErrorPayload::from(&CoreError::InvalidArgument(
@@ -614,6 +614,7 @@ pub fn export_session_log(file_path: String, content: String) -> Result<usize, E
         )));
     }
     let bytes = content.len();
-    std::fs::write(&file_path, content).map_err(|e| ErrorPayload::from(&CoreError::Io(e)))?;
+    mobile_fs::write_bytes(&app, &file_path, content.as_bytes())
+        .map_err(|e| ErrorPayload::from(&e))?;
     Ok(bytes)
 }

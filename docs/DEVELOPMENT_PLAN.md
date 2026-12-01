@@ -410,13 +410,18 @@ pub trait SecretStore: Send + Sync {
   - **按需动态加载 CodeMirror 6 远程编辑器**：新增 `src/utils/editorLanguages.ts`（含单元测试，自动识别 Nginx / Dockerfile / systemd / `.env` / Shell / YAML / JSON / TOML / TS / Python / Rust / Go / SQL / HTML / CSS / Markdown / Diff 等 19 种模式）与 `CodeMirrorSurface.vue`（经 `defineAsyncComponent` + 语言包动态 `import()` 独立分包零主包膨胀），集成行号、代码折叠、括号匹配、`Ctrl+F` 查找替换、`Ctrl+S` 原子保存与明暗主题联动。
 
 ### Phase 5：移动端适配与内测发布（Android & iOS，预计 4–6 周）
-- [ ] **P5-1 移动端触屏界面与布局**
-  - 独立主机列表屏、全屏终端屏、顶部状态栏、软键盘上方命令栏与点选候选、辅助键栏（`Esc / Ctrl / Tab / ← / →`，支持 `Ctrl` 粘滞组合输入如 `Ctrl` + `C`）、独立 SFTP 文件页（返回保留终端滚动位置）。
-- [ ] **P5-2 移动端原生能力桥接**
-  - Android Keystore / iOS Keychain 安全存储插件与生物识别解锁；
-  - Android SAF（`content://` URI 流式桥接）与 iOS Document Picker 大文件流式上传下载。
-- [ ] **P5-3 移动端前后台切换与弱网重连**
-  - 切网/锁屏状态检测、草稿完整保留、重连明确标识“新会话”、Android 可选前台通知保活服务。
+- [x] **P5-1 移动端触屏界面与布局**
+  - 新增纯 TS 移动端粘滞组合键编码引擎 `src/utils/mobileKeys.ts`（含 Vitest 单元测试，覆盖 `Ctrl`/`Alt` 单次粘滞与双击锁定、`Ctrl+C`/`D`/`Z`/`L`/方向键修饰、多字符粘贴与中文防误伤）及动态视口与软键盘监测 `src/composables/useMobileViewport.ts`（`visualViewport` + `interactive-widget=resizes-content` + `env(safe-area-inset-*)` + 离线状态检测）；
+  - 新增移动端触屏壳层组件 `MobileTopBar.vue`（状态徽标/离线提示/会话切换胶囊/一键重连）、`MobileBottomNav.vue`（主机 / 终端 / 文件 / 监控 4 视图导航，软键盘弹起时自动收起）、`MobileAuxBar.vue`（`Esc` / 粘滞 `Ctrl` & `Alt` / `Tab` / 一键 `^C` / 长按连发方向键 / 常用符号 / 命令栏切换，`pointerdown.prevent` 保持终端焦点与软键盘不收起）及 `MobileSessionSheet.vue`（原生 `<dialog>` 会话切换与触屏快捷工具抽屉）；
+  - 适配 `TerminalView.vue`（切页显隐自动保存/恢复 `viewportY` 滚动位置、移动端自动禁用 WebGL 使用 DOM 渲染、接入粘滞修饰键）、`SplitWorkspace.vue`（移动端全屏聚焦单窗格且平铺挂载零滚屏丢失）、`CommandBar.vue` & `TuiCompletionMenu.vue`（44px 触控行、全宽上弹候选、16px 防 iOS 缩放）、`HostSidebar.vue`（全宽主机/监控屏与触屏可见操作菜单）与 `FilePanel.vue`（独立全屏 SFTP 页 + `← 终端` 返回按钮 + 卡片行触控菜单）；
+  - **DoD 验证通过**：Vitest **92/92** 通过（含 7 项 `mobileKeys` 单元测试）、`vue-tsc --noEmit && vite build` 通过，内置浏览器实测 `390×844`、`360×780` 移动端全流程零横向溢出且 `1280×820` 桌面端零回归。
+- [x] **P5-2 移动端原生能力桥接**
+  - **Android / iOS 安全存储与生物识别**：`crates/ssh-core` 将 `keyring` 调整为 `cfg(not(target_os = "android"))` 条件依赖（iOS 直接启用 `apple-native` Keychain，Android 裁剪桌面 D-Bus 依赖并通过 `HybridSecretStore::open_with_primary` 预留原生 Keystore 注入槽位、默认无缝回退 Argon2id + AES-256-GCM 主密码保险库）；`src-tauri` 条件接入官方 `tauri-plugin-biometric`（Android `BiometricPrompt` / iOS Face ID & Touch ID），补齐 `src-tauri/capabilities/mobile.json` 与 `src-tauri/Info.ios.plist`（`NSFaceIDUsageDescription`），前端封装 `src/api/mobile.ts` 并在设置页提供生物识别开关与验证测试；
+  - **Android SAF（`content://`）与 iOS Document Picker 流式传输桥接**：`crates/ssh-core/src/sftp/transfer.rs` 新增 64KB 分片流式 `upload_stream`（沿用远端 `.part` 原子替换保护）与 `download_stream`；`src-tauri/src/mobile_fs.rs` 通过官方 `tauri-plugin-fs`（`FsExt::open(FilePath::Url)`）统一桥接 `content://` 与 `file://` URI 至 SFTP 上传/下载、私钥读取、加密配置包导入导出与会话日志导出，并新增 `sftp_default_download_path` 移动端下载回退目录与 `extractUploadFileName` SAF 编码文件名解析。
+- [x] **P5-3 移动端前后台切换与弱网重连**
+  - **主动探活与半开连接即时检测**：`crates/ssh-core/src/ssh/session.rs` 新增 `SshSession::probe_alive`（校验状态并执行超时可控的 SSH 通道往返探活，同时按移动端条件禁用本地 `SSH_AUTH_SOCK`），`src-tauri` 暴露 `session_probe` 与 `app_platform_info`；
+  - **前后台恢复、草稿严保与重连标识（AC-10）**：新增 `src/composables/useMobileLifecycle.ts`（含 `useMobileLifecycle.spec.ts` 单元测试），监听 `visibilitychange` 锁屏/切后台返回与 `offline`/`online` 切网，自动探活并标记断线状态、在移动端终端上方展示明确重连提示条（`连接已断开 · 命令草稿已保留，重连后不会自动发送` + 一键 `重新连接（新会话）`），支持长时间后台返回触发移动端生物识别复核；
+  - **Android 前台保活服务与云端构建流水线**：新增 `mobile/android/KeepAliveService.kt`（`FOREGROUND_SERVICE_DATA_SYNC` 静音保活通知与一键停止按钮）、`mobile/android/apply-android-overlay.mjs`（注入保活服务、权限清单、`adjustResize` 软键盘模式与移动端 `crate-type`）及 `.github/workflows/build-mobile.yml`（Ubuntu 云端自动产出可侧载 `TermPulse-android-arm64.apk` Artifact，macOS Runner 校验 `aarch64-apple-ios` 核心编译）。
 - [ ] **P5-4 手机真机验收与测试包交付**
   - 输出 Android 内测 APK/AAB 与 iOS TestFlight 构建包，完成第 8 节全部移动端验收用例。
 

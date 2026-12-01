@@ -32,18 +32,25 @@ import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
 import { useHostsStore } from "@/stores/hosts";
 import type { ErrorPayload } from "@/types/session";
 
-const props = defineProps<{
-  draft: string;
-  sessionId: string | null;
-  hostId: string | null;
-  username: string | null;
-  isConnected: boolean;
-  targetLabel: string;
-  isAlternateScreen: boolean;
-  historyEnabled: boolean;
-  skipHistoryOnce: boolean;
-  remoteCwd?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    draft: string;
+    sessionId: string | null;
+    hostId: string | null;
+    username: string | null;
+    isConnected: boolean;
+    targetLabel: string;
+    isAlternateScreen: boolean;
+    historyEnabled: boolean;
+    skipHistoryOnce: boolean;
+    remoteCwd?: string | null;
+    mobile?: boolean;
+  }>(),
+  {
+    remoteCwd: null,
+    mobile: false,
+  },
+);
 
 const emit = defineEmits<{
   "update:draft": [value: string];
@@ -448,7 +455,11 @@ defineExpose({ focusInput });
 </script>
 
 <template>
-  <section class="command-bar" aria-label="智能命令栏">
+  <section
+    class="command-bar"
+    :class="{ 'is-mobile': props.mobile }"
+    aria-label="智能命令栏"
+  >
     <div v-if="isAlternateLocked" class="callout callout-warn guard-bar" role="status">
       <Lock aria-hidden="true" />
       <span class="guard-text">当前终端处于全屏程序（如 vim / top），已锁定填入以防误操作。</span>
@@ -472,25 +483,26 @@ defineExpose({ focusInput });
     </div>
 
     <form ref="formRef" class="draft-form" @submit.prevent="handleFillSubmit">
+      <div class="tui-popover-slot">
+        <TuiCompletionMenu
+          :open="menuOpen"
+          :listbox-id="LISTBOX_ID"
+          :candidates="mergedCandidates"
+          :selected-index="selectedIndex"
+          :loading="remoteLoading"
+          :hint="remoteHint"
+          :title="
+            props.remoteCwd
+              ? `智能补全 · ${props.remoteCwd}`
+              : '智能补全 · 规则 / 历史 / 路径'
+          "
+          footer-hint="↑↓ 选择 · Tab 补全当前词 · Enter 仅填入不执行 · Esc 收起"
+          :mobile="props.mobile"
+          @select="acceptCandidate"
+          @hover="(idx) => { userMovedSelection = true; selectedIndex = idx; }"
+        />
+      </div>
       <div class="input-anchor">
-        <div class="tui-popover-slot">
-          <TuiCompletionMenu
-            :open="menuOpen"
-            :listbox-id="LISTBOX_ID"
-            :candidates="mergedCandidates"
-            :selected-index="selectedIndex"
-            :loading="remoteLoading"
-            :hint="remoteHint"
-            :title="
-              props.remoteCwd
-                ? `智能补全 · ${props.remoteCwd}`
-                : '智能补全 · 规则 / 历史 / 路径'
-            "
-            footer-hint="↑↓ 选择 · Tab 补全当前词 · Enter 仅填入不执行 · Esc 收起"
-            @select="acceptCandidate"
-            @hover="(idx) => { userMovedSelection = true; selectedIndex = idx; }"
-          />
-        </div>
         <label for="command-draft" class="draft-prompt" title="命令草稿">
           <ChevronRight aria-hidden="true" />
           <span class="visually-hidden">命令草稿</span>
@@ -507,7 +519,11 @@ defineExpose({ focusInput });
           :aria-controls="LISTBOX_ID"
           :aria-activedescendant="activeOptionId"
           class="draft-input mono"
-          placeholder="输入命令，或以 / ./ 开头补全远程路径…"
+          :placeholder="
+            props.mobile
+              ? '输入命令或 / 补全路径…'
+              : '输入命令，或以 / ./ 开头补全远程路径…'
+          "
           autocorrect="off"
           autocapitalize="none"
           spellcheck="false"
@@ -536,13 +552,19 @@ defineExpose({ focusInput });
         class="btn btn-primary btn-fill"
         :disabled="!canFill"
         :title="`填入 ${props.targetLabel || '终端'}（仅填入，不执行）`"
+        :aria-label="`填入 ${props.targetLabel || '终端'}（仅填入，不执行）`"
       >
         <CornerDownLeft aria-hidden="true" />
-        <span class="fill-label">填入 {{ props.targetLabel || "终端" }}</span>
+        <span class="fill-label">
+          {{ props.mobile ? "填入" : `填入 ${props.targetLabel || "终端"}` }}
+        </span>
       </button>
     </form>
 
-    <div class="bar-meta-row">
+    <div
+      v-if="!props.mobile || remoteLoading || Boolean(remoteHint) || props.historyEnabled"
+      class="bar-meta-row"
+    >
       <div class="meta-hint">
         <span v-if="props.remoteCwd" class="cwd-chip" :title="props.remoteCwd">
           <Folder aria-hidden="true" />
@@ -619,6 +641,7 @@ defineExpose({ focusInput });
 
 /* ---------- Input row ---------- */
 .draft-form {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -799,5 +822,39 @@ defineExpose({ focusInput });
   .kbd-hints {
     display: none;
   }
+}
+
+.command-bar.is-mobile {
+  padding: 6px max(8px, var(--safe-right)) 6px max(8px, var(--safe-left));
+  gap: 4px;
+}
+
+.command-bar.is-mobile .draft-prompt {
+  height: 38px;
+}
+
+.command-bar.is-mobile .draft-input {
+  min-height: 38px;
+  padding: 8px 10px 8px 30px;
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.command-bar.is-mobile .btn-fill {
+  height: 38px;
+  padding: 0 12px;
+}
+
+.command-bar.is-mobile .btn-star {
+  width: 38px;
+  height: 38px;
+}
+
+.command-bar.is-mobile .kbd-hints {
+  display: none;
+}
+
+.command-bar.is-mobile .tui-popover-slot {
+  inset-block-end: calc(100% + 6px);
 }
 </style>

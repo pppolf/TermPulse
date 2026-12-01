@@ -8,9 +8,10 @@ use ssh_core::sftp::{
     TransferProgress, TransferSignal, UploadOutcome, MAX_INLINE_EDIT_BYTES,
 };
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 use tokio::sync::mpsc;
 
+use crate::mobile_fs;
 use crate::state::{ActiveTransferControl, AppState};
 
 #[tauri::command]
@@ -144,6 +145,7 @@ pub async fn sftp_delete(
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn sftp_upload(
+    app: AppHandle,
     session_id: String,
     local_path: String,
     remote_path: String,
@@ -181,32 +183,59 @@ pub async fn sftp_upload(
         }
     });
 
-    let local = PathBuf::from(&local_path);
-    let result = if is_dir {
-        managed
-            .sftp
-            .upload_dir_recursive(
-                &local,
-                &remote_path,
-                conflict_policy,
-                transfer_id.clone(),
-                dir_cancel,
-                Some(prog_tx),
-            )
-            .await
+    let result = if mobile_fs::is_uri_path(&local_path) {
+        if is_dir {
+            Err(CoreError::InvalidArgument(
+                "mobile content:// URIs currently support single/multi-file uploads rather than recursive folders".into(),
+            ))
+        } else {
+            match mobile_fs::open_uri_read(&app, &local_path) {
+                Ok((std_file, total_bytes)) => {
+                    let reader = tokio::fs::File::from_std(std_file);
+                    managed
+                        .sftp
+                        .upload_stream(
+                            reader,
+                            total_bytes,
+                            &remote_path,
+                            conflict_policy,
+                            transfer_id.clone(),
+                            signal,
+                            Some(prog_tx),
+                        )
+                        .await
+                }
+                Err(err) => Err(err),
+            }
+        }
     } else {
-        managed
-            .sftp
-            .upload_file_resumable(
-                &local,
-                &remote_path,
-                conflict_policy,
-                transfer_id.clone(),
-                signal,
-                resume.unwrap_or(true),
-                Some(prog_tx),
-            )
-            .await
+        let local = PathBuf::from(&local_path);
+        if is_dir {
+            managed
+                .sftp
+                .upload_dir_recursive(
+                    &local,
+                    &remote_path,
+                    conflict_policy,
+                    transfer_id.clone(),
+                    dir_cancel,
+                    Some(prog_tx),
+                )
+                .await
+        } else {
+            managed
+                .sftp
+                .upload_file_resumable(
+                    &local,
+                    &remote_path,
+                    conflict_policy,
+                    transfer_id.clone(),
+                    signal,
+                    resume.unwrap_or(true),
+                    Some(prog_tx),
+                )
+                .await
+        }
     };
 
     state.active_transfers.write().await.remove(&transfer_id);
@@ -218,6 +247,7 @@ pub async fn sftp_upload(
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn sftp_download(
+    app: AppHandle,
     session_id: String,
     remote_path: String,
     local_path: String,
@@ -254,30 +284,56 @@ pub async fn sftp_download(
         }
     });
 
-    let local = PathBuf::from(&local_path);
-    let result = if is_dir.unwrap_or(false) {
-        managed
-            .sftp
-            .download_dir_recursive(
-                &remote_path,
-                &local,
-                transfer_id.clone(),
-                dir_cancel,
-                Some(prog_tx),
-            )
-            .await
+    let result = if mobile_fs::is_uri_path(&local_path) {
+        if is_dir.unwrap_or(false) {
+            Err(CoreError::InvalidArgument(
+                "mobile content:// URIs support single-file downloads".into(),
+            ))
+        } else {
+            match mobile_fs::open_uri_write(&app, &local_path) {
+                Ok(std_file) => {
+                    let writer = tokio::fs::File::from_std(std_file);
+                    managed
+                        .sftp
+                        .download_stream(
+                            &remote_path,
+                            writer,
+                            local_path.clone(),
+                            transfer_id.clone(),
+                            signal,
+                            Some(prog_tx),
+                        )
+                        .await
+                }
+                Err(err) => Err(err),
+            }
+        }
     } else {
-        managed
-            .sftp
-            .download_file_resumable(
-                &remote_path,
-                &local,
-                transfer_id.clone(),
-                signal,
-                resume.unwrap_or(true),
-                Some(prog_tx),
-            )
-            .await
+        let local = PathBuf::from(&local_path);
+        if is_dir.unwrap_or(false) {
+            managed
+                .sftp
+                .download_dir_recursive(
+                    &remote_path,
+                    &local,
+                    transfer_id.clone(),
+                    dir_cancel,
+                    Some(prog_tx),
+                )
+                .await
+        } else {
+            managed
+                .sftp
+                .download_file_resumable(
+                    &remote_path,
+                    &local,
+                    transfer_id.clone(),
+                    signal,
+                    resume.unwrap_or(true),
+                    Some(prog_tx),
+                )
+                .await
+        }
     };
 
     state.active_transfers.write().await.remove(&transfer_id);
@@ -287,7 +343,39 @@ pub async fn sftp_download(
 }
 
 #[tauri::command]
+pub fn sftp_default_download_path(
+    app: AppHandle,
+    file_name: String,
+) -> Result<String, ErrorPayload> {
+    let safe_name: String = file_name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    let final_name = if safe_name.trim().is_empty() {
+        "download.bin".to_string()
+    } else {
+        safe_name
+    };
+
+    let base_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .or_else(|_| app.path().app_data_dir().map(|d| d.join("downloads")))
+        .map_err(|e| ErrorPayload::from(&CoreError::InvalidArgument(e.to_string())))?;
+
+    let _ = std::fs::create_dir_all(&base_dir);
+    Ok(base_dir.join(final_name).to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub fn sftp_stat_local_is_dir(local_path: String) -> bool {
+    if mobile_fs::is_uri_path(&local_path) {
+        return false;
+    }
     PathBuf::from(local_path).is_dir()
 }
 

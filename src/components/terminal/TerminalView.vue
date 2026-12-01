@@ -48,6 +48,10 @@ import { getRuleCandidates } from "@/completion/specs";
 import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
 import { useHostsStore } from "@/stores/hosts";
 import type { TerminalThemeId } from "@/types/host";
+import {
+  applyStickyModifiers,
+  type StickyModifierState,
+} from "@/utils/mobileKeys";
 
 interface TerminalPalette {
   scheme: "dark" | "light";
@@ -168,6 +172,8 @@ const props = withDefaults(
     enableInlinePopup?: boolean;
     copyOnSelect?: boolean;
     rightClickPaste?: boolean;
+    isMobile?: boolean;
+    stickyModifiers?: StickyModifierState;
   }>(),
   {
     visible: true,
@@ -185,6 +191,8 @@ const props = withDefaults(
     enableInlinePopup: true,
     copyOnSelect: false,
     rightClickPaste: false,
+    isMobile: false,
+    stickyModifiers: () => ({ ctrl: "off", alt: "off" }),
   },
 );
 
@@ -196,6 +204,7 @@ const emit = defineEmits<{
   splitRight: [];
   splitDown: [];
   openPortForwards: [];
+  consumeModifiers: [consumed: { ctrl: boolean; alt: boolean }];
 }>();
 
 const hostsStore = useHostsStore();
@@ -310,6 +319,7 @@ const inlineMergedCandidates = computed<MergedCandidate[]>(() => {
 const inlineMenuOpen = computed(
   () =>
     props.visible &&
+    !props.isMobile &&
     props.isConnected &&
     props.enableInlinePopup &&
     !isAlternateBuffer.value &&
@@ -508,8 +518,11 @@ let searchAddon: SearchAddon | null = null;
 let webglAddon: WebglAddon | null = null;
 let osc7Disposable: IDisposable | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let resizeRafId: number | null = null;
 let lastCols = 80;
 let lastRows = 24;
+let savedViewportY: number | null = null;
+let savedAtBottom = true;
 
 function disposeWebglAddon() {
   if (!webglAddon) {
@@ -528,7 +541,7 @@ function syncWebglAddon() {
   if (!terminal) {
     return;
   }
-  const shouldUseWebgl = Boolean(props.visible && props.enableWebgl);
+  const shouldUseWebgl = Boolean(props.visible && props.enableWebgl && !props.isMobile);
   if (!shouldUseWebgl) {
     disposeWebglAddon();
     return;
@@ -882,17 +895,37 @@ watch([searchTerm, showSearch], () => {
 
 watch(
   () => props.visible,
-  async (isVis) => {
+  async (isVis, prevVis) => {
+    if (prevVis && !isVis && terminal) {
+      // Preserve scrollback viewport position before display:none hides xterm
+      const buf = terminal.buffer.active;
+      savedViewportY = buf.viewportY;
+      savedAtBottom = buf.viewportY >= buf.baseY;
+    }
     syncWebglAddon();
     if (isVis) {
       await nextTick();
       emitFitResize();
+      if (terminal && savedViewportY !== null) {
+        const targetLine = savedViewportY;
+        const wasBottom = savedAtBottom;
+        requestAnimationFrame(() => {
+          if (!terminal) {
+            return;
+          }
+          if (wasBottom) {
+            terminal.scrollToBottom();
+          } else {
+            terminal.scrollToLine(targetLine);
+          }
+        });
+      }
     }
   },
 );
 
 watch(
-  () => props.enableWebgl,
+  () => [props.enableWebgl, props.isMobile] as const,
   () => {
     syncWebglAddon();
   },
@@ -1089,9 +1122,22 @@ onMounted(() => {
     return true;
   });
 
-  terminal.onData((text) => {
+  terminal.onData((rawText) => {
+    const modRes = applyStickyModifiers(rawText, props.stickyModifiers);
+    const text = modRes.payload;
+    if (modRes.consumedCtrl || modRes.consumedAlt) {
+      emit("consumeModifiers", {
+        ctrl: modRes.consumedCtrl,
+        alt: modRes.consumedAlt,
+      });
+    }
     emit("data", text);
-    if (!props.isConnected || !props.enableInlinePopup || isAlternateBuffer.value) {
+    if (
+      !props.isConnected ||
+      !props.enableInlinePopup ||
+      props.isMobile ||
+      isAlternateBuffer.value
+    ) {
       inlineDraft.value = "";
       return;
     }
@@ -1142,12 +1188,22 @@ onMounted(() => {
   el.addEventListener("paste", handleContainerPaste, true);
 
   resizeObserver = new ResizeObserver(() => {
-    emitFitResize();
+    if (resizeRafId !== null) {
+      return;
+    }
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      emitFitResize();
+    });
   });
   resizeObserver.observe(el);
 });
 
 onBeforeUnmount(() => {
+  if (resizeRafId !== null) {
+    cancelAnimationFrame(resizeRafId);
+    resizeRafId = null;
+  }
   if (inlinePathTimer) {
     clearTimeout(inlinePathTimer);
   }
@@ -1218,6 +1274,9 @@ defineExpose({
   focus,
   getSize,
   openSearch,
+  copySelection,
+  pasteFromClipboard,
+  exportTerminalLog,
 });
 </script>
 
@@ -1225,6 +1284,7 @@ defineExpose({
   <section
     ref="stageRef"
     class="terminal-stage"
+    :class="{ 'is-mobile': props.isMobile }"
     aria-label="SSH 交互式终端"
     :style="{
       background: activePalette.theme.background,
@@ -1379,6 +1439,21 @@ defineExpose({
   background: var(--bg-terminal);
   color-scheme: dark;
   accent-color: var(--accent-solid);
+}
+
+.terminal-stage.is-mobile {
+  padding: 6px 4px 4px 8px;
+}
+
+.terminal-stage.is-mobile .term-search-bar {
+  inset-inline: 8px;
+  top: 8px;
+}
+
+.terminal-stage.is-mobile .term-search-field {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 }
 
 .terminal-canvas {

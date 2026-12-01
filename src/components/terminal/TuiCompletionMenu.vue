@@ -23,6 +23,7 @@ const props = withDefaults(
     title?: string;
     footerHint?: string;
     compact?: boolean;
+    mobile?: boolean;
   }>(),
   {
     loading: false,
@@ -30,6 +31,7 @@ const props = withDefaults(
     title: "命令提示",
     footerHint: "↑↓ 选择 · Tab 补全 · Esc 收起",
     compact: false,
+    mobile: false,
   },
 );
 
@@ -100,7 +102,7 @@ watch(
   <div
     v-if="props.open"
     class="tui-menu surface-popover"
-    :class="{ compact: props.compact }"
+    :class="{ compact: props.compact, 'is-mobile': props.mobile }"
   >
     <div class="tui-header">
       <span class="tui-title">
@@ -134,6 +136,7 @@ watch(
         class="tui-row"
         :class="{ active: idx === props.selectedIndex }"
         @mousedown.prevent
+        @pointerdown.prevent
         @mouseenter="emit('hover', idx)"
         @click="emit('select', cand)"
       >
@@ -157,7 +160,7 @@ watch(
       {{ props.loading ? "正在读取远程 SFTP 目录…" : props.hint || "无匹配候选" }}
     </div>
 
-    <div class="tui-footer">
+    <div v-if="!props.mobile" class="tui-footer">
       <span v-for="(seg, i) in footerSegments" :key="i" class="tui-hint">
         <kbd v-if="seg.key" class="kbd">{{ seg.key }}</kbd>
         <span>{{ seg.text }}</span>
@@ -420,5 +423,30 @@ watch(
   height: 16px;
   min-width: 16px;
   padding: 0 4px;
+}
+
+.tui-menu.is-mobile .tui-list {
+  max-height: min(210px, 34dvh);
+}
+
+.tui-menu.is-mobile .tui-row {
+  min-height: 44px;
+  padding: 6px 10px 6px 8px;
+  font-size: var(--fs-md);
+}
+
+.tui-menu.is-mobile .tui-label {
+  max-width: 56vw;
+}
+
+.tui-menu.is-mobile .tui-enter {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .tui-row {
+    min-height: 44px;
+    padding: 6px 10px 6px 8px;
+  }
 }
 </style>

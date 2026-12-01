@@ -291,7 +291,7 @@ pub struct SshSession {
 
 async fn connect_local_agent(
 ) -> Result<AgentClient<Box<dyn AgentStream + Send + Unpin>>, CoreError> {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
     {
         let client = AgentClient::connect_env().await.map_err(|e| {
             CoreError::AuthenticationFailed(format!(
@@ -315,6 +315,13 @@ async fn connect_local_agent(
             ))
         })?;
         Ok(pageant_client.dynamic())
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Err(CoreError::AuthenticationFailed(
+            "local SSH agent is not available on mobile devices; use private key or password authentication".into(),
+        ))
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -1093,6 +1100,24 @@ impl SshSession {
             .channel_open_session()
             .await
             .map_err(|e| CoreError::ChannelFailed(e.to_string()))
+    }
+
+    /// Actively probes whether the SSH transport is still responsive (used on mobile
+    /// foreground resume / network handoff to detect half-open sockets immediately).
+    pub async fn probe_alive(&self, timeout: Duration) -> bool {
+        if *self.state.read().await != SessionState::Connected || self.handle.is_closed() {
+            return false;
+        }
+        match tokio::time::timeout(timeout, self.handle.channel_open_session()).await {
+            Ok(Ok(ch)) => {
+                let _ = ch.close().await;
+                true
+            }
+            _ => {
+                *self.state.write().await = SessionState::Disconnected;
+                false
+            }
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -12,6 +12,7 @@ use crate::crypto::{decrypt_with_passphrase, encrypt_with_passphrase, EncryptedE
 use crate::error::CoreError;
 
 const KEYRING_SERVICE: &str = "com.pppolf.termpulse";
+#[cfg(not(target_os = "android"))]
 const KEYRING_PROBE_USER: &str = "__termpulse_keyring_probe__";
 const MIN_VAULT_PASSPHRASE_LEN: usize = 6;
 
@@ -35,9 +36,11 @@ pub trait SecretStore: Send + Sync {
     fn backend_name(&self) -> &'static str;
 }
 
-/// OS-native secure storage via `keyring` (Windows Credential Manager, macOS Keychain,
-/// Linux Secret Service).
+/// OS-native secure storage via `keyring` (Windows Credential Manager, macOS/iOS Keychain,
+/// Linux Secret Service). On Android, `is_available()` returns `false` unless a native
+/// Android Keystore bridge is injected into `HybridSecretStore`.
 pub struct KeyringSecretStore {
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     service: String,
 }
 
@@ -52,50 +55,94 @@ impl Default for KeyringSecretStore {
 impl KeyringSecretStore {
     /// Non-destructively probes whether the OS keyring daemon/service is reachable.
     pub fn is_available(&self) -> bool {
-        let Ok(entry) = keyring::Entry::new(&self.service, KEYRING_PROBE_USER) else {
-            return false;
-        };
-        matches!(entry.get_password(), Ok(_) | Err(keyring::Error::NoEntry))
+        #[cfg(not(target_os = "android"))]
+        {
+            let Ok(entry) = keyring::Entry::new(&self.service, KEYRING_PROBE_USER) else {
+                return false;
+            };
+            matches!(entry.get_password(), Ok(_) | Err(keyring::Error::NoEntry))
+        }
+        #[cfg(target_os = "android")]
+        {
+            false
+        }
     }
 }
 
 impl SecretStore for KeyringSecretStore {
     fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
-        let entry = keyring::Entry::new(&self.service, secret_ref)
-            .map_err(|e| CoreError::SecretStore(e.to_string()))?;
-        let encoded = Zeroizing::new(BASE64.encode(secret));
-        entry
-            .set_password(encoded.as_str())
-            .map_err(|e| CoreError::SecretStore(e.to_string()))
+        #[cfg(not(target_os = "android"))]
+        {
+            let entry = keyring::Entry::new(&self.service, secret_ref)
+                .map_err(|e| CoreError::SecretStore(e.to_string()))?;
+            let encoded = Zeroizing::new(BASE64.encode(secret));
+            entry
+                .set_password(encoded.as_str())
+                .map_err(|e| CoreError::SecretStore(e.to_string()))
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = (secret_ref, secret);
+            Err(CoreError::SecretStore(
+                "OS keyring unavailable on Android; use encrypted vault or Keystore bridge".into(),
+            ))
+        }
     }
 
     fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError> {
-        let entry = keyring::Entry::new(&self.service, secret_ref)
-            .map_err(|e| CoreError::SecretStore(e.to_string()))?;
-        match entry.get_password() {
-            Ok(encoded) => {
-                let encoded = Zeroizing::new(encoded);
-                let decoded = BASE64
-                    .decode(encoded.as_str())
-                    .map_err(|_| CoreError::SecretStore("stored secret encoding corrupted".into()))?;
-                Ok(Some(Zeroizing::new(decoded)))
+        #[cfg(not(target_os = "android"))]
+        {
+            let entry = keyring::Entry::new(&self.service, secret_ref)
+                .map_err(|e| CoreError::SecretStore(e.to_string()))?;
+            match entry.get_password() {
+                Ok(encoded) => {
+                    let encoded = Zeroizing::new(encoded);
+                    let decoded = BASE64
+                        .decode(encoded.as_str())
+                        .map_err(|_| {
+                            CoreError::SecretStore("stored secret encoding corrupted".into())
+                        })?;
+                    Ok(Some(Zeroizing::new(decoded)))
+                }
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(err) => Err(CoreError::SecretStore(err.to_string())),
             }
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(err) => Err(CoreError::SecretStore(err.to_string())),
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = secret_ref;
+            Err(CoreError::SecretStore(
+                "OS keyring unavailable on Android; use encrypted vault or Keystore bridge".into(),
+            ))
         }
     }
 
     fn delete(&self, secret_ref: &str) -> Result<(), CoreError> {
-        let entry = keyring::Entry::new(&self.service, secret_ref)
-            .map_err(|e| CoreError::SecretStore(e.to_string()))?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(CoreError::SecretStore(err.to_string())),
+        #[cfg(not(target_os = "android"))]
+        {
+            let entry = keyring::Entry::new(&self.service, secret_ref)
+                .map_err(|e| CoreError::SecretStore(e.to_string()))?;
+            match entry.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(err) => Err(CoreError::SecretStore(err.to_string())),
+            }
+        }
+        #[cfg(target_os = "android")]
+        {
+            let _ = secret_ref;
+            Ok(())
         }
     }
 
     fn backend_name(&self) -> &'static str {
-        "os-keyring"
+        #[cfg(target_os = "ios")]
+        {
+            "ios-keychain"
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            "os-keyring"
+        }
     }
 }
 
@@ -467,10 +514,11 @@ impl SecretStore for ManagedVaultSecretStore {
     }
 }
 
-/// Selects OS keyring when available and healthy, falling back to a user-passphrase-protected
-/// local encrypted vault file when OS keyring cannot be reached.
+/// Selects OS-native secure storage (Windows Credential Manager, macOS/iOS Keychain,
+/// Linux Secret Service, or injected Android Keystore bridge) when available and healthy,
+/// falling back to a user-passphrase-protected local Argon2id + AES-256-GCM encrypted vault.
 pub struct HybridSecretStore {
-    primary: KeyringSecretStore,
+    primary: Arc<dyn SecretStore>,
     fallback: ManagedVaultSecretStore,
     os_keyring_available: AtomicBool,
     using_fallback: AtomicBool,
@@ -483,15 +531,31 @@ impl HybridSecretStore {
         fallback_vault_path: impl AsRef<Path>,
         legacy_fallback_key: impl Into<String>,
     ) -> Result<Self, CoreError> {
-        let primary = KeyringSecretStore::default();
-        let keyring_ok = primary.is_available();
+        let keyring = KeyringSecretStore::default();
+        let keyring_ok = keyring.is_available();
+        Self::open_with_primary(
+            Arc::new(keyring),
+            keyring_ok,
+            fallback_vault_path,
+            legacy_fallback_key,
+        )
+    }
+
+    /// Opens a hybrid secret store with an explicit native primary store (e.g. an Android
+    /// Keystore bridge or custom test backend).
+    pub fn open_with_primary(
+        primary: Arc<dyn SecretStore>,
+        primary_available: bool,
+        fallback_vault_path: impl AsRef<Path>,
+        legacy_fallback_key: impl Into<String>,
+    ) -> Result<Self, CoreError> {
         let fallback =
             ManagedVaultSecretStore::open(fallback_vault_path, Some(legacy_fallback_key.into()));
-        let using_fallback = !keyring_ok || fallback.vault_exists();
+        let using_fallback = !primary_available || fallback.vault_exists();
         Ok(Self {
             primary,
             fallback,
-            os_keyring_available: AtomicBool::new(keyring_ok),
+            os_keyring_available: AtomicBool::new(primary_available),
             using_fallback: AtomicBool::new(using_fallback),
         })
     }
@@ -503,7 +567,7 @@ impl HybridSecretStore {
             backend: if fallback_active && !os_ok {
                 "encrypted-vault"
             } else if os_ok {
-                "os-keyring"
+                self.primary.backend_name()
             } else {
                 "hybrid-keyring-vault"
             },
@@ -583,7 +647,7 @@ impl SecretStore for HybridSecretStore {
 
     fn backend_name(&self) -> &'static str {
         if self.os_keyring_available.load(Ordering::Acquire) {
-            "os-keyring"
+            self.primary.backend_name()
         } else {
             "encrypted-vault"
         }
@@ -698,6 +762,55 @@ mod tests {
             b"old-secret"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hybrid_store_supports_injected_mobile_native_backend_and_fallback() {
+        struct MockNativeStore {
+            data: RwLock<HashMap<String, Zeroizing<Vec<u8>>>>,
+        }
+        impl SecretStore for MockNativeStore {
+            fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
+                self.data
+                    .write()
+                    .unwrap()
+                    .insert(secret_ref.to_string(), Zeroizing::new(secret.to_vec()));
+                Ok(())
+            }
+            fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError> {
+                Ok(self.data.read().unwrap().get(secret_ref).cloned())
+            }
+            fn delete(&self, secret_ref: &str) -> Result<(), CoreError> {
+                self.data.write().unwrap().remove(secret_ref);
+                Ok(())
+            }
+            fn backend_name(&self) -> &'static str {
+                "android-keystore"
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "termpulse-hybrid-native-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let vault_path = dir.join("vault.enc");
+        let native = Arc::new(MockNativeStore {
+            data: RwLock::new(HashMap::new()),
+        });
+        let store =
+            HybridSecretStore::open_with_primary(native, true, &vault_path, "legacy").unwrap();
+        assert_eq!(store.backend_name(), "android-keystore");
+        assert_eq!(store.status().backend, "android-keystore");
+        assert!(!store.status().using_fallback);
+
+        store.set("cred:mobile", b"token-123").unwrap();
+        assert_eq!(
+            store.get("cred:mobile").unwrap().unwrap().as_slice(),
+            b"token-123"
+        );
+        store.delete("cred:mobile").unwrap();
+        assert!(store.get("cred:mobile").unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

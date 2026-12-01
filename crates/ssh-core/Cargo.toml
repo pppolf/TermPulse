@@ -11,7 +11,6 @@ aes-gcm.workspace = true
 argon2.workspace = true
 base64.workspace = true
 getrandom.workspace = true
-keyring.workspace = true
 rusqlite.workspace = true
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
 russh-sftp = "4.0"
@@ -22,3 +21,8 @@ tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
+
+# Desktop (Windows/macOS/Linux) and iOS (apple-native Keychain) use `keyring`.
+# Android omits desktop D-Bus/keyring and uses EncryptedVault / native Keystore bridge.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring.workspace = true

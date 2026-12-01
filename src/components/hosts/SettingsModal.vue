@@ -11,9 +11,15 @@ import {
   Moon,
   Settings,
   ShieldCheck,
+  Smartphone,
   Sun,
   X,
 } from "@lucide/vue";
+import {
+  checkBiometricAvailability,
+  promptBiometricAuth,
+  type BiometricAvailability,
+} from "@/api/mobile";
 import { parseCustomCommandSpecs } from "@/completion/specs";
 import { useAppStore } from "@/stores/app";
 import { useHostsStore } from "@/stores/hosts";
@@ -45,8 +51,21 @@ const ctrlEnterDirectRun = ref(false);
 const defaultHistoryEnabled = ref(false);
 const copyOnSelect = ref(false);
 const rightClickPaste = ref(false);
+const mobileAutoProbeOnResume = ref(true);
+const mobileKeepAliveNotification = ref(true);
+const mobileBiometricUnlock = ref(false);
+const biometricStatus = ref<BiometricAvailability | null>(null);
+const biometricTestMessage = ref<string | null>(null);
 const customSpecsJson = ref("");
 const errorText = ref<string | null>(null);
+
+async function testBiometricAuth() {
+  biometricTestMessage.value = null;
+  const ok = await promptBiometricAuth("测试 TermPulse 生物识别验证");
+  biometricTestMessage.value = ok
+    ? "生物识别验证成功"
+    : "生物识别已取消或当前设备不支持";
+}
 
 watch(
   () => props.open,
@@ -57,6 +76,7 @@ watch(
     }
     if (isOpen) {
       errorText.value = null;
+      biometricTestMessage.value = null;
       const cur = hostsStore.settings;
       fontSize.value = cur.fontSize;
       scrollback.value = cur.scrollback;
@@ -67,8 +87,14 @@ watch(
       defaultHistoryEnabled.value = cur.defaultHistoryEnabled;
       copyOnSelect.value = cur.copyOnSelect;
       rightClickPaste.value = cur.rightClickPaste;
+      mobileAutoProbeOnResume.value = cur.mobileAutoProbeOnResume;
+      mobileKeepAliveNotification.value = cur.mobileKeepAliveNotification;
+      mobileBiometricUnlock.value = cur.mobileBiometricUnlock;
       customSpecsJson.value = cur.customSpecsJson;
       void hostsStore.refreshVaultStatus();
+      void checkBiometricAvailability().then((status) => {
+        biometricStatus.value = status;
+      });
       await nextTick();
       if (!dialog.open) {
         dialog.showModal();
@@ -105,6 +131,9 @@ async function handleSave() {
     defaultHistoryEnabled: defaultHistoryEnabled.value,
     copyOnSelect: copyOnSelect.value,
     rightClickPaste: rightClickPaste.value,
+    mobileAutoProbeOnResume: mobileAutoProbeOnResume.value,
+    mobileKeepAliveNotification: mobileKeepAliveNotification.value,
+    mobileBiometricUnlock: mobileBiometricUnlock.value,
     customSpecsJson: customSpecsJson.value.trim(),
   });
   emit("close");
@@ -279,7 +308,7 @@ async function handleSave() {
               </strong>
             </span>
             <p class="field-hint">
-              Windows / macOS / Linux 桌面默认使用系统 Keyring；无 Keyring 环境自动使用 Argon2id + AES-256-GCM 主密码保险库。
+              Windows / macOS / Linux 桌面默认使用系统 Keyring，iOS 使用 Keychain；Android 与无 Keyring 环境自动使用 Argon2id + AES-256-GCM 主密码保险库。
             </p>
           </div>
           <div class="update-actions">
@@ -294,6 +323,49 @@ async function handleSave() {
               <Lock v-if="hostsStore.vault?.usingFallback && !hostsStore.vault?.unlocked" :size="14" aria-hidden="true" />
               <ShieldCheck v-else :size="14" aria-hidden="true" />
               保险库设置
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-mobile">
+        <h2 id="set-sec-mobile" class="section-title">移动端弱网恢复与生物识别</h2>
+
+        <div class="check-row">
+          <input id="set-mobile-probe" v-model="mobileAutoProbeOnResume" type="checkbox" />
+          <label for="set-mobile-probe">
+            返回前台 / 切网后自动探活 SSH 连接
+            <small>锁屏唤醒或 Wi-Fi/5G 切换后立即检测半开连接；若断线会明确提示并完整保留命令草稿，绝不自动发送旧草稿</small>
+          </label>
+        </div>
+
+        <div class="check-row">
+          <input id="set-mobile-keepalive" v-model="mobileKeepAliveNotification" type="checkbox" />
+          <label for="set-mobile-keepalive">
+            Android 前台通知保活服务（KeepAlive）
+            <small>在 Android 端维持低优先级前台常驻通知，降低系统休眠回收活动 SSH 会话的概率</small>
+          </label>
+        </div>
+
+        <div class="check-row">
+          <input id="set-mobile-biometric" v-model="mobileBiometricUnlock" type="checkbox" />
+          <label for="set-mobile-biometric">
+            移动端生物识别恢复验证（指纹 / Face ID）
+            <small>应用退至后台超过 1 分钟返回时，通过系统生物识别确认身份后再访问凭据保险库</small>
+          </label>
+        </div>
+
+        <div v-if="biometricStatus?.available" class="update-row">
+          <div class="update-meta">
+            <span class="update-ver">
+              当前设备支持生物识别（{{ biometricStatus.biometryType || "Biometric" }}）
+            </span>
+            <p v-if="biometricTestMessage" class="field-hint">{{ biometricTestMessage }}</p>
+          </div>
+          <div class="update-actions">
+            <button type="button" class="btn btn-sm" @click="testBiometricAuth">
+              <Smartphone :size="14" aria-hidden="true" />
+              测试验证
             </button>
           </div>
         </div>

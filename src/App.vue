@@ -2,6 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { portForwardListActive } from "@/api/forwards";
 import { isTauriRuntime } from "@/api/health";
+import { vaultLock } from "@/api/hosts";
+import { fetchPlatformInfo, promptBiometricAuth } from "@/api/mobile";
+import { useMobileLifecycle } from "@/composables/useMobileLifecycle";
+import { useMobileViewport } from "@/composables/useMobileViewport";
 import { useSessionManager } from "@/composables/useSessionManager";
 import { useAppStore } from "@/stores/app";
 import { useHostsStore } from "@/stores/hosts";
@@ -14,6 +18,12 @@ import {
 import { useTransfersStore } from "@/stores/transfers";
 import { useUpdaterStore } from "@/stores/updater";
 import type { HostConfig } from "@/types/host";
+import {
+  encodeAuxKey,
+  toggleModifierMode,
+  type MobileAuxKeyId,
+  type StickyModifierState,
+} from "@/utils/mobileKeys";
 
 import HostSidebar from "@/components/hosts/HostSidebar.vue";
 import HostEditorModal from "@/components/hosts/HostEditorModal.vue";
@@ -34,6 +44,10 @@ import FilePanel from "@/components/sftp/FilePanel.vue";
 import ConflictModal from "@/components/sftp/ConflictModal.vue";
 import RemoteFileEditorModal from "@/components/sftp/RemoteFileEditorModal.vue";
 import UpdateModal from "@/components/hosts/UpdateModal.vue";
+import MobileAuxBar from "@/components/mobile/MobileAuxBar.vue";
+import MobileBottomNav from "@/components/mobile/MobileBottomNav.vue";
+import MobileSessionSheet from "@/components/mobile/MobileSessionSheet.vue";
+import MobileTopBar, { type MobileView } from "@/components/mobile/MobileTopBar.vue";
 import {
   Cable,
   CircleAlert,
@@ -66,7 +80,68 @@ const hostsStore = useHostsStore();
 const sessions = useSessionsStore();
 const transfers = useTransfersStore();
 const updaterStore = useUpdaterStore();
+const { isMobileLayout, isKeyboardOpen, isOffline } = useMobileViewport();
 let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Mobile touch layout navigation & sticky terminal modifiers
+const mobileView = ref<MobileView>("hosts");
+const sidebarMode = ref<"hosts" | "monitor">("hosts");
+const mobileSessionSheetOpen = ref(false);
+const stickyModifiers = ref<StickyModifierState>({ ctrl: "off", alt: "off" });
+
+const activeTransferCount = computed(
+  () => transfers.items.filter((t) => t.status === "running").length,
+);
+
+const showVaultBanner = computed(() =>
+  Boolean(
+    hostsStore.vault?.usingFallback &&
+      (!hostsStore.vault.unlocked || hostsStore.vault.legacyKeyDetected),
+  ),
+);
+
+function selectMobileView(view: MobileView) {
+  mobileView.value = view;
+  if (view === "hosts") {
+    sidebarMode.value = "hosts";
+  } else if (view === "monitor") {
+    sidebarMode.value = "monitor";
+  }
+}
+
+function handleToggleMobileCtrl(lock: boolean) {
+  stickyModifiers.value = {
+    ...stickyModifiers.value,
+    ctrl: toggleModifierMode(stickyModifiers.value.ctrl, lock),
+  };
+}
+
+function handleToggleMobileAlt(lock: boolean) {
+  stickyModifiers.value = {
+    ...stickyModifiers.value,
+    alt: toggleModifierMode(stickyModifiers.value.alt, lock),
+  };
+}
+
+function handleConsumeModifiers(consumed: { ctrl: boolean; alt: boolean }) {
+  if (!consumed.ctrl && !consumed.alt) {
+    return;
+  }
+  stickyModifiers.value = {
+    ctrl: consumed.ctrl ? "off" : stickyModifiers.value.ctrl,
+    alt: consumed.alt ? "off" : stickyModifiers.value.alt,
+  };
+}
+
+function handleMobileAuxKey(key: MobileAuxKeyId) {
+  const res = encodeAuxKey(key, stickyModifiers.value);
+  if (res.consumedCtrl || res.consumedAlt) {
+    handleConsumeModifiers({ ctrl: res.consumedCtrl, alt: res.consumedAlt });
+  }
+  if (res.payload) {
+    sendTextToActiveTerminal(res.payload);
+  }
+}
 
 const isMac =
   typeof navigator !== "undefined" &&
@@ -207,6 +282,12 @@ const {
   setTerminalRef,
   focusActiveTerminal,
   openSearchInActiveTerminal,
+  copyActiveSelection,
+  pasteActiveClipboard,
+  clearActiveTerminal,
+  exportActiveLog,
+  sendTextToActiveTerminal,
+  writeSystemLineToTab,
   connectSavedHost,
   splitClonePane,
   handleAuthPromptSubmit,
@@ -221,6 +302,98 @@ const {
   handleTerminalResize,
   handleCommandFill,
 } = sessionManager;
+
+function handleConnectSavedHost(
+  host: HostConfig,
+  splitOptions?: { direction: "horizontal" | "vertical"; targetTabId?: string },
+) {
+  if (isMobileLayout.value) {
+    mobileView.value = "terminal";
+  }
+  void connectSavedHost(host, splitOptions);
+}
+
+async function handleMobileQuickConnectSubmit(
+  title: string,
+  req: Parameters<typeof handleQuickConnectSubmit>[1],
+) {
+  if (isMobileLayout.value) {
+    mobileView.value = "terminal";
+  }
+  await handleQuickConnectSubmit(title, req);
+}
+
+function handleSelectMobileTab(tabId: string) {
+  sessions.selectTab(tabId);
+  if (mobileView.value === "hosts") {
+    mobileView.value = "terminal";
+  }
+}
+
+// Mobile foreground/background resume probe & weak-network recovery (AC-10)
+const isNativeMobileApp = ref(false);
+void fetchPlatformInfo().then((info) => {
+  isNativeMobileApp.value = info.isMobile;
+});
+
+useMobileLifecycle({
+  getTabs: () => sessions.tabs,
+  shouldAutoProbe: () => hostsStore.settings.mobileAutoProbeOnResume,
+  onSessionDropped: (tab, reason) => {
+    writeSystemLineToTab(
+      tab.tabId,
+      `[TermPulse] 检测到连接已断开：${reason}（命令草稿已完整保留，点击重新连接将建立新会话）`,
+    );
+  },
+  onResumeAfterLongBackground: async () => {
+    if (
+      !isNativeMobileApp.value ||
+      !hostsStore.settings.mobileBiometricUnlock ||
+      !hostsStore.vault?.usingFallback ||
+      !hostsStore.vault.unlocked
+    ) {
+      return;
+    }
+    const verified = await promptBiometricAuth("返回 TermPulse，请验证身份以继续使用凭据");
+    if (!verified) {
+      const locked = await vaultLock();
+      hostsStore.setVaultStatus(locked);
+      vaultOpen.value = true;
+    }
+  },
+});
+
+// Clear sticky modifiers when switching sessions or disconnecting so armed Ctrl never leaks
+watch(
+  () => [sessions.activeTabId, sessions.activeTab?.state] as const,
+  () => {
+    if (stickyModifiers.value.ctrl !== "off" || stickyModifiers.value.alt !== "off") {
+      stickyModifiers.value = { ctrl: "off", alt: "off" };
+    }
+  },
+);
+
+// Sync mobile sidebarMode when switching into mobile layout or closing last tab
+watch(isMobileLayout, (mobile) => {
+  if (mobile) {
+    if (sessions.tabs.length > 0) {
+      mobileView.value = "terminal";
+    } else {
+      mobileView.value = "hosts";
+      sidebarMode.value = "hosts";
+    }
+  }
+});
+
+watch(
+  () => sessions.tabs.length,
+  (len, prev) => {
+    if (isMobileLayout.value && prev > 0 && len === 0) {
+      mobileView.value = "hosts";
+      sidebarMode.value = "hosts";
+    }
+  },
+);
 
 const activeTab = computed(() => sessions.activeTab);
 const activeWorkspace = computed(() => sessions.activeWorkspace);
@@ -510,6 +683,9 @@ function handleInsertPathIntoCommandBar(quotedPath: string) {
   if (!tab) {
     return;
   }
+  if (isMobileLayout.value) {
+    mobileView.value = "terminal";
+  }
   showCommandBar.value = true;
   const prefix = tab.draft.length > 0 && !tab.draft.endsWith(" ") ? `${tab.draft} ` : tab.draft;
   tab.draft = `${prefix}${quotedPath}`;
@@ -536,6 +712,9 @@ function handleUseSnippetOrHistory(command: string) {
   const tab = activeTab.value;
   if (!tab) {
     return;
+  }
+  if (isMobileLayout.value) {
+    mobileView.value = "terminal";
   }
   showCommandBar.value = true;
   tab.draft = command;
@@ -613,8 +792,26 @@ function openEditHostModal(host: HostConfig) {
 </script>
 
 <template>
-  <div class="app-shell">
-    <header class="app-topbar">
+  <div class="app-shell" :class="{ 'is-mobile': isMobileLayout }">
+    <MobileTopBar
+      v-if="isMobileLayout"
+      :active-view="mobileView"
+      :active-tab="activeTab"
+      :session-count="sessions.tabs.length"
+      :is-offline="isOffline"
+      :is-dark="isDarkAppearance"
+      :active-forward-count="activeForwardCount"
+      :show-vault-badge="showVaultBanner"
+      :vault-legacy="Boolean(hostsStore.vault?.legacyKeyDetected)"
+      @open-session-sheet="mobileSessionSheetOpen = true"
+      @quick-connect="quickConnectOpen = true"
+      @reconnect="activeTab && void handleReconnectTab(activeTab)"
+      @toggle-appearance="toggleAppearance"
+      @open-vault="vaultOpen = true"
+      @open-settings="settingsOpen = true"
+    />
+
+    <header v-else class="app-topbar">
       <div class="topbar-left">
         <button
           type="button"
@@ -718,9 +915,15 @@ function openEditHostModal(host: HostConfig) {
 
     <div class="main-body">
       <HostSidebar
-        v-show="showSidebar"
-        @connect-host="(host) => connectSavedHost(host)"
-        @connect-host-split="(host, dir) => connectSavedHost(host, { direction: dir })"
+        v-show="
+          isMobileLayout
+            ? mobileView === 'hosts' || mobileView === 'monitor'
+            : showSidebar
+        "
+        v-model:mode="sidebarMode"
+        :mobile-mode="isMobileLayout"
+        @connect-host="(host) => handleConnectSavedHost(host)"
+        @connect-host-split="(host, dir) => handleConnectSavedHost(host, { direction: dir })"
         @new-host="openNewHostModal"
         @edit-host="openEditHostModal"
         @open-port-forwards-for-host="openPortForwardsForHost"
@@ -733,9 +936,18 @@ function openEditHostModal(host: HostConfig) {
         @fill-command="handleUseSnippetOrHistory"
       />
 
-      <main ref="workspaceColRef" class="workspace-col">
-        <!-- Single-row horizontally scrollable workspace tablist -->
-        <div v-if="sessions.workspaces.length > 0" class="tab-strip">
+      <main
+        v-show="
+          !isMobileLayout || mobileView === 'terminal' || mobileView === 'files'
+        "
+        ref="workspaceColRef"
+        class="workspace-col"
+      >
+        <!-- Single-row horizontally scrollable workspace tablist (desktop only) -->
+        <div
+          v-if="!isMobileLayout && sessions.workspaces.length > 0"
+          class="tab-strip"
+        >
           <div class="tablist" role="tablist" aria-label="SSH 会话标签">
             <div
               v-for="ws in sessions.workspaces"
@@ -886,7 +1098,44 @@ function openEditHostModal(host: HostConfig) {
 
         <!-- Empty welcome screen when no tabs are open -->
         <section v-if="sessions.tabs.length === 0" class="welcome-stage">
-          <div class="welcome">
+          <div
+            v-if="isMobileLayout && mobileView === 'files'"
+            class="welcome mobile-empty-files"
+          >
+            <div class="welcome-mark" aria-hidden="true">
+              <FolderTree :stroke-width="1.75" />
+            </div>
+            <h1 class="welcome-title">远程文件管理</h1>
+            <p class="welcome-lead">
+              请先连接一台服务器，连接成功后即可在此浏览、编辑与传输远程 SFTP 文件。
+            </p>
+            <div class="welcome-actions">
+              <button
+                type="button"
+                class="action-card is-primary"
+                @click="selectMobileView('hosts')"
+              >
+                <span class="action-icon"><ServerCog /></span>
+                <span class="action-text">
+                  <span class="action-title">前往主机列表</span>
+                  <span class="action-desc">选择已保存的服务器建立连接</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="action-card"
+                @click="quickConnectOpen = true"
+              >
+                <span class="action-icon"><Zap /></span>
+                <span class="action-text">
+                  <span class="action-title">快速临时连接</span>
+                  <span class="action-desc">输入地址与账号立即打开 SSH &amp; SFTP</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div v-else class="welcome">
             <div class="welcome-mark" aria-hidden="true">
               <SquareTerminal :stroke-width="1.75" />
             </div>
@@ -965,17 +1214,52 @@ function openEditHostModal(host: HostConfig) {
         <!-- Active split-pane terminal workspace (flat-mounted for zero scrollback loss) -->
         <template v-else>
           <SplitWorkspace
+            v-show="!isMobileLayout || mobileView === 'terminal'"
             :set-terminal-ref="setTerminalRef"
+            :is-mobile="isMobileLayout"
+            :workspace-visible="!isMobileLayout || mobileView === 'terminal'"
+            :sticky-modifiers="stickyModifiers"
             @terminal-data="handleTerminalData"
             @terminal-resize="handleTerminalResize"
             @split-pane="(tab, dir) => splitClonePane(tab, dir)"
             @close-pane="handleCloseTab"
             @reconnect-pane="handleReconnectTab"
             @open-port-forwards="openPortForwardsForActiveSession"
+            @consume-modifiers="handleConsumeModifiers"
           />
 
+          <div
+            v-if="
+              isMobileLayout &&
+              mobileView === 'terminal' &&
+              activeTab &&
+              activeTab.state === 'disconnected'
+            "
+            class="mobile-reconnect-bar"
+            role="status"
+          >
+            <div class="mobile-reconnect-text">
+              <strong>连接已断开</strong>
+              <span>
+                {{
+                  activeTab.draft.trim()
+                    ? "命令草稿已保留，重连后不会自动发送"
+                    : "点击重连将建立新会话"
+                }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              @click="handleReconnectTab(activeTab)"
+            >
+              <RotateCw aria-hidden="true" />
+              重新连接（新会话）
+            </button>
+          </div>
+
           <CommandBar
-            v-if="showCommandBar && activeTab"
+            v-if="showCommandBar && activeTab && (!isMobileLayout || mobileView === 'terminal')"
             ref="commandBarRef"
             v-model:draft="activeTab.draft"
             v-model:skip-history-once="activeTab.skipHistoryOnce"
@@ -987,13 +1271,27 @@ function openEditHostModal(host: HostConfig) {
             :is-alternate-screen="activeTab.isAlternateScreen"
             :history-enabled="activeTab.historyEnabled"
             :remote-cwd="activeTab.remoteCwd"
+            :mobile="isMobileLayout"
             @fill="handleCommandFill"
             @save-snippet="handleOpenSaveSnippet"
             @return-focus="focusActiveTerminal()"
           />
 
-          <template v-if="showFilePanel && activeTab">
+          <MobileAuxBar
+            v-if="isMobileLayout && mobileView === 'terminal' && activeTab"
+            :ctrl-mode="stickyModifiers.ctrl"
+            :alt-mode="stickyModifiers.alt"
+            :command-bar-open="showCommandBar"
+            :disabled="activeTab.state !== 'connected'"
+            @key-press="handleMobileAuxKey"
+            @toggle-ctrl="handleToggleMobileCtrl"
+            @toggle-alt="handleToggleMobileAlt"
+            @toggle-command-bar="showCommandBar = !showCommandBar"
+          />
+
+          <template v-if="activeTab && (isMobileLayout || showFilePanel)">
             <div
+              v-if="!isMobileLayout"
               class="file-splitter"
               :class="{ dragging: isResizingFilePanel }"
               role="separator"
@@ -1006,10 +1304,16 @@ function openEditHostModal(host: HostConfig) {
               <span class="splitter-grip" aria-hidden="true" />
             </div>
             <div
+              v-show="!isMobileLayout || mobileView === 'files'"
               class="file-panel-slot"
-              :style="{
-                flexBasis: filePanelMaximized ? '70%' : `${filePanelHeight}px`,
-              }"
+              :class="{ 'is-mobile-page': isMobileLayout }"
+              :style="
+                isMobileLayout
+                  ? undefined
+                  : {
+                      flexBasis: filePanelMaximized ? '70%' : `${filePanelHeight}px`,
+                    }
+              "
             >
               <FilePanel
                 ref="filePanelRef"
@@ -1020,17 +1324,28 @@ function openEditHostModal(host: HostConfig) {
                 :is-connected="activeTab.state === 'connected'"
                 :remote-cwd="activeTab.remoteCwd"
                 :maximized="filePanelMaximized"
+                :mobile-standalone="isMobileLayout"
                 @home-dir-detected="handleHomeDirDetected"
                 @insert-path-to-command="handleInsertPathIntoCommandBar"
                 @edit-file="handleOpenRemoteEditor"
                 @toggle-maximize="filePanelMaximized = !filePanelMaximized"
                 @collapse="showFilePanel = false"
+                @back-to-terminal="selectMobileView('terminal')"
               />
             </div>
           </template>
         </template>
       </main>
     </div>
+
+    <MobileBottomNav
+      v-if="isMobileLayout && !(isKeyboardOpen && mobileView === 'terminal')"
+      :active-view="mobileView"
+      :open-session-count="sessions.tabs.length"
+      :active-session-connected="activeTab?.state === 'connected'"
+      :active-transfer-count="activeTransferCount"
+      @select="selectMobileView"
+    />
 
     <!-- Native <dialog> Modals -->
     <HostKeyModal
@@ -1108,7 +1423,30 @@ function openEditHostModal(host: HostConfig) {
     <QuickConnectModal
       :open="quickConnectOpen"
       @close="quickConnectOpen = false"
-      @connect="handleQuickConnectSubmit"
+      @connect="handleMobileQuickConnectSubmit"
+    />
+
+    <MobileSessionSheet
+      :open="mobileSessionSheetOpen"
+      :tabs="sessions.tabs"
+      :active-tab-id="sessions.activeTabId"
+      :command-bar-open="showCommandBar"
+      :active-forward-count="activeForwardCount"
+      :is-dark="isDarkAppearance"
+      @close="mobileSessionSheetOpen = false"
+      @select-tab="handleSelectMobileTab"
+      @close-tab="handleCloseTab"
+      @reconnect-tab="handleReconnectTab"
+      @quick-connect="quickConnectOpen = true"
+      @toggle-command-bar="showCommandBar = !showCommandBar"
+      @search-terminal="selectMobileView('terminal'); openSearchInActiveTerminal()"
+      @open-port-forwards="openPortForwardsForActiveSession()"
+      @copy-selection="copyActiveSelection()"
+      @paste-clipboard="pasteActiveClipboard()"
+      @clear-terminal="clearActiveTerminal()"
+      @export-log="exportActiveLog()"
+      @toggle-appearance="toggleAppearance"
+      @open-settings="settingsOpen = true"
     />
 
     <ConflictModal
@@ -1750,6 +2088,59 @@ function openEditHostModal(host: HostConfig) {
   border-color: color-mix(in srgb, var(--warn) 48%, transparent);
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+.file-panel-slot.is-mobile-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.app-shell.is-mobile .welcome-stage {
+  padding: 20px 16px;
+}
+
+.app-shell.is-mobile .welcome-title {
+  font-size: var(--fs-2xl);
+}
+
+.app-shell.is-mobile .welcome-lead {
+  font-size: var(--fs-md);
+  margin: 8px 0 20px;
+}
+
+.app-shell.is-mobile .action-kbd,
+.app-shell.is-mobile .shortcut-list {
+  display: none;
+}
+
+.mobile-reconnect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px max(10px, var(--safe-right)) 8px max(12px, var(--safe-left));
+  border-top: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border-color));
+  background: color-mix(in srgb, var(--warn-bg) 75%, var(--bg-surface));
+  flex: none;
+}
+
+.mobile-reconnect-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.mobile-reconnect-text strong {
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+
+.mobile-reconnect-bar .btn {
+  flex: none;
 }
 
 @media (max-width: 1080px) {

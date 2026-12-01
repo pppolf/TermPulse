@@ -74,6 +74,46 @@ export function useSessionManager(options: {
     }
   }
 
+  function copyActiveSelection() {
+    const active = sessions.activeTab;
+    if (active) {
+      void terminalRefs.get(active.tabId)?.copySelection(false);
+    }
+  }
+
+  function pasteActiveClipboard() {
+    const active = sessions.activeTab;
+    if (active) {
+      void terminalRefs.get(active.tabId)?.pasteFromClipboard();
+    }
+  }
+
+  function clearActiveTerminal() {
+    const active = sessions.activeTab;
+    if (active) {
+      terminalRefs.get(active.tabId)?.clear();
+    }
+  }
+
+  function exportActiveLog() {
+    const active = sessions.activeTab;
+    if (active) {
+      void terminalRefs.get(active.tabId)?.exportTerminalLog();
+    }
+  }
+
+  function sendTextToActiveTerminal(text: string) {
+    const active = sessions.activeTab;
+    if (!active || !text) {
+      return;
+    }
+    handleTerminalData(active, text);
+  }
+
+  function writeSystemLineToTab(tabId: string, line: string) {
+    terminalRefs.get(tabId)?.writeSystemLine(line);
+  }
+
   async function launchConnection(tab: SessionTab, isReconnect = false) {
     const liveTab = sessions.getTab(tab.tabId) ?? tab;
     if (!isTauriRuntime()) {
@@ -582,6 +622,12 @@ export function useSessionManager(options: {
     setTerminalRef,
     focusActiveTerminal,
     openSearchInActiveTerminal,
+    copyActiveSelection,
+    pasteActiveClipboard,
+    clearActiveTerminal,
+    exportActiveLog,
+    sendTextToActiveTerminal,
+    writeSystemLineToTab,
     launchConnection,
     connectSavedHost,
     splitClonePane,

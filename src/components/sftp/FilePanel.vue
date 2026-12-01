@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
+  ArrowLeft,
   ArrowUp,
   ChevronDown,
   CircleAlert,
@@ -22,6 +23,7 @@ import {
   LocateFixed,
   Maximize2,
   Minimize2,
+  MoreVertical,
   PencilLine,
   RefreshCw,
   Search as SearchIcon,
@@ -36,6 +38,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { SftpEntry } from "@/api/completion";
 import { isTauriRuntime } from "@/api/health";
+import { extractUploadFileName, sftpDefaultDownloadPath } from "@/api/mobile";
 import { formatIpcError } from "@/api/session";
 import {
   sftpDelete,
@@ -67,6 +70,7 @@ const props = defineProps<{
   remoteCwd?: string | null;
   followTerminalCwd?: boolean;
   maximized?: boolean;
+  mobileStandalone?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -77,6 +81,7 @@ const emit = defineEmits<{
   editFile: [remotePath: string];
   toggleMaximize: [];
   collapse: [];
+  backToTerminal: [];
 }>();
 
 const transfersStore = useTransfersStore();
@@ -361,8 +366,7 @@ async function handleDroppedPaths(paths: string[]) {
   for (const localPath of paths) {
     try {
       const isDir = await sftpStatLocalIsDir(localPath);
-      const parts = localPath.replace(/\\/g, "/").split("/").filter(Boolean);
-      const name = parts[parts.length - 1] ?? "upload";
+      const name = extractUploadFileName(localPath);
       const remotePath = joinPosix(targetDir, name);
       void transfersStore.startUpload({
         tabId: props.tabId,
@@ -582,8 +586,7 @@ async function handleUpload(isDir: boolean) {
   transfersExpanded.value = true;
   const paths = Array.isArray(picked) ? picked : [picked];
   for (const localPath of paths) {
-    const parts = localPath.replace(/\\/g, "/").split("/").filter(Boolean);
-    const name = parts[parts.length - 1] ?? "upload";
+    const name = extractUploadFileName(localPath);
     const remotePath = joinPosix(props.currentDir, name);
     void transfersStore.startUpload({
       tabId: props.tabId,
@@ -622,7 +625,18 @@ async function handleDownload(entry: SftpEntry) {
     });
     return;
   }
-  const localPath = await saveDialog({ defaultPath: entry.name });
+  let localPath: string | null = null;
+  try {
+    localPath = await saveDialog({ defaultPath: entry.name });
+  } catch {
+    // Mobile platforms (Android/iOS) without a native save-as dialog fall back to the app Downloads directory.
+    try {
+      localPath = await sftpDefaultDownloadPath(entry.name);
+    } catch (err) {
+      errorText.value = formatIpcError(err);
+      return;
+    }
+  }
   if (!localPath) {
     return;
   }
@@ -873,7 +887,7 @@ defineExpose({
   <section
     ref="panelRef"
     class="file-panel"
-    :class="{ 'drag-over': isDragOver }"
+    :class="{ 'drag-over': isDragOver, 'is-mobile': Boolean(props.mobileStandalone) }"
     aria-label="SFTP 远程文件面板"
   >
     <div v-if="isDragOver" class="drop-overlay" aria-live="polite">
@@ -891,7 +905,17 @@ defineExpose({
       <!-- Header strip: title + breadcrumb + panel controls -->
       <div class="header-strip">
         <div class="strip-left">
-          <span class="panel-title">
+          <button
+            v-if="props.mobileStandalone"
+            type="button"
+            class="btn btn-ghost btn-sm mobile-back-btn"
+            aria-label="返回终端（保留滚动位置）"
+            @click="emit('backToTerminal')"
+          >
+            <ArrowLeft aria-hidden="true" />
+            <span>终端</span>
+          </button>
+          <span v-else class="panel-title">
             <FolderOpen aria-hidden="true" />
             远程文件
           </span>
@@ -927,29 +951,31 @@ defineExpose({
             跟随终端
           </button>
 
-          <span class="tb-sep" aria-hidden="true" />
+          <template v-if="!props.mobileStandalone">
+            <span class="tb-sep" aria-hidden="true" />
 
-          <button
-            type="button"
-            class="btn btn-ghost btn-icon btn-sm"
-            :aria-pressed="Boolean(props.maximized)"
-            :title="props.maximized ? '还原文件面板高度' : '放大文件面板'"
-            :aria-label="props.maximized ? '还原文件面板高度' : '放大文件面板'"
-            @click="emit('toggleMaximize')"
-          >
-            <Minimize2 v-if="props.maximized" />
-            <Maximize2 v-else />
-          </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon btn-sm"
+              :aria-pressed="Boolean(props.maximized)"
+              :title="props.maximized ? '还原文件面板高度' : '放大文件面板'"
+              :aria-label="props.maximized ? '还原文件面板高度' : '放大文件面板'"
+              @click="emit('toggleMaximize')"
+            >
+              <Minimize2 v-if="props.maximized" />
+              <Maximize2 v-else />
+            </button>
 
-          <button
-            type="button"
-            class="btn btn-ghost btn-icon btn-sm"
-            title="收起文件面板"
-            aria-label="收起文件面板"
-            @click="emit('collapse')"
-          >
-            <ChevronDown />
-          </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon btn-sm"
+              title="收起文件面板"
+              aria-label="收起文件面板"
+              @click="emit('collapse')"
+            >
+              <ChevronDown />
+            </button>
+          </template>
         </div>
       </div>
 
@@ -1376,6 +1402,16 @@ defineExpose({
                     @click="requestDelete(entry)"
                   >
                     <Trash2 />
+                  </button>
+                  <button
+                    v-if="props.mobileStandalone"
+                    type="button"
+                    class="btn btn-ghost btn-icon btn-sm row-btn"
+                    title="更多操作（权限 / 复制路径 / 批量）"
+                    :aria-label="`${entry.name} 更多操作`"
+                    @click="openEntryContextMenu($event, entry)"
+                  >
+                    <MoreVertical />
                   </button>
                 </div>
               </td>
@@ -2085,7 +2121,50 @@ defineExpose({
 
   .row-actions {
     justify-content: flex-start;
+    gap: 6px;
+    margin-top: 4px;
     opacity: 1;
+  }
+
+  .row-btn.btn-icon.btn-sm {
+    width: 36px;
+    height: 36px;
+  }
+
+  .entry-link {
+    min-height: 36px;
+    height: auto;
+    padding: 4px 4px;
+  }
+}
+
+.file-panel.is-mobile .mobile-back-btn {
+  padding: 0 8px;
+  flex: none;
+}
+
+.file-panel.is-mobile .toolbar {
+  padding: 6px 8px;
+}
+
+.file-panel.is-mobile .path-form {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.file-panel.is-mobile .filter-box {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .row-actions {
+    opacity: 1;
+  }
+
+  .row-btn.btn-icon.btn-sm {
+    width: 40px;
+    height: 40px;
   }
 }
 

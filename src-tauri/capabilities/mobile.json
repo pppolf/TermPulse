@@ -1,0 +1,13 @@
+{
+  "identifier": "mobile",
+  "description": "Mobile capability for TermPulse on Android and iOS",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "fs:default",
+    "biometric:default",
+    "process:allow-restart"
+  ]
+}
