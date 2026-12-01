@@ -67,14 +67,23 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
-            echo "::error::Missing Repository Secret TAURI_SIGNING_PRIVATE_KEY (Settings -> Secrets and variables -> Actions -> Repository secrets)."
-            exit 1
-          fi
-          if [[ "${TAURI_SIGNING_PRIVATE_KEY}" == *"\\"* || "${TAURI_SIGNING_PRIVATE_KEY}" == *.key ]]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY looks like a file path instead of the key content. Paste the full contents of ~/.tauri/termpulse.key."
-            exit 1
-          fi
+          node -e '
+            const raw = (process.env.TAURI_SIGNING_PRIVATE_KEY || "").trim();
+            if (!raw) {
+              console.error("::error::Missing Repository Secret TAURI_SIGNING_PRIVATE_KEY.");
+              process.exit(1);
+            }
+            if (raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
+              console.error(`::error::TAURI_SIGNING_PRIVATE_KEY has invalid base64 format/padding (len=${raw.length}). Re-copy the exact full content of ~/.tauri/termpulse.key.`);
+              process.exit(1);
+            }
+            const decoded = Buffer.from(raw, "base64").toString("utf8");
+            if (!decoded.includes("untrusted comment:") || decoded.trim().split(/\r?\n/).length < 2) {
+              console.error("::error::TAURI_SIGNING_PRIVATE_KEY decoded content is not a valid Tauri minisign private key.");
+              process.exit(1);
+            }
+            console.log(`TAURI_SIGNING_PRIVATE_KEY verified OK (len=${raw.length})`);
+          '
 
       - name: Install frontend dependencies & run tests
         run: |
