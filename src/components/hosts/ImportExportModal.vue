@@ -431,4 +431,56 @@ async function handleImportBundle() {
 .status-msg span {
   word-break: break-all;
 }
+
+/* Phones: stack the path input above its buttons, let preview rows and
+   action buttons wrap instead of overflowing the dialog. */
+@media (max-width: 768px) {
+  .tabbar {
+    padding: 12px 16px 0;
+  }
+
+  .field .input-group {
+    flex-wrap: wrap;
+  }
+
+  .field .input-group > input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .field .input-group > .btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .preview-list label {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 2px;
+  }
+
+  .preview-list strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .host-addr {
+    flex: 1 1 auto;
+  }
+
+  .preview-list .badge {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .preview-actions > .btn,
+  .bundle-actions > .btn {
+    flex: 1 1 auto;
+  }
+
+  .bundle-actions {
+    flex-wrap: wrap;
+  }
+}
 </style>

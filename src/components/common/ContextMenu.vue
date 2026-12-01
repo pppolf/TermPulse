@@ -353,3 +353,48 @@ defineExpose({
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The menu must always fit on screen (phones, landscape phones, short
+   windows): cap its height to the viewport / the side it opens on and
+   scroll inside. Harmless on desktop where menus are short. */
+.ctx-menu-popover[popover] {
+  max-block-size: calc(100dvh - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@supports (position-area: block-end) {
+  @media (max-width: 768px), (max-height: 600px) {
+    .ctx-menu-popover[popover] {
+      /* Small screens: open towards the side with more room and never
+         exceed it (desktop keeps the default flip behaviour). */
+      position-try-order: most-block-size;
+      max-block-size: min(calc(100% - 8px), calc(100dvh - 16px));
+    }
+  }
+}
+
+/* Phones: wrap long labels instead of truncating them and drop
+   keyboard-shortcut hints that only steal width. */
+@media (max-width: 768px) {
+  .ctx-menu-popover[popover] {
+    min-inline-size: min(240px, calc(100vw - 16px));
+  }
+
+  .ctx-menu-popover .ctx-menu-list > button {
+    white-space: normal;
+    line-height: 1.35;
+  }
+
+  .ctx-menu-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ctx-menu-hint {
+    display: none;
+  }
+}
+</style>

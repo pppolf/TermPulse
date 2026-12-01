@@ -1339,7 +1339,71 @@ function meterLevel(value: number): string | undefined {
 }
 
 .host-sidebar.is-mobile .group-header {
-  height: 38px;
+  height: auto;
+  min-height: 38px;
+}
+
+.host-sidebar.is-mobile .group-toggle {
+  min-height: 38px;
+  padding-block: 6px;
+}
+
+/* Phones cannot hover for the title tooltip: let long names / addresses wrap instead of clipping */
+.host-sidebar.is-mobile .group-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.host-sidebar.is-mobile .host-title {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.host-sidebar.is-mobile .host-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.host-sidebar.is-mobile .host-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.host-sidebar.is-mobile .inline-group-form {
+  padding: 0 12px 10px;
+  gap: 6px;
+}
+
+.host-sidebar.is-mobile .inline-group-form input {
+  min-width: 0;
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.host-sidebar.is-mobile .mini-telemetry {
+  margin: 0 10px 10px;
+}
+
+/* Landscape phones (short viewport): header + search + live strip + footer left the host tree
+   only a sliver, so the hosts panel scrolls as one column instead. */
+@media (pointer: coarse) and (max-height: 540px) {
+  .host-sidebar.is-mobile #side-panel-hosts {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .host-sidebar.is-mobile #side-panel-hosts .tree-scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  .host-sidebar.is-mobile #side-panel-hosts .mini-telemetry {
+    flex: none;
+  }
 }
 
 .host-sidebar.is-mobile .host-main-btn {

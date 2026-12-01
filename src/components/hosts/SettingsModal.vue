@@ -559,4 +559,19 @@ async function handleSave() {
 .update-status.is-ok {
   color: var(--success);
 }
+
+/* Narrow phones: stack each info row above its action button so the
+   description is not squeezed into a ~150px column. */
+@media (max-width: 480px) {
+  .update-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .update-actions {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+}
 </style>

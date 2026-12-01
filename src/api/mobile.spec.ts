@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { extractUploadFileName } from "./mobile";
+import { extractUploadFileName, parseNativeKeyboardState } from "./mobile";
+
+describe("native keyboard state parsing", () => {
+  it("accepts the JSON string returned by the Android bridge", () => {
+    expect(parseNativeKeyboardState('{"visible":true,"height":312}')).toEqual({
+      visible: true,
+      height: 312,
+    });
+  });
+
+  it("accepts CustomEvent detail objects and clamps bad heights", () => {
+    expect(parseNativeKeyboardState({ visible: false, height: -4 })).toEqual({
+      visible: false,
+      height: 0,
+    });
+  });
+
+  it("rejects malformed payloads", () => {
+    expect(parseNativeKeyboardState("not json")).toBeNull();
+    expect(parseNativeKeyboardState({ height: 10 })).toBeNull();
+    expect(parseNativeKeyboardState(null)).toBeNull();
+  });
+});
 
 describe("mobile URI filename extraction", () => {
   it("extracts plain Windows and POSIX filenames cleanly", () => {

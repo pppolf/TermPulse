@@ -525,6 +525,10 @@ async function handleDelete(id: string) {
 }
 
 /* Footer bleeds to the dialog edges like the global .modal-form footer */
+.modal-body {
+  padding-bottom: 0;
+}
+
 .create-form > footer.actions {
   position: sticky;
   bottom: 0;
@@ -533,9 +537,59 @@ async function handleDelete(id: string) {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin: 4px -20px -18px;
+  margin: 4px -20px 0;
   padding: 12px 20px;
   border-top: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--bg-sunken) 55%, var(--bg-overlay));
+}
+
+/* Phones: match the intended phone body padding and keep the footer flush */
+@media (max-width: 768px) {
+  .modal-body {
+    padding: 14px 16px 0;
+  }
+
+  .create-form > footer.actions {
+    flex-wrap: wrap;
+    margin: 4px -16px 0;
+    padding: 10px 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Name and type stack instead of sharing a 302px row */
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Four type options: 2 x 2 grid so labels are not squeezed to ~37px */
+  .auth-set .segmented {
+    flex-wrap: wrap;
+  }
+
+  .auth-set .segmented > label {
+    flex: 1 1 calc(50% - 1px);
+    padding: 4px 8px;
+  }
+
+  .field > label,
+  .label-row > label {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    min-width: 0;
+  }
+
+  .label-row {
+    flex-wrap: wrap;
+  }
+
+  .import-btn {
+    flex: none;
+  }
+
+  .cred-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 </style>

@@ -161,5 +161,17 @@ function handleClose() {
   border-radius: var(--radius-xs);
   background: var(--bg-hover);
   font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.callout > span {
+  min-width: 0;
+}
+
+/* Phones: let the three choices share full-width rows instead of crowding one line */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  .modal-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 </style>

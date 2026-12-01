@@ -390,4 +390,30 @@ async function handleSubmit() {
   height: 14px;
   margin-top: 2px;
 }
+
+/* Phones: host gets its own row, port + username share the second row */
+@media (max-width: 480px) {
+  .grid-host {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .grid-host > .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .field > label,
+  .label-row > label {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    min-width: 0;
+  }
+
+  .label-row {
+    flex-wrap: wrap;
+  }
+
+  .import-btn {
+    flex: none;
+  }
+}
 </style>

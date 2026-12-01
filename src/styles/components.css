@@ -436,6 +436,36 @@ fieldset > legend {
   flex: 1 1 0;
 }
 
+/* Phones: never let a radio group push its dialog wider than the screen.
+   Items share the row and long labels ("本机 SSH Agent") wrap inside the pill. */
+@media (max-width: 768px) {
+  .segmented {
+    max-width: 100%;
+  }
+
+  .segmented > label,
+  .segmented > button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 8px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  .segmented > label > svg,
+  .segmented > button > svg {
+    flex: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .segmented > label,
+  .segmented > button {
+    min-height: 36px;
+  }
+}
+
 /* ================= Display ================= */
 .badge {
   display: inline-flex;
@@ -569,6 +599,13 @@ fieldset > legend {
   width: 15px;
   height: 15px;
   margin-top: 1px;
+}
+
+/* Long paths / IPC errors without spaces must wrap instead of widening dialogs. */
+.callout > :not(svg),
+.err-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .callout-info {
@@ -770,57 +807,6 @@ dialog.modal-dialog.modal-xl {
   width: min(960px, calc(100dvw - 48px));
 }
 
-@media (max-width: 768px) {
-  dialog.modal-dialog,
-  dialog.modal-dialog.modal-sm,
-  dialog.modal-dialog.modal-lg,
-  dialog.modal-dialog.modal-xl {
-    width: calc(100dvw - max(16px, var(--safe-left) + var(--safe-right)));
-    max-width: 100dvw;
-    max-height: calc(var(--app-vh, 100dvh) - max(24px, var(--safe-top) + var(--safe-bottom)));
-    margin: auto;
-    border-radius: var(--radius-lg);
-  }
-
-  .modal-header {
-    padding: 14px 16px 12px;
-  }
-
-  .modal-body,
-  .modal-form {
-    padding: 14px 16px 16px;
-  }
-
-  .modal-actions {
-    padding: 10px 16px calc(10px + var(--safe-bottom));
-    flex-wrap: wrap;
-  }
-
-  .modal-form > footer.actions,
-  .modal-body > footer.actions {
-    margin: 4px -16px 0;
-    padding: 10px 16px calc(10px + var(--safe-bottom));
-    flex-wrap: wrap;
-  }
-}
-
-@media (pointer: coarse) {
-  :where(
-      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], .bare),
-      select:not(.bare),
-      textarea:not(.bare)
-    ) {
-    /* 16px prevents iOS Safari / WKWebView auto-zoom on form field focus */
-    font-size: 16px;
-  }
-
-  .ctx-menu-list > button {
-    min-block-size: 44px;
-    padding: 8px 12px;
-    font-size: var(--fs-md);
-  }
-}
-
 .modal-header {
   display: flex;
   align-items: flex-start;
@@ -943,6 +929,71 @@ form.modal-form {
 footer.actions .spacer {
   flex: 1 1 auto;
 }
+
+/* Phone overrides: must come after the base modal rules above (same specificity). */
+@media (max-width: 768px) {
+  dialog.modal-dialog,
+  dialog.modal-dialog.modal-sm,
+  dialog.modal-dialog.modal-lg,
+  dialog.modal-dialog.modal-xl {
+    width: calc(100dvw - max(16px, var(--safe-left) + var(--safe-right)));
+    max-width: 100dvw;
+    max-height: calc(var(--app-vh, 100dvh) - max(24px, var(--safe-top) + var(--safe-bottom)));
+    margin: auto;
+    border-radius: var(--radius-lg);
+  }
+
+  .modal-header {
+    padding: 14px 16px 12px;
+  }
+
+  .modal-body,
+  .modal-form {
+    padding: 14px 16px 16px;
+  }
+
+  .modal-actions {
+    padding: 10px 16px calc(10px + var(--safe-bottom));
+    flex-wrap: wrap;
+  }
+
+  .modal-form > footer.actions,
+  .modal-body > footer.actions {
+    margin: 4px -16px 0;
+    padding: 10px 16px calc(10px + var(--safe-bottom));
+    flex-wrap: wrap;
+  }
+}
+
+/* Phones in landscape (short touch viewport): keep desktop widths but use the
+   full height, and tighten paddings so the scrollable body keeps some room. */
+@media (pointer: coarse) and (max-height: 540px) {
+  dialog.modal-dialog,
+  dialog.modal-dialog.modal-sm,
+  dialog.modal-dialog.modal-lg,
+  dialog.modal-dialog.modal-xl {
+    max-width: calc(100dvw - 16px);
+    max-height: calc(var(--app-vh, 100dvh) - 12px);
+    margin: auto;
+  }
+
+  .modal-header {
+    padding: 10px 16px 8px;
+  }
+
+  .modal-body,
+  .modal-form {
+    padding: 10px 16px 12px;
+    gap: 10px;
+  }
+
+  .modal-actions,
+  .modal-form > footer.actions,
+  .modal-body > footer.actions {
+    padding-block: 8px;
+  }
+}
+
 
 /* ================= Popover-ish surface ================= */
 .surface-popover {
@@ -1154,5 +1205,23 @@ footer.actions .spacer {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Touch overrides: kept last so they beat the base input / menu rules. */
+@media (pointer: coarse) {
+  :where(
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], .bare),
+      select:not(.bare),
+      textarea:not(.bare)
+    ) {
+    /* 16px prevents iOS Safari / WKWebView auto-zoom on form field focus */
+    font-size: 16px;
+  }
+
+  .ctx-menu-list > button {
+    min-block-size: 44px;
+    padding: 8px 12px;
+    font-size: var(--fs-md);
   }
 }

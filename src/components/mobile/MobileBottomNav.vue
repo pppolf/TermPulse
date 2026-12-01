@@ -156,4 +156,26 @@ const navItems: Array<{
   background: var(--success);
   box-shadow: 0 0 0 2px var(--bg-page);
 }
+
+/* Phone landscape: icon + label side by side to halve the bar height. */
+@media (pointer: coarse) and (max-height: 540px) {
+  .mobile-bottom-nav {
+    padding-block: 2px max(2px, var(--safe-bottom));
+  }
+
+  .mnav-item {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 40px;
+    padding-block: 2px;
+  }
+
+  .mnav-label {
+    font-size: var(--fs-sm);
+  }
+
+  .mnav-ico-wrap {
+    margin-inline-end: 6px;
+  }
+}
 </style>

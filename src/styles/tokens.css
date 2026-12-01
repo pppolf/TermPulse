@@ -290,6 +290,14 @@ body {
   }
 }
 
+/* Phone in landscape: every vertical pixel counts for the terminal. */
+@media (pointer: coarse) and (max-height: 540px) {
+  :root {
+    --mobile-topbar-h: 40px;
+    --mobile-nav-h: 44px;
+  }
+}
+
 ::selection {
   background: var(--accent-soft-strong);
 }

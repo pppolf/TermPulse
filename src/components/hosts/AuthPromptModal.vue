@@ -320,10 +320,17 @@ function handleSubmit() {
 }
 
 .target-sub code {
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.target-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .field > label,

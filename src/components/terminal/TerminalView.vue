@@ -1368,6 +1368,7 @@ defineExpose({
         :title="`终端提示 · ${inlineDraft.trim()}`"
         footer-hint="↑↓ 选择 · Tab 补全（不自动执行）· Esc 关闭"
         compact
+        :mobile="props.isMobile"
         @select="acceptInlineCandidate"
         @hover="(idx) => { inlineUserMoved = true; inlineSelectedIndex = idx; }"
       />
@@ -1468,12 +1469,20 @@ defineExpose({
   right: 18px;
   bottom: 14px;
   z-index: 12;
+  max-width: calc(100% - 24px);
   margin: 0;
   padding: 5px 10px;
   color: var(--text-primary);
   font-size: var(--fs-xs);
   font-weight: 500;
+  overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+.terminal-stage.is-mobile .term-toast {
+  right: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
 }
 
 .inline-tui-float {
@@ -1570,5 +1579,26 @@ defineExpose({
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+@media (max-width: 480px) {
+  .terminal-stage.is-mobile .term-search-bar {
+    inset-inline: 6px;
+    top: 6px;
+    gap: 1px;
+  }
+
+  .terminal-stage.is-mobile .term-search-count {
+    min-width: auto;
+    padding: 0 3px;
+  }
+
+  .terminal-stage.is-mobile .term-search-sep {
+    margin: 0 1px;
+  }
+
+  .paste-dialog .modal-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 </style>

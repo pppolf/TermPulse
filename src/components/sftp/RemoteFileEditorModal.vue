@@ -351,14 +351,14 @@ onBeforeUnmount(() => {
         <span class="ed-sep" aria-hidden="true" />
         <button
           type="button"
-          class="btn btn-primary btn-sm"
+          class="btn btn-primary btn-sm ed-save-btn"
           title="保存并上传 (Ctrl+S)"
           :disabled="loading || saving || Boolean(errorText && !isNewFile && !originalContent && !content)"
           @click="handleSave"
         >
           <LoaderCircle v-if="saving" class="spin" aria-hidden="true" />
           <Save v-else aria-hidden="true" />
-          {{ saving ? "保存上传中…" : "保存并上传" }}
+          <span class="btn-label">{{ saving ? "保存上传中…" : "保存并上传" }}</span>
           <kbd v-if="!saving" class="save-kbd">Ctrl S</kbd>
         </button>
         <button
@@ -682,5 +682,154 @@ dialog.editor-dialog {
   width: 12px;
   height: 12px;
   color: var(--success);
+}
+
+/* ================= Phones =================
+   Full-screen sheet. Header becomes:
+   Row 1: [title + badges / full path]            [save][close]
+   Row 2: [language][search][wrap][A-][size][A+][reload]   (wraps if still too narrow) */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  dialog.modal-dialog.editor-dialog {
+    width: 100dvw;
+    max-width: 100dvw;
+    height: var(--app-vh, 100dvh);
+    max-height: var(--app-vh, 100dvh);
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .ed-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 3px;
+    padding: 8px 6px 8px 12px;
+  }
+
+  .ed-file-icon {
+    display: none;
+  }
+
+  .ed-title-block {
+    order: -3;
+    flex: 1 1 0;
+    padding-top: 2px;
+  }
+
+  .ed-title-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .ed-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ed-path {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Flatten the action cluster so save/close can stay on the title row */
+  .ed-actions {
+    display: contents;
+  }
+
+  .ed-save-btn {
+    order: -2;
+    flex: none;
+    width: var(--control-h-sm);
+    padding: 0;
+  }
+
+  .ed-header .modal-close {
+    order: -1;
+    margin: 0;
+  }
+
+  /* Forced line break: tools go to their own row */
+  .ed-header::after {
+    content: "";
+    order: -1;
+    flex: 1 0 100%;
+    height: 0;
+  }
+
+  .ed-save-btn .btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .save-kbd,
+  .ed-sep {
+    display: none;
+  }
+
+  .lang-picker {
+    align-self: center;
+    height: var(--control-h-sm);
+    max-width: 100px;
+    min-width: 0;
+    margin-inline-end: 2px;
+  }
+
+  .lang-select {
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+
+  .font-size {
+    align-self: center;
+    min-width: 30px;
+  }
+
+  .discard-bar,
+  .ed-error {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .bar-text,
+  .ed-error > span {
+    flex: 1 1 calc(100% - 30px);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .discard-ops {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .discard-ops .btn {
+    flex: 1 1 auto;
+  }
+
+  .ed-footer {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding: 5px 12px;
+  }
+
+  .ed-tip {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  /* Keep the tool row on one line on the narrowest phones; the A-/A+ buttons remain */
+  .font-size {
+    display: none;
+  }
 }
 </style>

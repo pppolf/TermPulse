@@ -1186,6 +1186,103 @@ function inspectServiceLogs(svc: RunningService) {
   }
 }
 
+/* Touch screens: actions sit inline at the row end instead of overlaying (and hiding)
+   the service name / PID; names may wrap so long unit names stay readable. */
+@media (hover: none), (pointer: coarse) {
+  .svc-item {
+    align-items: center;
+  }
+
+  .status-dot.svc-dot {
+    align-self: flex-start;
+    margin-top: 8px;
+  }
+
+  .svc-top {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+
+  .svc-name {
+    flex: 1 1 auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .svc-desc {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .svc-ops {
+    position: static;
+    flex: none;
+    align-self: center;
+    padding: 0;
+    background: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Phones (portrait, or landscape with a short viewport): scroll the host card away with the
+   metrics instead of pinning ~150px of it above a small scroll area. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  .monitor-panel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .metrics-scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  .host-name,
+  .os-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ip-row {
+    align-items: flex-start;
+    height: auto;
+    min-height: 18px;
+  }
+
+  .ip-text {
+    flex: 0 1 auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  .copy-ip-btn {
+    width: 32px;
+    height: 32px;
+    margin-top: -7px;
+  }
+
+  .mount-path {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .sub-row {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 360px) {
+  .cell-grid-3 .cell {
+    padding: 6px;
+  }
+
+  .cell-grid-3 .cell-val {
+    font-size: var(--fs-sm);
+  }
+}
+
 .svc-empty {
   margin: 4px 0 6px;
   text-align: center;

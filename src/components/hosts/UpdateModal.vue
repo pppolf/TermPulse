@@ -383,4 +383,11 @@ function handleClose() {
   flex: none;
   margin-top: 2px;
 }
+
+/* Phones: let the two footer buttons share the row and wrap if needed. */
+@media (max-width: 480px) {
+  footer.actions > .btn {
+    flex: 1 1 auto;
+  }
+}
 </style>

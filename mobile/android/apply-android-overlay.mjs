@@ -46,6 +46,31 @@ function applyAndroidOverlay() {
   );
   console.log("[mobile-overlay] Installed KeepAliveService.kt");
 
+  // 1b. Replace the template MainActivity with our edge-to-edge aware version
+  //     (pads the WebView by system-bar / cutout / IME insets and exposes the
+  //     `TermPulseNative` JS bridge for bar colours and keyboard state).
+  fs.copyFileSync(
+    path.join(__dirname, "MainActivity.kt"),
+    path.join(kotlinDir, "MainActivity.kt"),
+  );
+  console.log("[mobile-overlay] Installed MainActivity.kt (safe-area + keyboard insets)");
+
+  // 1c. Keep the @JavascriptInterface bridge methods through R8 in release builds
+  const proguardPath = path.join(androidAppDir, "proguard-rules.pro");
+  const keepRule = [
+    "",
+    "# TermPulse: keep the TermPulseNative WebView bridge",
+    "-keepclassmembers class com.pppolf.termpulse.MainActivity$NativeBridge {",
+    "    @android.webkit.JavascriptInterface <methods>;",
+    "}",
+    "",
+  ].join("\n");
+  const proguard = fs.existsSync(proguardPath) ? fs.readFileSync(proguardPath, "utf8") : "";
+  if (!proguard.includes("MainActivity$NativeBridge")) {
+    fs.writeFileSync(proguardPath, proguard + keepRule, "utf8");
+    console.log("[mobile-overlay] Added R8 keep rule for the TermPulseNative bridge");
+  }
+
   // 2. Patch AndroidManifest.xml idempotently
   const manifestPath = path.join(androidAppDir, "src", "main", "AndroidManifest.xml");
   let manifest = fs.readFileSync(manifestPath, "utf8");

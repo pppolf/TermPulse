@@ -161,47 +161,49 @@ const pausedCount = computed(
             {{ tx.status === "conflict" ? "冲突" : "失败" }}
           </span>
 
-          <button
-            v-if="tx.status === 'running' && !tx.isDir"
-            type="button"
-            class="btn btn-ghost btn-icon btn-sm"
-            title="暂停传输（保留 .part 分片以便断点续传）"
-            aria-label="暂停传输"
-            @click="emit('pause', tx.transferId)"
-          >
-            <Pause />
-          </button>
-          <button
-            v-if="tx.status === 'paused'"
-            type="button"
-            class="btn btn-primary btn-icon btn-sm"
-            title="继续断点续传"
-            aria-label="继续断点续传"
-            @click="emit('retry', tx.transferId)"
-          >
-            <Play />
-          </button>
-          <button
-            v-if="tx.status === 'running' || tx.status === 'paused' || (tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0)"
-            type="button"
-            class="btn btn-danger-ghost btn-icon btn-sm"
-            :title="tx.status === 'running' ? '取消传输并清理分片' : '放弃续传并清理 .part 分片'"
-            :aria-label="tx.status === 'running' ? '取消传输' : '取消并清理分片'"
-            @click="emit('cancel', tx.transferId)"
-          >
-            <X />
-          </button>
-          <button
-            v-if="tx.status === 'failed' || tx.status === 'cancelled'"
-            type="button"
-            class="btn btn-ghost btn-icon btn-sm"
-            :title="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? '断点续传重试' : '重试'"
-            :aria-label="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? '断点续传重试' : '重试'"
-            @click="emit('retry', tx.transferId)"
-          >
-            <Play v-if="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0" />
-            <RotateCw v-else />
-          </button>
+          <div class="tx-op-btns">
+            <button
+              v-if="tx.status === 'running' && !tx.isDir"
+              type="button"
+              class="btn btn-ghost btn-icon btn-sm"
+              title="暂停传输（保留 .part 分片以便断点续传）"
+              aria-label="暂停传输"
+              @click="emit('pause', tx.transferId)"
+            >
+              <Pause />
+            </button>
+            <button
+              v-if="tx.status === 'paused'"
+              type="button"
+              class="btn btn-primary btn-icon btn-sm"
+              title="继续断点续传"
+              aria-label="继续断点续传"
+              @click="emit('retry', tx.transferId)"
+            >
+              <Play />
+            </button>
+            <button
+              v-if="tx.status === 'running' || tx.status === 'paused' || (tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0)"
+              type="button"
+              class="btn btn-danger-ghost btn-icon btn-sm"
+              :title="tx.status === 'running' ? '取消传输并清理分片' : '放弃续传并清理 .part 分片'"
+              :aria-label="tx.status === 'running' ? '取消传输' : '取消并清理分片'"
+              @click="emit('cancel', tx.transferId)"
+            >
+              <X />
+            </button>
+            <button
+              v-if="tx.status === 'failed' || tx.status === 'cancelled'"
+              type="button"
+              class="btn btn-ghost btn-icon btn-sm"
+              :title="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? '断点续传重试' : '重试'"
+              :aria-label="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? '断点续传重试' : '重试'"
+              @click="emit('retry', tx.transferId)"
+            >
+              <Play v-if="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0" />
+              <RotateCw v-else />
+            </button>
+          </div>
         </div>
       </li>
     </ul>
@@ -418,7 +420,92 @@ const pausedCount = computed(
   flex: none;
 }
 
+.tx-op-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tx-op-btns:empty {
+  display: none;
+}
+
 .tx-badge {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Phones: stack name / status / actions instead of squeezing one row ---------- */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  .transfer-drawer {
+    max-height: min(36dvh, 300px);
+  }
+
+  .transfer-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .tx-toggle {
+    min-width: 0;
+    height: var(--control-h-sm);
+  }
+
+  .transfer-list {
+    padding: 0 6px 8px;
+    overscroll-behavior: contain;
+  }
+
+  .tx-item {
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 4px;
+  }
+
+  .tx-dir {
+    margin-top: 1px;
+  }
+
+  .tx-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .tx-name {
+    flex: 1 1 100%;
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .tx-files-meta {
+    flex: 1 1 100%;
+  }
+
+  .tx-stat {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    margin-inline-start: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Status badge always on top, action buttons side-by-side right-aligned beneath it */
+  .tx-ops {
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 4px;
+    max-width: 112px;
+  }
+
+  .tx-ops .tx-badge {
+    max-width: 100%;
+    white-space: nowrap;
+  }
 }
 </style>

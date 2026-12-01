@@ -194,6 +194,7 @@ function handleClose() {
 
 .meta-list {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 14px;
   margin: 0;
@@ -266,5 +267,26 @@ function handleClose() {
 
 .btn-safe {
   font-weight: 600;
+}
+
+.hk-target {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  /* Long hostnames need the full width */
+  .meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mono-val {
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Decision buttons fill their rows instead of a ragged right-aligned wrap */
+  .modal-actions > .btn {
+    flex: 1 1 auto;
+  }
 }
 </style>

@@ -391,4 +391,45 @@ defineExpose({
   display: flex;
   overflow: hidden;
 }
+
+/* Phones: keep the CodeMirror search/replace panel compact with a real touch close target */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  .cm-host :deep(.cm-search) {
+    position: relative;
+    padding: 6px 36px 6px 8px;
+    gap: 5px;
+  }
+
+  .cm-host :deep(.cm-search input.cm-textfield) {
+    flex: 1 1 130px;
+    min-width: 0;
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 14px;
+  }
+
+  .cm-host :deep(.cm-search button.cm-button) {
+    min-height: 30px;
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+
+  .cm-host :deep(.cm-search button[name="close"]) {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .cm-host :deep(.cm-search br) {
+    display: none;
+  }
+}
 </style>

@@ -219,6 +219,40 @@ const breadcrumbs = computed(() => {
   return crumbs;
 });
 
+// Keep the current (deepest) crumb in view when the path is wider than the header strip (phones / narrow panels).
+const breadcrumbsRef = ref<HTMLElement | null>(null);
+let breadcrumbsObserver: ResizeObserver | null = null;
+
+function pinBreadcrumbsToEnd() {
+  const nav = breadcrumbsRef.value;
+  if (nav && nav.scrollWidth > nav.clientWidth) {
+    nav.scrollLeft = nav.scrollWidth;
+  }
+}
+
+watch(
+  breadcrumbs,
+  async () => {
+    await nextTick();
+    pinBreadcrumbsToEnd();
+  },
+  { immediate: true },
+);
+
+watch(breadcrumbsRef, (nav) => {
+  breadcrumbsObserver?.disconnect();
+  breadcrumbsObserver = null;
+  if (nav && typeof ResizeObserver !== "undefined") {
+    breadcrumbsObserver = new ResizeObserver(() => pinBreadcrumbsToEnd());
+    breadcrumbsObserver.observe(nav);
+  }
+});
+
+onBeforeUnmount(() => {
+  breadcrumbsObserver?.disconnect();
+  breadcrumbsObserver = null;
+});
+
 async function loadDirectory(dirPath: string, bypassCache = true) {
   if (!props.sessionId || !props.isConnected || !isTauriRuntime()) {
     return;
@@ -920,7 +954,7 @@ defineExpose({
             远程文件
           </span>
 
-          <nav class="breadcrumbs" aria-label="远程目录路径">
+          <nav ref="breadcrumbsRef" class="breadcrumbs" aria-label="远程目录路径">
             <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
               <span v-if="idx > 1" class="crumb-sep" aria-hidden="true">/</span>
               <button
@@ -948,7 +982,7 @@ defineExpose({
             @click="emit('update:followTerminalCwd', !props.followTerminalCwd)"
           >
             <LocateFixed />
-            跟随终端
+            <span class="btn-label">跟随终端</span>
           </button>
 
           <template v-if="!props.mobileStandalone">
@@ -1093,7 +1127,7 @@ defineExpose({
             @click="handleUpload(false)"
           >
             <Upload />
-            上传
+            <span class="btn-label">上传</span>
           </button>
           <button
             type="button"
@@ -2143,18 +2177,224 @@ defineExpose({
   flex: none;
 }
 
+/* ---------- Phone page (mobileStandalone): compact two-row toolbar ----------
+   Row 1: [up][refresh][path........][hidden-files]
+   Row 2: [filter......][new file][new dir][upload][upload dir] */
+.file-panel.is-mobile .header-strip {
+  gap: 6px;
+  padding: 4px 6px 4px 4px;
+}
+
+.file-panel.is-mobile .strip-left {
+  gap: 4px;
+}
+
+.file-panel.is-mobile .breadcrumbs {
+  flex: 1 1 auto;
+}
+
+.file-panel.is-mobile .crumb-btn {
+  height: 32px;
+}
+
+.file-panel.is-mobile .count-badge {
+  flex: none;
+}
+
 .file-panel.is-mobile .toolbar {
+  gap: 6px 4px;
   padding: 6px 8px;
 }
 
+.file-panel.is-mobile .toolbar > .tb-sep {
+  display: none;
+}
+
+.file-panel.is-mobile .toolbar > .tb-group:first-child {
+  order: 1;
+}
+
 .file-panel.is-mobile .path-form {
+  order: 2;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.file-panel.is-mobile .toggle-btn {
+  order: 3;
+}
+
+/* Forced line break between the navigation row and the action row (portrait phones only;
+   landscape phones have room for a single row) */
+@media (max-width: 600px) {
+  .file-panel.is-mobile .toolbar::after {
+    content: "";
+    order: 4;
+    flex: 1 0 100%;
+    height: 0;
+  }
+}
+
+.file-panel.is-mobile .filter-box {
+  order: 5;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.file-panel.is-mobile .toolbar > .tb-group {
+  order: 6;
+}
+
+.file-panel.is-mobile .toolbar > .tb-group .btn-primary {
+  margin-inline-end: 0;
+}
+
+/* Inline mkdir / new-file / rename forms: label, input and buttons each get a full row */
+.file-panel.is-mobile .inline-form {
+  padding: 8px 10px;
+}
+
+.file-panel.is-mobile .inline-form label {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-panel.is-mobile .inline-form input {
   flex: 1 1 100%;
   min-width: 0;
 }
 
-.file-panel.is-mobile .filter-box {
-  flex: 1 1 120px;
-  min-width: 0;
+.file-panel.is-mobile .inline-form .btn {
+  flex: 1 1 0;
+}
+
+.file-panel.is-mobile .batch-bar {
+  padding: 6px 8px;
+}
+
+.file-panel.is-mobile .batch-ops .btn {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 480px) {
+  /* Icon-only "上传" / "跟随终端" on narrow phones (label kept for screen readers) */
+  .file-panel.is-mobile .btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .file-panel.is-mobile .follow-btn,
+  .file-panel.is-mobile .toolbar .btn-primary {
+    width: var(--control-h);
+    padding: 0;
+    flex: none;
+  }
+
+  .file-panel.is-mobile .follow-btn {
+    width: var(--control-h-sm);
+  }
+}
+
+/* ---------- Phone page: compact file rows ----------
+   Line 1: [check] [icon  file name (wraps, never clipped)]
+   Line 2:         [类型 · 大小 · 权限]          [row actions] (actions wrap below when too narrow) */
+@container (width < 600px) {
+  .file-panel.is-mobile .file-table tr.file-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 0;
+    padding: 4px 6px 6px 2px;
+  }
+
+  .file-panel.is-mobile .file-table tbody td.select-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 36px;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  .file-panel.is-mobile .file-table tbody td.select-cell .row-check {
+    width: 20px;
+    height: 20px;
+  }
+
+  .file-panel.is-mobile .file-table tbody th.name-cell {
+    flex: 1 1 calc(100% - 42px);
+    min-width: 0;
+    padding: 0;
+  }
+
+  .file-panel.is-mobile .entry-link {
+    width: 100%;
+    min-height: 40px;
+    margin-inline-start: 0;
+    padding: 4px 2px;
+  }
+
+  .file-panel.is-mobile .fname-wrap {
+    display: block;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  .file-panel.is-mobile .fname-stem {
+    overflow: visible;
+  }
+
+  .file-panel.is-mobile .file-table td.type-cell,
+  .file-panel.is-mobile .file-table td.num-cell {
+    flex: none;
+    padding: 0;
+    line-height: 1.4;
+  }
+
+  .file-panel.is-mobile .file-table td.type-cell {
+    margin-inline-start: 42px;
+  }
+
+  .file-panel.is-mobile .file-table td.type-cell::before,
+  .file-panel.is-mobile .file-table td.ops-cell::before {
+    content: none;
+  }
+
+  .file-panel.is-mobile .file-table td.num-cell::before {
+    content: "·";
+    margin-inline-end: 6px;
+    color: var(--text-faint);
+  }
+
+  .file-panel.is-mobile .perm-btn {
+    min-height: 28px;
+    border-color: var(--border-subtle);
+  }
+
+  .file-panel.is-mobile .file-table td.ops-cell {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+    padding: 0;
+  }
+
+  .file-panel.is-mobile .row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px;
+    margin-top: 0;
+  }
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -2165,6 +2405,39 @@ defineExpose({
   .row-btn.btn-icon.btn-sm {
     width: 40px;
     height: 40px;
+  }
+
+  .file-panel.is-mobile .row-btn.btn-icon.btn-sm {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* Landscape phones (short viewport): header + toolbar + transfer drawer would leave no room
+   for the list, so the whole page scrolls as one column (toolbar scrolls away) while the
+   transfer drawer stays pinned to the bottom. */
+@media (pointer: coarse) and (max-height: 540px) {
+  .file-panel.is-mobile {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .file-panel.is-mobile .panel-content,
+  .file-panel.is-mobile .table-wrapper {
+    flex: none;
+    min-height: auto;
+  }
+
+  .file-panel.is-mobile .table-wrapper {
+    overflow: visible;
+  }
+
+  .file-panel.is-mobile .transfer-drawer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    max-height: 34dvh;
   }
 }
 

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { portForwardListActive } from "@/api/forwards";
 import { isTauriRuntime } from "@/api/health";
 import { vaultLock } from "@/api/hosts";
-import { fetchPlatformInfo, promptBiometricAuth } from "@/api/mobile";
+import { fetchPlatformInfo, promptBiometricAuth, syncNativeSystemBars } from "@/api/mobile";
 import { useMobileLifecycle } from "@/composables/useMobileLifecycle";
 import { useMobileViewport } from "@/composables/useMobileViewport";
 import { useSessionManager } from "@/composables/useSessionManager";
@@ -171,6 +171,15 @@ const isDarkAppearance = computed(() => {
 function toggleAppearance() {
   appStore.appearance = isDarkAppearance.value ? "light" : "dark";
 }
+
+// Android: keep the status / navigation bar strips in the app background colour.
+watch(
+  isDarkAppearance,
+  (dark) => {
+    void nextTick(() => syncNativeSystemBars(Boolean(dark)));
+  },
+  { immediate: true },
+);
 
 function stateBadgeVariant(tab: SessionTab): string {
   switch (tab.state) {

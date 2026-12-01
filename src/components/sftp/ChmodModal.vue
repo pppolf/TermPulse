@@ -345,4 +345,33 @@ async function handleSubmit() {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Phones: show the full target path (no hover tooltip on touch) and give the bit matrix
+   touch-sized checkboxes without widening the dialog. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  .chmod-path {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .chmod-grid th,
+  .chmod-grid td {
+    padding: 8px 4px;
+  }
+
+  .chmod-grid tbody th {
+    padding-inline-start: 10px;
+  }
+
+  .chmod-grid input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    vertical-align: middle;
+  }
+
+  .chmod-presets .btn {
+    flex: 1 1 calc(50% - 3px);
+  }
+}
 </style>

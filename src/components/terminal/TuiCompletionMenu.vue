@@ -426,10 +426,11 @@ watch(
 }
 
 .tui-menu.is-mobile .tui-list {
-  max-height: min(210px, 34dvh);
+  max-height: min(210px, calc(var(--app-vh, 100dvh) * 0.34));
 }
 
 .tui-menu.is-mobile .tui-row {
+  grid-template-columns: 20px minmax(0, auto) minmax(0, 1fr) auto;
   min-height: 44px;
   padding: 6px 10px 6px 8px;
   font-size: var(--fs-md);

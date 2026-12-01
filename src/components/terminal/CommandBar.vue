@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ChevronRight,
   CornerDownLeft,
@@ -270,6 +270,28 @@ watch(
   },
 );
 
+function resizeDraftInput() {
+  const el = inputRef.value;
+  if (!el) {
+    return;
+  }
+  el.style.height = "auto";
+  const maxHeight = props.mobile ? 104 : 132;
+  el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+}
+
+watch(
+  () => [props.draft, props.mobile] as const,
+  () => {
+    void nextTick(resizeDraftInput);
+  },
+  { flush: "post" },
+);
+
+onMounted(() => {
+  void nextTick(resizeDraftInput);
+});
+
 onBeforeUnmount(() => {
   if (pathTimer) {
     clearTimeout(pathTimer);
@@ -291,6 +313,7 @@ function handleInput(event: Event) {
   userMovedSelection.value = false;
   selectedIndex.value = 0;
   syncCursor();
+  resizeDraftInput();
 }
 
 function handleFocus() {
@@ -827,6 +850,20 @@ defineExpose({ focusInput });
 .command-bar.is-mobile {
   padding: 6px max(8px, var(--safe-right)) 6px max(8px, var(--safe-left));
   gap: 4px;
+}
+
+.command-bar.is-mobile .draft-form {
+  align-items: flex-end;
+}
+
+.command-bar.is-mobile .guard-bar {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 8px;
+}
+
+.command-bar.is-mobile .guard-bar > .btn {
+  margin-inline-start: auto;
 }
 
 .command-bar.is-mobile .draft-prompt {

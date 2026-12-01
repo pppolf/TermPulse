@@ -303,6 +303,7 @@ async function handleClearAll() {
 
 .kh-search {
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .copy-live {
@@ -342,6 +343,11 @@ async function handleClearAll() {
   flex-wrap: wrap;
 }
 
+.kh-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .kh-fp {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
@@ -371,5 +377,21 @@ async function handleClearAll() {
 .clear-warn {
   font-size: var(--fs-sm);
   color: var(--danger);
+}
+
+/* Phones: the search box keeps a usable width (count / copy notice wrap
+   below it) and the clear-all confirmation gets its own line. */
+@media (max-width: 768px) {
+  .kh-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .kh-search {
+    flex-basis: 200px;
+  }
+
+  .clear-warn {
+    flex: 1 1 100%;
+  }
 }
 </style>

@@ -1066,4 +1066,55 @@ fieldset.form-section > legend.section-title {
   height: 14px;
   margin-top: 2px;
 }
+
+.mono-inline {
+  overflow-wrap: anywhere;
+}
+
+/* Phones (~300px form width): collapse multi-column rows */
+@media (max-width: 480px) {
+  .grid-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Host address on its own row; port + username share the next one */
+  .grid-host {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .grid-host > .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .grid-proxy-addr {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+
+  /* Five auth modes: wrap to 3 + 2 instead of 5 vertical slivers */
+  .auth-segmented {
+    flex-wrap: wrap;
+  }
+
+  .auth-segmented > label {
+    flex: 1 1 calc(33.333% - 2px);
+    padding: 4px 8px;
+  }
+
+  .field > label,
+  .label-row > label,
+  .proxy-legend {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    min-width: 0;
+  }
+
+  .label-row {
+    flex-wrap: wrap;
+  }
+
+  .import-btn,
+  .clear-proxy-pwd-btn {
+    flex: none;
+  }
+}
 </style>

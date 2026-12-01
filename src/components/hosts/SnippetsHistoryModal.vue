@@ -453,4 +453,65 @@ function pickCommand(cmd: string) {
     opacity: 1;
   }
 }
+
+.card-info {
+  flex: 1 1 auto;
+}
+
+/* Phones: full-width tabs, single-column form, command input above its
+   button, full snippet titles instead of a truncated one-liner. */
+@media (max-width: 768px) {
+  .tabbar {
+    padding: 12px 16px 0;
+  }
+
+  .tabbar .segmented {
+    display: flex;
+  }
+
+  .tab-count {
+    flex: none;
+  }
+
+  .snip-form {
+    padding: 12px;
+  }
+
+  .snip-form .input-group {
+    flex-wrap: wrap;
+  }
+
+  .snip-form .input-group > input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .snip-form .input-group > .btn {
+    flex: 1 1 auto;
+  }
+
+  .hist-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .card-title {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .card-title strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .card-ops {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

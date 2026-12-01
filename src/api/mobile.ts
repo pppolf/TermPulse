@@ -19,6 +19,89 @@ export interface BiometricAvailability {
 }
 
 /**
+ * JavaScript interface injected by the Android host activity
+ * (`mobile/android/MainActivity.kt`). Absent on desktop, iOS, and browsers.
+ */
+export interface TermPulseNativeBridge {
+  setSystemBarTheme?(isDark: boolean, cssColor: string): void;
+  getKeyboardState?(): string;
+  handlesSafeArea?(): boolean;
+}
+
+export interface NativeKeyboardState {
+  visible: boolean;
+  /** Keyboard height in CSS px (already excluded from the WebView viewport). */
+  height: number;
+}
+
+/** Event dispatched on `window` by the Android host whenever the IME shows/hides. */
+export const NATIVE_KEYBOARD_EVENT = "termpulse:native-keyboard";
+
+export function getNativeBridge(): TermPulseNativeBridge | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const bridge = (window as unknown as { TermPulseNative?: TermPulseNativeBridge })
+    .TermPulseNative;
+  return bridge ?? null;
+}
+
+export function parseNativeKeyboardState(raw: unknown): NativeKeyboardState | null {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.visible !== "boolean") {
+    return null;
+  }
+  const height = Number(record.height);
+  return {
+    visible: record.visible,
+    height: Number.isFinite(height) && height > 0 ? height : 0,
+  };
+}
+
+/** Reads the current soft-keyboard state from the Android host, if available. */
+export function readNativeKeyboardState(): NativeKeyboardState | null {
+  const bridge = getNativeBridge();
+  if (!bridge?.getKeyboardState) {
+    return null;
+  }
+  try {
+    return parseNativeKeyboardState(bridge.getKeyboardState());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Paints the Android status / navigation bar strips with the current page
+ * background and picks light or dark bar icons to match the app appearance.
+ */
+export function syncNativeSystemBars(isDark: boolean) {
+  const bridge = getNativeBridge();
+  if (!bridge?.setSystemBarTheme || typeof document === "undefined") {
+    return;
+  }
+  const color = getComputedStyle(document.documentElement)
+    .getPropertyValue("--bg-page")
+    .trim();
+  try {
+    bridge.setSystemBarTheme(isDark, color);
+  } catch {
+    // Older APKs without the bridge method: ignore.
+  }
+}
+
+/**
  * Queries Rust for the actual host OS and mobile native plugin support.
  */
 export async function fetchPlatformInfo(): Promise<PlatformInfo> {

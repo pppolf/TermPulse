@@ -111,9 +111,11 @@ const viewHeading = computed(() => {
         v-if="props.isOffline"
         class="badge badge-danger badge-pill offline-badge"
         role="status"
+        aria-label="当前网络离线"
+        title="当前网络离线"
       >
         <WifiOff aria-hidden="true" />
-        离线
+        <span class="offline-text">离线</span>
       </span>
     </div>
 
@@ -124,10 +126,11 @@ const viewHeading = computed(() => {
         type="button"
         class="btn btn-sm mtop-vault-btn"
         :aria-label="props.vaultLegacy ? '升级凭据保险库' : '解锁凭据保险库'"
+        :title="props.vaultLegacy ? '升级凭据保险库' : '解锁凭据保险库'"
         @click="emit('openVault')"
       >
         <Lock aria-hidden="true" />
-        <span>{{ props.vaultLegacy ? "升级" : "解锁" }}</span>
+        <span class="mtop-btn-label">{{ props.vaultLegacy ? "升级" : "解锁" }}</span>
       </button>
 
       <button
@@ -229,6 +232,10 @@ const viewHeading = computed(() => {
 }
 
 .mtop-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--fs-xl);
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -248,6 +255,7 @@ const viewHeading = computed(() => {
   color: var(--text-primary);
   font: inherit;
   text-align: start;
+  overflow: hidden;
   cursor: pointer;
 }
 
@@ -323,12 +331,90 @@ const viewHeading = computed(() => {
 
 @media (pointer: coarse) {
   .mtop-icon-btn {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
   }
 
   .session-pill {
     min-height: 40px;
+  }
+}
+
+/* Narrow Android phones (320-400px): compact badges/buttons so brand and session pill
+   never collapse or overlap when offline + vault + reconnect appear together. */
+@media (max-width: 400px) {
+  .mobile-topbar {
+    gap: 4px;
+    padding-inline: max(6px, var(--safe-left)) max(6px, var(--safe-right));
+  }
+
+  .mtop-main {
+    gap: 4px;
+  }
+
+  .mtop-brand {
+    gap: 6px;
+  }
+
+  .mtop-title {
+    font-size: var(--fs-lg);
+  }
+
+  .session-pill {
+    gap: 5px;
+    padding: 4px 6px 4px 8px;
+  }
+
+  .offline-badge {
+    padding: 0 5px;
+  }
+
+  .offline-text,
+  .mtop-vault-btn .mtop-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mtop-vault-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+
+  .mtop-reconnect {
+    height: 34px;
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: var(--fs-xs);
+  }
+
+  .mtop-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 340px) {
+  .session-count {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) and (max-height: 540px) {
+  .mtop-icon-btn {
+    width: 40px;
+    height: 36px;
+  }
+
+  .session-pill {
+    min-height: 34px;
+    padding-block: 2px;
   }
 }
 </style>

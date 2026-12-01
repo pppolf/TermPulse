@@ -143,5 +143,18 @@ function handleSubmit() {
 .kbd-instructions {
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.modal-title,
+.modal-subtitle,
+.field > label {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  footer.actions > .btn {
+    flex: 1 1 auto;
+  }
 }
 </style>

@@ -851,7 +851,7 @@ function handleDialogClose() {
             />
             <label for="pf-kind-local">
               <ArrowRight />
-              本地转发 (-L)
+              <span class="pf-kind-text">本地转发 <span class="pf-kind-flag">(-L)</span></span>
             </label>
 
             <input
@@ -863,7 +863,7 @@ function handleDialogClose() {
             />
             <label for="pf-kind-remote">
               <ArrowLeft />
-              远程转发 (-R)
+              <span class="pf-kind-text">远程转发 <span class="pf-kind-flag">(-R)</span></span>
             </label>
 
             <input
@@ -875,7 +875,7 @@ function handleDialogClose() {
             />
             <label for="pf-kind-dynamic">
               <ArrowLeftRight />
-              动态 SOCKS5 (-D)
+              <span class="pf-kind-text">动态 SOCKS5 <span class="pf-kind-flag">(-D)</span></span>
             </label>
           </div>
 
@@ -1391,5 +1391,82 @@ function handleDialogClose() {
   justify-content: flex-end;
   gap: 8px;
   padding-top: 4px;
+}
+
+.pf-kind-flag {
+  white-space: nowrap;
+}
+
+/* Long hostnames / endpoints must wrap instead of widening the dialog */
+.mono-inline,
+.pf-code,
+.pf-card-name {
+  overflow-wrap: anywhere;
+}
+
+.pf-code,
+.pf-endpoint-group {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .header-tools {
+    flex: none;
+  }
+
+  .header-tools > .modal-close {
+    margin: 0;
+  }
+
+  .pf-section-head {
+    flex-wrap: wrap;
+  }
+
+  /* Card: info on top, actions on their own row (right-aligned) */
+  .pf-card {
+    flex-wrap: wrap;
+  }
+
+  .pf-card-main {
+    flex: 1 1 100%;
+  }
+
+  .pf-card-actions {
+    margin-left: auto;
+  }
+
+  .pf-endpoint-group {
+    flex-wrap: wrap;
+  }
+
+  .pf-grid-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pf-form-actions {
+    flex-wrap: wrap;
+  }
+
+  .pf-form-actions > .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .pf-kind-segmented > label > svg {
+    display: none;
+  }
+
+  .pf-addr-grid {
+    grid-template-columns: minmax(0, 1fr) 88px;
+  }
+}
+
+@media (pointer: coarse) {
+  .copy-button {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+  }
 }
 </style>

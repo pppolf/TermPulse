@@ -472,4 +472,14 @@ function handleToggleCommandBar(event: PointerEvent) {
     min-width: 42px;
   }
 }
+
+@media (pointer: coarse) and (max-height: 540px) {
+  .mobile-aux-bar {
+    padding-block: 3px;
+  }
+
+  .aux-key {
+    height: 34px;
+  }
+}
 </style>
