@@ -4,6 +4,28 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+Major productivity, shell integration, optional AI draft, server monitoring, SFTP, host management, and security hardening release for **Windows**, **macOS (Apple Silicon & Intel)**, **Linux**, and **Android**.
+
+### Shell Integration, AI Draft & Completion
+- **Remote Shell Integration (OSC 133 / OSC 633) & Ghost Text (`shellIntegration.ts`, `TerminalView.vue`, `CommandBar.vue`)**: Native parsing of FinalTerm/iTerm2/Warp OSC 133 (`A`/`B`/`C`/`D;exitCode`) and VS Code OSC 633 (`E` command line, `P;Cwd=`) markers, last-command exit-code badge in Command Bar (click failed exit codes to refill command), inline Ghost Text mirror overlay (`ArrowRight` accepts into draft without auto-executing), and one-click Bash/Zsh integration snippet copy in Settings.
+- **Optional AI Natural-Language Command Draft (`# <prompt>`)**: Pure-Rust prompt/payload/static-risk engine (`crates/ssh-core/src/ai/mod.rs`) and desktop-only OpenAI-compatible client (`src-tauri/src/commands/ai.rs` using `rustls` + `ring`, zero impact on Android/iOS builds). API keys are stored exclusively in Rust `SecretStore` (`ai:api_key`) with zero plaintext in SQLite or JS; generated commands only populate the Command Bar draft with explanation and static Low/Medium/High risk badge for manual review.
+- **Expanded Built-In Completion Specs (22 → 44 Tools)**: Added declarative subcommand/flag definitions for `pm2`, `supervisorctl`, `apt`, `dnf`, `ufw`, `firewall-cmd`, `iptables`, `helm`, `mysql`, `psql`, `redis-cli`, `crontab`, `certbot`, `screen`, `cargo`, `pnpm`, `python3`, `du`, `lsof`, `ip`, `dig`, and `df`.
+
+### Terminal, `tmux`, Monitor, SFTP & Host Enhancements
+- **Remote `tmux` Auto-Detection & Recovery (`crates/ssh-core/src/ssh/tmux.rs`, `TmuxBanner.vue`)**: Probes existing `tmux` sessions over an isolated SSH `exec` channel after connect and displays a dismissible top banner for one-click safe `attach` (blocked while inside Alternate Screen apps).
+- **Per-Host Enhancements (`0003_host_enhancements.sql`)**: Added idempotent SQLite columns (`startup_command`, `env_color`, `auto_reconnect`) with backwards-compatible encrypted bundle defaults; visual environment tags (`PROD` red guard / `STAGING` / `DEV` / `TEST`) across host sidebar, Command Palette, split pane headers, workspace tab strip, and topbar breadcrumb; single-line startup command execution on connect; and exponential-backoff automatic reconnect (`2s → 4s → 8s`, max 3 attempts) on unexpected disconnects while preserving command drafts and skipping manual exits or auth/host-key failures.
+- **Desktop Efficiency & Safety**: Added global **Command Palette (`Ctrl/Cmd+K`)** (`CommandPaletteModal.vue`), clickable terminal **WebLinks** (`@xterm/addon-web-links` + `open_external_url`), live terminal **font zoom** (`Ctrl/Cmd+=/−/0`), and desktop **close confirmation guard** when active SSH sessions or SFTP transfers are running.
+- **SFTP Workspace Upgrades (`FilePanel.vue`, `crates/ssh-core/src/sftp/`)**: Added symlink target (`→ target`) resolution, modification time column, sortable column headers (`Intl.Collator`, directory-first, `aria-sort`), and per-host persisted directory bookmarks popover.
+- **Live Server Monitor Sparklines, Docker & macOS/BSD (`crates/ssh-core/src/telemetry/mod.rs`, `ServerMonitorPanel.vue`)**: Added real-time SVG trend sparklines (CPU / Memory / Network), running Docker container discovery with safe one-click `docker logs -f` fill, and native Darwin (macOS) / FreeBSD telemetry probes.
+
+### Security & Stability Fixes
+- **Preserve Proxy Config & Secrets on Credential Remember**: Fixed `AuthPromptModal` credential updates (`buildHostCredentialUpdatePayload` & `Option<Option<String>>` in `host_upsert`) so remembering a password/key no longer wipes existing `proxy_json` or proxy passwords.
+- **Android Foreground `KeepAliveService` Lifecycle**: Wired native Android foreground service start/stop from active SSH session count with Android 13+ `POST_NOTIFICATIONS` request, Android 15 `onTimeout` handling, and `onDestroy` cleanup.
+- **Telemetry Polling Visibility Pause**: Automatically suspends server telemetry polling whenever the sidebar is hidden, switched to Hosts view, or the app window is backgrounded.
+- **Strict Desktop CSP, Vault Auto-Lock & Release CI Warnings**: Enabled strict Tauri CSP in `tauri.conf.json`, added configurable fallback Vault idle auto-lock (default 15 minutes, `vaultAutoLockMinutes`), and surfaced explicit `::warning::` notices in Android CI when release keystore secrets are not configured.
+
 ## [1.1.2] - 2026-12-01
 
 Android in-app APK auto-updater release.
