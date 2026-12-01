@@ -4,6 +4,18 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-01
+
+Port-forwarding diagnostics, error hints, save-and-start reliability, and macOS first-launch onboarding improvements.
+
+### Port Forwarding & Diagnostics
+- **Per-Tunnel Connection Failure Diagnostics (`crates/ssh-core/src/ssh/forward.rs`, `PortForwardsModal.vue`)**: Track `failedConnections` and `lastError` on active Local (`-L`), Remote (`-R`), and Dynamic SOCKS5 (`-D`) tunnels instead of silently dropping failed `direct-tcpip` / local target connections, logging `tracing::warn!` and displaying failure counts & recent error banners directly inside each active tunnel card (automatically cleared on the next successful connection).
+- **Actionable Forward Error Hints (`src/api/forwards.ts`, `PortForwardsModal.vue`)**: Surface targeted guidance for common SSH forwarding failures (remote port rejection & `-R` vs `-L` direction hints, local port bind conflicts, `AdministrativelyProhibited` / `PermitOpen` mismatches, and `ConnectFailed`).
+- **Save-and-Start Partial Failure Handling (`PortForwardsModal.vue`)**: Refresh the Saved Rules list and keep the form bound to the newly saved rule ID when persistence succeeds but tunnel startup fails, preventing hidden saved rules or duplicate rule creation on retry, and dynamically adjusting the edit submit label (`保存并启动` vs `保存并重启隧道`).
+
+### Docs & Download Portal
+- **macOS First-Launch Guide (`README.md`, `site/`, `.github/workflows/release-desktop.yml`)**: Added step-by-step Gatekeeper quarantine removal (`xattr -cr`), troubleshooting collapse panel, and one-click copy buttons across README, GitHub Releases notes, and the download portal.
+
 ## [1.2.0] - 2026-12-01
 
 Major productivity, shell integration, optional AI draft, server monitoring, SFTP, host management, and security hardening release for **Windows**, **macOS (Apple Silicon & Intel)**, **Linux**, and **Android**.
