@@ -2,6 +2,30 @@
 
 All notable changes to **TermPulse** are documented in this file.
 
+## [Unreleased]
+
+## [1.1.0] - 2026-12-01
+
+Major desktop productivity & security release for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.
+
+### Security & Authentication
+- **Interactive 2FA / Keyboard-Interactive (PAM / OTP) Support**: Added `AuthPrompter` in `crates/ssh-core`, multi-round RFC 4256 `keyboard-interactive` handling (including partial-success 2FA after publickey / SSH Agent / password authentication), `session_auth_reply` IPC command, `KbdInteractiveModal`, and explicit `keyboard_interactive` credential support.
+- **Master-Passphrase Protected Fallback Vault**: Upgraded `HybridSecretStore` with OS Keyring availability probing and `ManagedVaultSecretStore` (Argon2id + AES-256-GCM). Headless/no-keyring environments now require a user-chosen master passphrase (`VaultUnlockModal`, lock/unlock/rotate passphrase, plus automatic legacy `vault.enc` migration).
+- **Known Hosts Manager (`known_hosts`)**: Added `known_hosts_list` / `known_hosts_delete` / `known_hosts_clear` commands and `KnownHostsModal` in Settings to inspect, copy SHA256 fingerprints, and remove stale host keys.
+
+### Desktop Productivity & SFTP
+- **SFTP Large-File Resume, Multi-Select Batch Operations & CodeMirror 6 Remote Editor**:
+  - Added deterministic fingerprint-anchored `.part` resumable single-file uploads and downloads (`upload_file_resumable` / `download_file_resumable` with `AsyncSeek`, `sftp_pause_transfer`, `sftp_discard_partial`), preserving partial chunks on pause/network drop while strictly deleting `.part` on explicit cancel; upgraded `TransferQueuePanel` with Pause / Resume / Discard Partial controls and accurate incremental resume throughput.
+  - Added multi-select checkboxes (`Shift+Click` range, `Ctrl+A` / `Esc`), contextual batch toolbar, and batch context menu in `FilePanel` for batch download to a chosen folder, batch `chmod` (`ChmodModal`), and confirmed batch delete.
+  - Upgraded `RemoteFileEditorModal` with lazy-loaded **CodeMirror 6** (`CodeMirrorSurface` + dynamic per-language chunks covering Shell, Nginx, Dockerfile, YAML, JSON, TOML, INI/systemd/`.env`, JS/TS, Python, Rust, Go, SQL, HTML, CSS, XML, Markdown, and Diff), built-in Find & Replace (`Ctrl+F`), code folding, bracket matching, and synchronized Dark/Light syntax themes.
+- **SSH Port Forwarding Manager (`-L` / `-R` / `-D`) & SOCKS5/HTTP Proxy Tunneling**: Added zero-dependency RFC 1928/1929 SOCKS5 & HTTP `CONNECT` proxy transport (`crates/ssh-core/src/ssh/proxy.rs`, storing proxy passwords exclusively in `SecretStore` under `proxy:{host_id}`), full Local/Remote/Dynamic SOCKS5 port-forwarding engine (`crates/ssh-core/src/ssh/forward.rs`) with live connection/byte metrics and automatic cleanup on disconnect, SQLite migration `0002_port_forwards.sql` (`port_forward_rules` with `auto_start` and encrypted bundle backup), Host Editor proxy settings + sidebar `代理` badge, and `PortForwardsModal` accessible from the session toolbar, terminal context menu, and host sidebar.
+- **Terminal Split Panes & Multi-Pane Broadcast Input**: Added recursive binary-tree split workspaces (`SplitWorkspace` + `paneTree.ts`, up to 8 panes per workspace) with flat-mounted xterm instances for zero scrollback loss on split/close/zoom, draggable & keyboard-accessible splitters, `Alt+Arrow` geometric pane navigation, `Ctrl/Cmd+Shift+D/E/B/Z` shortcuts, sidebar host right-click split open, and safe Broadcast Input that automatically protects non-focused Alternate Screen (`vim`/`top`) panes.
+- **Core Module Refactoring**: Split `crates/ssh-core/src/sftp/` into `mod.rs`/`meta.rs`/`transfer.rs`/`editor.rs`, extracted `TransferQueuePanel.vue` & `sftpFormat.ts` from `FilePanel.vue`, and extracted `useSessionManager.ts` from `App.vue`.
+- **In-App Context Menus (Terminal & SFTP)**: Built accessible native Popover + `focusgroup` `ContextMenu` component for both Terminal (Copy, Paste with multiline guard, Select All, Search, Clear, Export Session Log) and SFTP File Panel (Open/Edit, Download, Copy Path, Insert into Command Bar, Change Permissions, Rename, Delete, Refresh, New File/Dir, Upload).
+- **SFTP Permission Editor (`chmod`)**: Added `sftp_chmod` backend command and `ChmodModal` with synchronized Owner/Group/Other `rwx` matrix, octal input, symbolic preview, and common presets.
+- **Terminal Clipboard Preferences & Session Log Export**: Added `Ctrl+Shift+C` / `Ctrl+Shift+V` shortcuts on Windows/Linux, optional Copy-on-Select and Right-Click Copy/Paste preferences in Settings, and native `.log` scrollback export.
+- **Enhanced `~/.ssh/config` Importer**: Added `ProxyJump` parsing (automatically linking imported jump hosts to `jump_host_id`) and recursive `Include` glob expansion with cycle protection.
+
 ## [1.0.0] - 2026-12-01
 
 First official open-source desktop release for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.

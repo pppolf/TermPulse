@@ -1,12 +1,16 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use ssh_core::config_import::{parse_ssh_config, ImportedSshHost};
+use ssh_core::config_import::{parse_ssh_config_file, ImportedSshHost};
 use ssh_core::crypto::EncryptedEnvelope;
 use ssh_core::db::{
     CredentialMeta, ExportedCredentialSecret, HostConfig, HostGroup, HostTreeSnapshot,
+    KnownHostEntry,
 };
 use ssh_core::error::{CoreError, ErrorPayload};
+use ssh_core::secret::{SecretStore, VaultStatus};
+use ssh_core::ssh::ProxyConfig;
 use tauri::State;
 use uuid::Uuid;
 
@@ -32,6 +36,9 @@ pub struct HostUpsertRequest {
     pub username: String,
     pub credential_id: Option<String>,
     pub jump_host_id: Option<String>,
+    pub proxy_json: Option<String>,
+    pub proxy_password: Option<String>,
+    pub clear_proxy_password: Option<bool>,
     pub keepalive_sec: Option<u32>,
     pub history_enabled: Option<bool>,
     pub tags: Option<Vec<String>>,
@@ -91,8 +98,71 @@ pub fn host_upsert(
     request: HostUpsertRequest,
     state: State<'_, AppState>,
 ) -> Result<HostConfig, ErrorPayload> {
+    let host_id = request
+        .id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let proxy_secret_key = format!("proxy:{host_id}");
+
+    // Normalize & validate proxy_json; proxy passwords are ONLY persisted in SecretStore.
+    let normalized_proxy_json = match request
+        .proxy_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => {
+            let mut proxy_cfg: ProxyConfig = serde_json::from_str(raw).map_err(|e| {
+                ErrorPayload::from(&CoreError::InvalidArgument(format!(
+                    "invalid proxy configuration JSON: {e}"
+                )))
+            })?;
+            proxy_cfg.host = proxy_cfg.host.trim().to_string();
+            proxy_cfg.username = proxy_cfg
+                .username
+                .map(|u| u.trim().to_string())
+                .filter(|u| !u.is_empty());
+            proxy_cfg.validate().map_err(|e| ErrorPayload::from(&e))?;
+
+            if request.clear_proxy_password.unwrap_or(false) {
+                let _ = state.secrets.delete(&proxy_secret_key);
+                proxy_cfg.has_password = false;
+            } else if let Some(pwd) = request.proxy_password.as_deref().filter(|p| !p.is_empty()) {
+                state
+                    .secrets
+                    .set(&proxy_secret_key, pwd.as_bytes())
+                    .map_err(|e| ErrorPayload::from(&e))?;
+                proxy_cfg.has_password = true;
+            } else {
+                let existing_has_pwd = state
+                    .secrets
+                    .get(&proxy_secret_key)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|b| !b.is_empty())
+                    || state
+                        .db
+                        .get_host(&host_id)
+                        .ok()
+                        .flatten()
+                        .and_then(|h| h.proxy_json)
+                        .and_then(|j| serde_json::from_str::<ProxyConfig>(&j).ok())
+                        .is_some_and(|p| p.has_password);
+                proxy_cfg.has_password = existing_has_pwd;
+            }
+
+            let serialized = serde_json::to_string(&proxy_cfg)
+                .map_err(|e| ErrorPayload::from(&CoreError::Database(e.to_string())))?;
+            Some(serialized)
+        }
+        None => {
+            let _ = state.secrets.delete(&proxy_secret_key);
+            None
+        }
+    };
+
     let config = HostConfig {
-        id: request.id.unwrap_or_default(),
+        id: host_id,
         group_id: request.group_id,
         name: request.name,
         hostname: request.hostname,
@@ -100,7 +170,7 @@ pub fn host_upsert(
         username: request.username,
         credential_id: request.credential_id,
         jump_host_id: request.jump_host_id,
-        proxy_json: None,
+        proxy_json: normalized_proxy_json,
         keepalive_sec: request.keepalive_sec.unwrap_or(30),
         history_enabled: request.history_enabled.unwrap_or(false),
         tags: request.tags.unwrap_or_default(),
@@ -119,6 +189,7 @@ pub fn host_upsert(
 #[tauri::command]
 pub fn host_delete(id: String, state: State<'_, AppState>) -> Result<(), ErrorPayload> {
     state.db.delete_host(&id).map_err(|e| ErrorPayload::from(&e))?;
+    let _ = state.secrets.delete(&format!("proxy:{id}"));
     state.history_index.clear_history_in_memory(Some(&id));
     Ok(())
 }
@@ -229,9 +300,7 @@ pub fn import_ssh_config_preview(
         ))));
     }
 
-    let content = std::fs::read_to_string(&path)
-        .map_err(|e| ErrorPayload::from(&CoreError::ConfigImport(e.to_string())))?;
-    Ok(parse_ssh_config(&content))
+    parse_ssh_config_file(&path).map_err(|e| ErrorPayload::from(&e))
 }
 
 #[tauri::command]
@@ -250,12 +319,29 @@ pub fn import_ssh_hosts_commit(
         None
     };
 
-    let mut count = 0usize;
+    // Pre-seed alias -> host_id map with existing hosts so ProxyJump can reference them
+    let mut alias_to_id: HashMap<String, String> = HashMap::new();
+    if let Ok(existing) = state.db.list_hosts() {
+        for h in existing {
+            alias_to_id.insert(h.name.to_ascii_lowercase(), h.id);
+        }
+    }
+
+    // Pass 1: create hosts and record newly assigned IDs
+    let mut saved_items: Vec<(HostConfig, Option<String>)> = Vec::with_capacity(hosts.len());
     for item in hosts {
+        let mut note_parts: Vec<String> = Vec::new();
+        if let Some(id_file) = item.identity_file {
+            note_parts.push(format!("IdentityFile: {id_file}"));
+        }
+        if let Some(ref pj) = item.proxy_jump {
+            note_parts.push(format!("ProxyJump: {pj}"));
+        }
+
         let cfg = HostConfig {
             id: String::new(),
             group_id: group_id.clone(),
-            name: item.alias,
+            name: item.alias.clone(),
             hostname: item.hostname,
             port: item.port,
             username: item.username,
@@ -265,22 +351,49 @@ pub fn import_ssh_hosts_commit(
             keepalive_sec: 30,
             history_enabled: false,
             tags: vec!["imported".into()],
-            notes: item
-                .identity_file
-                .map(|f| format!("IdentityFile: {f}"))
-                .unwrap_or_default(),
+            notes: note_parts.join(" | "),
             created_at: 0,
             updated_at: 0,
         };
-        state
+        let saved = state
             .db
             .upsert_host(cfg)
             .map_err(|e| ErrorPayload::from(&e))?;
-        count += 1;
+        alias_to_id.insert(saved.name.to_ascii_lowercase(), saved.id.clone());
+        saved_items.push((saved, item.proxy_jump));
+    }
+
+    // Pass 2: link ProxyJump references (last hop in comma-separated list is direct jump parent)
+    let imported_count = saved_items.len();
+    for (mut saved, proxy_jump) in saved_items {
+        let Some(pj_raw) = proxy_jump else {
+            continue;
+        };
+        // OpenSSH `ProxyJump a,b` means connect to `a`, then `b`, then target;
+        // so the target's immediate jump_host_id is the rightmost alias `b`.
+        let jump_alias = pj_raw
+            .split(',')
+            .next_back()
+            .unwrap_or("")
+            .trim()
+            .split('@')
+            .next_back()
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if let Some(jump_id) = alias_to_id.get(&jump_alias) {
+            if jump_id != &saved.id {
+                saved.jump_host_id = Some(jump_id.clone());
+                let _ = state.db.upsert_host(saved);
+            }
+        }
     }
 
     let _ = state.history_index.reload_from_db(&state.db);
-    Ok(count)
+    Ok(imported_count)
 }
 
 #[tauri::command]
@@ -367,6 +480,9 @@ pub fn import_encrypted_bundle(
             .upsert_host(h.clone())
             .map_err(|e| ErrorPayload::from(&e))?;
     }
+    for pf in &payload.port_forward_rules {
+        let _ = state.db.upsert_port_forward_rule(pf.clone());
+    }
     for sn in &payload.snippets {
         state
             .db
@@ -414,4 +530,90 @@ pub fn read_local_key_file(file_path: String) -> Result<String, ErrorPayload> {
         )));
     }
     std::fs::read_to_string(&path).map_err(|e| ErrorPayload::from(&CoreError::Io(e)))
+}
+
+#[tauri::command]
+pub fn known_hosts_list(state: State<'_, AppState>) -> Result<Vec<KnownHostEntry>, ErrorPayload> {
+    state
+        .db
+        .list_known_hosts()
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub fn known_hosts_delete(
+    hostname: String,
+    port: u16,
+    key_type: String,
+    state: State<'_, AppState>,
+) -> Result<bool, ErrorPayload> {
+    state
+        .db
+        .delete_known_host(&hostname, port, &key_type)
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub fn known_hosts_clear(state: State<'_, AppState>) -> Result<usize, ErrorPayload> {
+    state
+        .db
+        .clear_known_hosts()
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub fn vault_status(state: State<'_, AppState>) -> VaultStatus {
+    state.secrets.status()
+}
+
+#[tauri::command]
+pub fn vault_setup_passphrase(
+    passphrase: String,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, ErrorPayload> {
+    state
+        .secrets
+        .setup_fallback_passphrase(&passphrase)
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub fn vault_unlock(
+    passphrase: String,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, ErrorPayload> {
+    state
+        .secrets
+        .unlock_fallback(&passphrase)
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub fn vault_change_passphrase(
+    old_passphrase: Option<String>,
+    new_passphrase: String,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, ErrorPayload> {
+    state
+        .secrets
+        .change_fallback_passphrase(old_passphrase.as_deref(), &new_passphrase)
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub fn vault_lock(state: State<'_, AppState>) -> VaultStatus {
+    state.secrets.lock_fallback()
+}
+
+#[tauri::command]
+pub fn export_session_log(file_path: String, content: String) -> Result<usize, ErrorPayload> {
+    const MAX_LOG_BYTES: usize = 32 * 1024 * 1024;
+    if content.len() > MAX_LOG_BYTES {
+        return Err(ErrorPayload::from(&CoreError::InvalidArgument(
+            "session log exceeds 32 MB export limit".into(),
+        )));
+    }
+    let bytes = content.len();
+    std::fs::write(&file_path, content).map_err(|e| ErrorPayload::from(&CoreError::Io(e)))?;
+    Ok(bytes)
 }

@@ -1,4 +1,4 @@
-export type AuthType = "password" | "private_key" | "agent";
+export type AuthType = "password" | "private_key" | "agent" | "keyboard_interactive";
 
 export type SessionState =
   | "connecting"
@@ -19,6 +19,20 @@ export interface HostKeyChallenge {
   newFingerprint: string;
   oldFingerprint: string | null;
   publicKeyOpenssh: string;
+}
+
+export interface KeyboardInteractivePromptField {
+  prompt: string;
+  echo: boolean;
+}
+
+export interface KeyboardInteractiveChallenge {
+  hostname: string;
+  port: number;
+  username: string;
+  name: string;
+  instructions: string;
+  prompts: KeyboardInteractivePromptField[];
 }
 
 export interface ConnectRequest {
@@ -106,6 +120,12 @@ export type TerminalEvent =
       sessionId: string;
       challengeId: string;
       challenge: HostKeyChallenge;
+    }
+  | {
+      type: "auth_prompt";
+      sessionId: string;
+      challengeId: string;
+      challenge: KeyboardInteractiveChallenge;
     }
   | {
       type: "closed";

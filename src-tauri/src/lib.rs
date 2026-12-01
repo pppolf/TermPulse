@@ -9,19 +9,25 @@ use crate::commands::completion::{
     completion_list_path, completion_query_history, completion_record_history, snippet_delete,
     snippet_list, snippet_upsert,
 };
+use crate::commands::forward::{
+    port_forward_list_active, port_forward_rule_delete, port_forward_rule_list,
+    port_forward_rule_upsert, port_forward_start, port_forward_stop,
+};
 use crate::commands::host::{
-    credential_delete, credential_upsert, export_encrypted_bundle, host_delete, host_group_delete,
-    host_group_upsert, host_list_tree, host_upsert, import_encrypted_bundle,
-    import_ssh_config_preview, import_ssh_hosts_commit, read_local_key_file, settings_get,
-    settings_set,
+    credential_delete, credential_upsert, export_encrypted_bundle, export_session_log, host_delete,
+    host_group_delete, host_group_upsert, host_list_tree, host_upsert, import_encrypted_bundle,
+    import_ssh_config_preview, import_ssh_hosts_commit, known_hosts_clear, known_hosts_delete,
+    known_hosts_list, read_local_key_file, settings_get, settings_set, vault_change_passphrase,
+    vault_lock, vault_setup_passphrase, vault_status, vault_unlock,
 };
 use crate::commands::session::{
-    session_ack, session_connect, session_disconnect, session_hostkey_decision, session_input,
-    session_resize, session_telemetry,
+    session_ack, session_auth_reply, session_connect, session_disconnect, session_hostkey_decision,
+    session_input, session_resize, session_telemetry,
 };
 use crate::commands::sftp::{
-    sftp_cancel_transfer, sftp_delete, sftp_download, sftp_home_dir, sftp_list_dir, sftp_mkdir,
-    sftp_read_text_file, sftp_rename, sftp_stat_local_is_dir, sftp_upload, sftp_write_text_file,
+    sftp_cancel_transfer, sftp_chmod, sftp_delete, sftp_discard_partial, sftp_download,
+    sftp_home_dir, sftp_list_dir, sftp_mkdir, sftp_pause_transfer, sftp_read_text_file,
+    sftp_rename, sftp_stat_local_is_dir, sftp_upload, sftp_write_text_file,
 };
 use crate::state::AppState;
 
@@ -77,16 +83,33 @@ pub fn run() {
             export_encrypted_bundle,
             import_encrypted_bundle,
             read_local_key_file,
+            export_session_log,
+            known_hosts_list,
+            known_hosts_delete,
+            known_hosts_clear,
+            vault_status,
+            vault_setup_passphrase,
+            vault_unlock,
+            vault_change_passphrase,
+            vault_lock,
             settings_get,
             settings_set,
             // SSH Session
             session_connect,
             session_hostkey_decision,
+            session_auth_reply,
             session_input,
             session_resize,
             session_ack,
             session_disconnect,
             session_telemetry,
+            // Port Forwarding
+            port_forward_rule_list,
+            port_forward_rule_upsert,
+            port_forward_rule_delete,
+            port_forward_list_active,
+            port_forward_start,
+            port_forward_stop,
             // Completion, History, Snippets
             completion_list_path,
             completion_query_history,
@@ -102,11 +125,14 @@ pub fn run() {
             sftp_list_dir,
             sftp_mkdir,
             sftp_rename,
+            sftp_chmod,
             sftp_delete,
             sftp_upload,
             sftp_download,
             sftp_stat_local_is_dir,
+            sftp_pause_transfer,
             sftp_cancel_transfer,
+            sftp_discard_partial,
             sftp_read_text_file,
             sftp_write_text_file,
         ])

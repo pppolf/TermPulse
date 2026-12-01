@@ -20,6 +20,57 @@ export interface CredentialMeta {
   updatedAt: number;
 }
 
+export type ProxyKind = "socks5" | "http";
+
+export interface ProxyConfig {
+  kind: ProxyKind;
+  host: string;
+  port: number;
+  username?: string | null;
+  hasPassword?: boolean;
+}
+
+export type PortForwardKind = "local" | "remote" | "dynamic";
+
+export interface PortForwardRule {
+  id: string;
+  hostId: string;
+  name: string;
+  kind: PortForwardKind;
+  bindHost: string;
+  bindPort: number;
+  targetHost: string;
+  targetPort: number;
+  autoStart: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StartPortForwardSpec {
+  ruleId?: string | null;
+  name: string;
+  kind: PortForwardKind;
+  bindHost: string;
+  bindPort: number;
+  targetHost: string;
+  targetPort: number;
+}
+
+export interface ActivePortForwardInfo {
+  forwardId: string;
+  ruleId: string | null;
+  name: string;
+  kind: PortForwardKind;
+  bindHost: string;
+  bindPort: number;
+  targetHost: string;
+  targetPort: number;
+  activeConnections: number;
+  totalConnections: number;
+  bytesTx: number;
+  bytesRx: number;
+}
+
 export interface HostConfig {
   id: string;
   groupId: string | null;
@@ -50,6 +101,26 @@ export interface ImportedSshHost {
   port: number;
   username: string;
   identityFile: string | null;
+  proxyJump: string | null;
+}
+
+export interface KnownHostEntry {
+  hostname: string;
+  port: number;
+  keyType: string;
+  fingerprintSha256: string;
+  publicKeyOpenssh: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+}
+
+export interface VaultStatus {
+  backend: string;
+  osKeyringAvailable: boolean;
+  usingFallback: boolean;
+  vaultExists: boolean;
+  unlocked: boolean;
+  legacyKeyDetected: boolean;
 }
 
 export interface BundleImportSummary {
@@ -96,6 +167,8 @@ export interface AppSettings {
   enableInlinePopup: boolean;
   ctrlEnterDirectRun: boolean;
   defaultHistoryEnabled: boolean;
+  copyOnSelect: boolean;
+  rightClickPaste: boolean;
   customSpecsJson: string;
 }
 
@@ -107,5 +180,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   enableInlinePopup: true,
   ctrlEnterDirectRun: false,
   defaultHistoryEnabled: false,
+  copyOnSelect: false,
+  rightClickPaste: false,
   customSpecsJson: "",
 };

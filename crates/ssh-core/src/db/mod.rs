@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use crate::crypto::{decrypt_with_passphrase, encrypt_with_passphrase, EncryptedEnvelope};
 use crate::error::CoreError;
-use crate::ssh::{HostKeyRecord, KnownHostsStore};
-use crate::INIT_MIGRATION_SQL;
+use crate::ssh::{HostKeyRecord, KnownHostsStore, PortForwardKind};
+use crate::{INIT_MIGRATION_SQL, PORT_FORWARDS_MIGRATION_SQL};
 
 pub fn now_unix_secs() -> i64 {
     SystemTime::now()
@@ -88,6 +88,34 @@ pub struct HistoryEntry {
     pub last_used_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownHostEntry {
+    pub hostname: String,
+    pub port: u16,
+    pub key_type: String,
+    pub fingerprint_sha256: String,
+    pub public_key_openssh: String,
+    pub first_seen_at: i64,
+    pub last_seen_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PortForwardRule {
+    pub id: String,
+    pub host_id: String,
+    pub name: String,
+    pub kind: String,
+    pub bind_host: String,
+    pub bind_port: u16,
+    pub target_host: String,
+    pub target_port: u16,
+    pub auto_start: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostTreeSnapshot {
@@ -113,6 +141,8 @@ pub struct ExportBundlePayload {
     pub credentials: Vec<CredentialMeta>,
     pub hosts: Vec<HostConfig>,
     pub snippets: Vec<Snippet>,
+    #[serde(default)]
+    pub port_forward_rules: Vec<PortForwardRule>,
     pub secrets: Vec<ExportedCredentialSecret>,
 }
 
@@ -142,6 +172,8 @@ impl Database {
     fn init_connection(conn: Connection) -> Result<Self, CoreError> {
         conn.execute_batch(INIT_MIGRATION_SQL)
             .map_err(|e| CoreError::Database(format!("migration failed: {e}")))?;
+        conn.execute_batch(PORT_FORWARDS_MIGRATION_SQL)
+            .map_err(|e| CoreError::Database(format!("port forwards migration failed: {e}")))?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -491,6 +523,55 @@ impl Database {
         Ok(())
     }
 
+    pub fn list_known_hosts(&self) -> Result<Vec<KnownHostEntry>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT hostname, port, key_type, fingerprint_sha256, public_key_b64, first_seen_at, last_seen_at
+                 FROM known_hosts ORDER BY last_seen_at DESC, hostname ASC, port ASC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(KnownHostEntry {
+                    hostname: r.get(0)?,
+                    port: r.get::<_, i64>(1)? as u16,
+                    key_type: r.get(2)?,
+                    fingerprint_sha256: r.get(3)?,
+                    public_key_openssh: r.get(4)?,
+                    first_seen_at: r.get(5)?,
+                    last_seen_at: r.get(6)?,
+                })
+            })
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn delete_known_host(
+        &self,
+        hostname: &str,
+        port: u16,
+        key_type: &str,
+    ) -> Result<bool, CoreError> {
+        let conn = self.lock()?;
+        let affected = conn
+            .execute(
+                "DELETE FROM known_hosts WHERE hostname = ?1 AND port = ?2 AND key_type = ?3",
+                params![hostname, i64::from(port), key_type],
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(affected > 0)
+    }
+
+    pub fn clear_known_hosts(&self) -> Result<usize, CoreError> {
+        let conn = self.lock()?;
+        let affected = conn
+            .execute("DELETE FROM known_hosts", [])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(affected)
+    }
+
     // ---- Snippets ----
 
     pub fn list_snippets(&self) -> Result<Vec<Snippet>, CoreError> {
@@ -674,6 +755,141 @@ impl Database {
         Ok(())
     }
 
+    // ---- Port Forward Rules ----
+
+    pub fn list_port_forward_rules(&self, host_id: &str) -> Result<Vec<PortForwardRule>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, host_id, name, kind, bind_host, bind_port, target_host, target_port,
+                        auto_start, created_at, updated_at
+                 FROM port_forward_rules
+                 WHERE host_id = ?1
+                 ORDER BY created_at ASC, name ASC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map(params![host_id], map_port_forward_rule_row)
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn list_all_port_forward_rules(&self) -> Result<Vec<PortForwardRule>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, host_id, name, kind, bind_host, bind_port, target_host, target_port,
+                        auto_start, created_at, updated_at
+                 FROM port_forward_rules
+                 ORDER BY host_id ASC, created_at ASC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], map_port_forward_rule_row)
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn upsert_port_forward_rule(
+        &self,
+        mut rule: PortForwardRule,
+    ) -> Result<PortForwardRule, CoreError> {
+        if rule.host_id.trim().is_empty() {
+            return Err(CoreError::InvalidArgument(
+                "port forward rule host_id is required".into(),
+            ));
+        }
+        if rule.name.trim().is_empty() {
+            return Err(CoreError::InvalidArgument(
+                "port forward rule name is required".into(),
+            ));
+        }
+        let kind = PortForwardKind::parse(&rule.kind)?;
+        rule.kind = kind.as_str().to_string();
+        rule.name = rule.name.trim().to_string();
+        rule.bind_host = if rule.bind_host.trim().is_empty() {
+            "127.0.0.1".to_string()
+        } else {
+            rule.bind_host.trim().to_string()
+        };
+
+        match kind {
+            PortForwardKind::Local | PortForwardKind::Remote => {
+                rule.target_host = rule.target_host.trim().to_string();
+                if rule.target_host.is_empty() {
+                    return Err(CoreError::InvalidArgument(
+                        "target host is required for local/remote port forwarding".into(),
+                    ));
+                }
+                if rule.target_port == 0 {
+                    return Err(CoreError::InvalidArgument(
+                        "target port must be 1..=65535 for local/remote port forwarding".into(),
+                    ));
+                }
+            }
+            PortForwardKind::Dynamic => {
+                rule.target_host.clear();
+                rule.target_port = 0;
+            }
+        }
+
+        let now = now_unix_secs();
+        if rule.id.trim().is_empty() {
+            rule.id = Uuid::new_v4().to_string();
+        }
+        if rule.created_at <= 0 {
+            rule.created_at = now;
+        }
+        rule.updated_at = now;
+
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO port_forward_rules (
+                id, host_id, name, kind, bind_host, bind_port, target_host, target_port,
+                auto_start, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET
+                host_id = excluded.host_id,
+                name = excluded.name,
+                kind = excluded.kind,
+                bind_host = excluded.bind_host,
+                bind_port = excluded.bind_port,
+                target_host = excluded.target_host,
+                target_port = excluded.target_port,
+                auto_start = excluded.auto_start,
+                updated_at = excluded.updated_at",
+            params![
+                rule.id,
+                rule.host_id,
+                rule.name,
+                rule.kind,
+                rule.bind_host,
+                i64::from(rule.bind_port),
+                rule.target_host,
+                i64::from(rule.target_port),
+                i64::from(rule.auto_start),
+                rule.created_at,
+                rule.updated_at,
+            ],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        Ok(rule)
+    }
+
+    pub fn delete_port_forward_rule(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM port_forward_rules WHERE id = ?1", params![id])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     // ---- Settings ----
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, CoreError> {
@@ -716,6 +932,7 @@ impl Database {
             credentials: self.list_credentials()?,
             hosts: self.list_hosts()?,
             snippets: self.list_snippets()?,
+            port_forward_rules: self.list_all_port_forward_rules()?,
             secrets,
         };
         let bytes = serde_json::to_vec(&payload)
@@ -731,6 +948,22 @@ impl Database {
         serde_json::from_slice(&plain)
             .map_err(|e| CoreError::Crypto(format!("invalid bundle payload: {e}")))
     }
+}
+
+fn map_port_forward_rule_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PortForwardRule> {
+    Ok(PortForwardRule {
+        id: r.get(0)?,
+        host_id: r.get(1)?,
+        name: r.get(2)?,
+        kind: r.get(3)?,
+        bind_host: r.get(4)?,
+        bind_port: r.get::<_, i64>(5)? as u16,
+        target_host: r.get(6)?,
+        target_port: r.get::<_, i64>(7)? as u16,
+        auto_start: r.get::<_, i64>(8)? != 0,
+        created_at: r.get(9)?,
+        updated_at: r.get(10)?,
+    })
 }
 
 fn map_host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostConfig> {
@@ -833,6 +1066,11 @@ mod tests {
                 .fingerprint_sha256,
             "SHA256:testfp"
         );
+        let kh_list = db.list_known_hosts().unwrap();
+        assert_eq!(kh_list.len(), 1);
+        assert_eq!(kh_list[0].hostname, "127.0.0.1");
+        assert!(db.delete_known_host("127.0.0.1", 2221, "ssh-ed25519").unwrap());
+        assert!(db.list_known_hosts().unwrap().is_empty());
 
         // History upsert increments use_count
         let h1 = db.record_history(&host.id, "testuser", "git status").unwrap();
@@ -854,14 +1092,38 @@ mod tests {
         })
         .unwrap();
 
+        // Port forward rules CRUD + bundle roundtrip + cascade delete
+        let pf = db
+            .upsert_port_forward_rule(PortForwardRule {
+                id: String::new(),
+                host_id: host.id.clone(),
+                name: "MySQL Tunnel".into(),
+                kind: "local".into(),
+                bind_host: "127.0.0.1".into(),
+                bind_port: 13306,
+                target_host: "127.0.0.1".into(),
+                target_port: 3306,
+                auto_start: true,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
+        let pf_list = db.list_port_forward_rules(&host.id).unwrap();
+        assert_eq!(pf_list.len(), 1);
+        assert_eq!(pf_list[0].id, pf.id);
+        assert!(pf_list[0].auto_start);
+
         let env = db.export_encrypted_bundle("bundle-pw", vec![]).unwrap();
         let decoded = Database::decrypt_bundle(&env, "bundle-pw").unwrap();
         assert_eq!(decoded.groups.len(), 1);
         assert_eq!(decoded.hosts.len(), 1);
         assert_eq!(decoded.snippets.len(), 1);
+        assert_eq!(decoded.port_forward_rules.len(), 1);
+        assert_eq!(decoded.port_forward_rules[0].name, "MySQL Tunnel");
 
-        // Deleting host cascades to command_history
+        // Deleting host cascades to command_history and port_forward_rules
         db.delete_host(&host.id).unwrap();
         assert!(db.list_all_history().unwrap().is_empty());
+        assert!(db.list_all_port_forward_rules().unwrap().is_empty());
     }
 }

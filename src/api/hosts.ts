@@ -6,6 +6,8 @@ import type {
   HostGroup,
   HostTreeSnapshot,
   ImportedSshHost,
+  KnownHostEntry,
+  VaultStatus,
 } from "@/types/host";
 
 export async function hostListTree(): Promise<HostTreeSnapshot> {
@@ -34,6 +36,9 @@ export async function hostUpsert(request: {
   username: string;
   credentialId?: string | null;
   jumpHostId?: string | null;
+  proxyJson?: string | null;
+  proxyPassword?: string | null;
+  clearProxyPassword?: boolean;
   keepaliveSec?: number;
   historyEnabled?: boolean;
   tags?: string[];
@@ -113,4 +118,53 @@ export async function settingsSet(
 
 export async function readLocalKeyFile(filePath: string): Promise<string> {
   return invoke<string>("read_local_key_file", { filePath });
+}
+
+export async function exportSessionLog(
+  filePath: string,
+  content: string,
+): Promise<number> {
+  return invoke<number>("export_session_log", { filePath, content });
+}
+
+export async function knownHostsList(): Promise<KnownHostEntry[]> {
+  return invoke<KnownHostEntry[]>("known_hosts_list");
+}
+
+export async function knownHostsDelete(
+  hostname: string,
+  port: number,
+  keyType: string,
+): Promise<boolean> {
+  return invoke<boolean>("known_hosts_delete", { hostname, port, keyType });
+}
+
+export async function knownHostsClear(): Promise<number> {
+  return invoke<number>("known_hosts_clear");
+}
+
+export async function vaultStatus(): Promise<VaultStatus> {
+  return invoke<VaultStatus>("vault_status");
+}
+
+export async function vaultSetupPassphrase(passphrase: string): Promise<VaultStatus> {
+  return invoke<VaultStatus>("vault_setup_passphrase", { passphrase });
+}
+
+export async function vaultUnlock(passphrase: string): Promise<VaultStatus> {
+  return invoke<VaultStatus>("vault_unlock", { passphrase });
+}
+
+export async function vaultChangePassphrase(
+  oldPassphrase: string | null,
+  newPassphrase: string,
+): Promise<VaultStatus> {
+  return invoke<VaultStatus>("vault_change_passphrase", {
+    oldPassphrase,
+    newPassphrase,
+  });
+}
+
+export async function vaultLock(): Promise<VaultStatus> {
+  return invoke<VaultStatus>("vault_lock");
 }

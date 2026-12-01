@@ -172,7 +172,7 @@ function classifyAssetKey(filename) {
 }
 
 function applyReleaseData(data) {
-  const tag = data.tag || (data.version ? `v${String(data.version).replace(/^v/, "")}` : "v1.0.0");
+  const tag = data.tag || (data.version ? `v${String(data.version).replace(/^v/, "")}` : "v1.1.0");
   const pillVersion = document.getElementById("pill-version");
   if (pillVersion) {
     pillVersion.textContent = tag;
@@ -329,8 +329,8 @@ async function loadReleaseManifest() {
         }
       }
       applyReleaseData({
-        tag: rel.tag_name || "v1.0.0",
-        version: (rel.tag_name || "1.0.0").replace(/^v/, ""),
+        tag: rel.tag_name || "v1.1.0",
+        version: (rel.tag_name || "1.1.0").replace(/^v/, ""),
         pub_date: rel.published_at,
         assets,
       });
@@ -341,7 +341,7 @@ async function loadReleaseManifest() {
   }
 
   // 3. Initial state while first CI build is in flight
-  applyReleaseData({ tag: "v1.0.0", version: "1.0.0", assets: {} });
+  applyReleaseData({ tag: "v1.1.0", version: "1.1.0", assets: {} });
 }
 
 setupResponsiveNavbar();

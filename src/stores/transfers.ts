@@ -2,7 +2,9 @@ import { ref } from "vue";
 import { defineStore } from "pinia";
 import {
   sftpCancelTransfer,
+  sftpDiscardPartial,
   sftpDownload,
+  sftpPauseTransfer,
   sftpUpload,
   type ConflictPolicy,
 } from "@/api/sftp";
@@ -11,6 +13,7 @@ import type { ErrorPayload } from "@/types/session";
 
 export type TransferStatus =
   | "running"
+  | "paused"
   | "completed"
   | "cancelled"
   | "failed"
@@ -24,9 +27,11 @@ export interface TransferItem {
   localPath: string;
   remotePath: string;
   isDir: boolean;
+  conflictPolicy: ConflictPolicy;
   fileName: string;
   transferredBytes: number;
   totalBytes: number;
+  resumedFromBytes?: number;
   filesDone?: number;
   filesTotal?: number;
   currentFile?: string;
@@ -62,9 +67,11 @@ export const useTransfersStore = defineStore("transfers", () => {
     isDir: boolean;
     conflictPolicy?: ConflictPolicy;
     existingTransferId?: string;
+    resume?: boolean;
     onComplete?: () => void;
   }) {
     const policy: ConflictPolicy = params.conflictPolicy ?? "fail_if_exists";
+    const enableResume = params.resume ?? !params.isDir;
     let item: TransferItem;
 
     if (params.existingTransferId) {
@@ -74,10 +81,15 @@ export const useTransfersStore = defineStore("transfers", () => {
       if (!found) {
         return;
       }
+      const keepProgress = enableResume && (found.status === "paused" || found.status === "failed");
+      found.conflictPolicy = policy;
       found.status = "running";
       found.error = null;
-      found.transferredBytes = 0;
-      found.totalBytes = 0;
+      if (!keepProgress) {
+        found.transferredBytes = 0;
+        found.totalBytes = 0;
+        found.resumedFromBytes = undefined;
+      }
       found.filesDone = undefined;
       found.filesTotal = undefined;
       found.currentFile = undefined;
@@ -94,6 +106,7 @@ export const useTransfersStore = defineStore("transfers", () => {
         localPath: params.localPath,
         remotePath: params.remotePath,
         isDir: params.isDir,
+        conflictPolicy: policy,
         fileName: extractBaseName(params.localPath),
         transferredBytes: 0,
         totalBytes: 0,
@@ -116,20 +129,35 @@ export const useTransfersStore = defineStore("transfers", () => {
         (prog) => {
           item.transferredBytes = prog.transferredBytes;
           item.totalBytes = prog.totalBytes;
+          if (prog.resumedFromBytes !== undefined) {
+            item.resumedFromBytes = prog.resumedFromBytes;
+          }
           item.filesDone = prog.filesDone;
           item.filesTotal = prog.filesTotal;
           item.currentFile = prog.currentFile;
           const elapsedSec = Math.max(0.05, (Date.now() - item.startedAt) / 1000);
-          item.speedBps = Math.round(prog.transferredBytes / elapsedSec);
+          const sessionDelta = Math.max(
+            0,
+            prog.transferredBytes - (prog.resumedFromBytes ?? 0),
+          );
+          item.speedBps = Math.round(sessionDelta / elapsedSec);
         },
+        enableResume,
       );
       item.remotePath = outcome.remotePath;
       item.transferredBytes = outcome.bytesWritten;
+      if (outcome.resumedFromBytes !== undefined) {
+        item.resumedFromBytes = outcome.resumedFromBytes;
+      }
       if (item.totalBytes === 0) {
         item.totalBytes = outcome.bytesWritten;
       }
       const totalElapsed = Math.max(0.05, (Date.now() - item.startedAt) / 1000);
-      item.speedBps = Math.round(outcome.bytesWritten / totalElapsed);
+      const sessionWritten = Math.max(
+        0,
+        outcome.bytesWritten - (outcome.resumedFromBytes ?? 0),
+      );
+      item.speedBps = Math.round(sessionWritten / totalElapsed);
       item.atomicReplaced = outcome.atomicReplaced;
       item.status = "completed";
       params.onComplete?.();
@@ -151,11 +179,17 @@ export const useTransfersStore = defineStore("transfers", () => {
           remotePath: item.remotePath,
           reason: "atomic_unsupported",
         };
+      } else if (payload?.code === "TRANSFER_PAUSED") {
+        item.status = "paused";
+        item.speedBps = 0;
+        item.error = null;
       } else if (payload?.code === "TRANSFER_CANCELLED") {
         item.status = "cancelled";
+        item.speedBps = 0;
         item.error = "已取消（目标原文件保持完好）";
       } else {
         item.status = "failed";
+        item.speedBps = 0;
         item.error = formatIpcError(err);
       }
     }
@@ -168,7 +202,10 @@ export const useTransfersStore = defineStore("transfers", () => {
     localPath: string;
     isDir?: boolean;
     existingTransferId?: string;
+    resume?: boolean;
   }) {
+    const isDir = Boolean(params.isDir);
+    const enableResume = params.resume ?? !isDir;
     let item: TransferItem;
 
     if (params.existingTransferId) {
@@ -178,10 +215,14 @@ export const useTransfersStore = defineStore("transfers", () => {
       if (!found) {
         return;
       }
+      const keepProgress = enableResume && (found.status === "paused" || found.status === "failed");
       found.status = "running";
       found.error = null;
-      found.transferredBytes = 0;
-      found.totalBytes = 0;
+      if (!keepProgress) {
+        found.transferredBytes = 0;
+        found.totalBytes = 0;
+        found.resumedFromBytes = undefined;
+      }
       found.filesDone = undefined;
       found.filesTotal = undefined;
       found.currentFile = undefined;
@@ -197,7 +238,8 @@ export const useTransfersStore = defineStore("transfers", () => {
         direction: "download",
         localPath: params.localPath,
         remotePath: params.remotePath,
-        isDir: Boolean(params.isDir),
+        isDir,
+        conflictPolicy: "overwrite",
         fileName: extractBaseName(params.remotePath),
         transferredBytes: 0,
         totalBytes: 0,
@@ -218,28 +260,49 @@ export const useTransfersStore = defineStore("transfers", () => {
         (prog) => {
           item.transferredBytes = prog.transferredBytes;
           item.totalBytes = prog.totalBytes;
+          if (prog.resumedFromBytes !== undefined) {
+            item.resumedFromBytes = prog.resumedFromBytes;
+          }
           item.filesDone = prog.filesDone;
           item.filesTotal = prog.filesTotal;
           item.currentFile = prog.currentFile;
           const elapsedSec = Math.max(0.05, (Date.now() - item.startedAt) / 1000);
-          item.speedBps = Math.round(prog.transferredBytes / elapsedSec);
+          const sessionDelta = Math.max(
+            0,
+            prog.transferredBytes - (prog.resumedFromBytes ?? 0),
+          );
+          item.speedBps = Math.round(sessionDelta / elapsedSec);
         },
         item.isDir,
+        enableResume,
       );
       item.transferredBytes = outcome.bytesWritten;
+      if (outcome.resumedFromBytes !== undefined) {
+        item.resumedFromBytes = outcome.resumedFromBytes;
+      }
       if (item.totalBytes === 0) {
         item.totalBytes = outcome.bytesWritten;
       }
       const totalElapsed = Math.max(0.05, (Date.now() - item.startedAt) / 1000);
-      item.speedBps = Math.round(outcome.bytesWritten / totalElapsed);
+      const sessionWritten = Math.max(
+        0,
+        outcome.bytesWritten - (outcome.resumedFromBytes ?? 0),
+      );
+      item.speedBps = Math.round(sessionWritten / totalElapsed);
       item.status = "completed";
     } catch (err) {
       const payload = err as Partial<ErrorPayload> | undefined;
-      if (payload?.code === "TRANSFER_CANCELLED") {
+      if (payload?.code === "TRANSFER_PAUSED") {
+        item.status = "paused";
+        item.speedBps = 0;
+        item.error = null;
+      } else if (payload?.code === "TRANSFER_CANCELLED") {
         item.status = "cancelled";
+        item.speedBps = 0;
         item.error = "已取消下载";
       } else {
         item.status = "failed";
+        item.speedBps = 0;
         item.error = formatIpcError(err);
       }
     }
@@ -275,8 +338,34 @@ export const useTransfersStore = defineStore("transfers", () => {
     });
   }
 
+  async function pause(transferId: string) {
+    await sftpPauseTransfer(transferId);
+  }
+
   async function cancel(transferId: string) {
-    await sftpCancelTransfer(transferId);
+    const item = items.value.find((i) => i.transferId === transferId);
+    if (!item) {
+      return;
+    }
+    if (item.status === "running") {
+      await sftpCancelTransfer(transferId);
+      return;
+    }
+    if ((item.status === "paused" || item.status === "failed") && !item.isDir) {
+      try {
+        await sftpDiscardPartial(
+          item.sessionId,
+          item.direction,
+          item.remotePath,
+          item.localPath,
+        );
+      } catch {
+        // Best-effort cleanup if session already closed
+      }
+      item.status = "cancelled";
+      item.speedBps = 0;
+      item.error = "已取消并清理未完成分片";
+    }
   }
 
   async function retry(transferId: string, onComplete?: () => void) {
@@ -291,8 +380,9 @@ export const useTransfersStore = defineStore("transfers", () => {
         localPath: item.localPath,
         remotePath: item.remotePath,
         isDir: item.isDir,
-        conflictPolicy: "fail_if_exists",
+        conflictPolicy: item.conflictPolicy,
         existingTransferId: item.transferId,
+        resume: !item.isDir,
         onComplete,
       });
     } else {
@@ -303,12 +393,15 @@ export const useTransfersStore = defineStore("transfers", () => {
         localPath: item.localPath,
         isDir: item.isDir,
         existingTransferId: item.transferId,
+        resume: !item.isDir,
       });
     }
   }
 
   function clearFinished() {
-    items.value = items.value.filter((i) => i.status === "running");
+    items.value = items.value.filter(
+      (i) => i.status === "running" || i.status === "paused",
+    );
   }
 
   return {
@@ -317,6 +410,7 @@ export const useTransfersStore = defineStore("transfers", () => {
     startUpload,
     startDownload,
     resolveConflict,
+    pause,
     cancel,
     retry,
     clearFinished,

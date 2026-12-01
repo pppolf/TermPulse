@@ -268,6 +268,7 @@ async function handleImportBundle() {
               <label :for="`imp-${h.alias}`">
                 <strong>{{ h.alias }}</strong>
                 <span class="host-addr">{{ h.username }}@{{ h.hostname }}:{{ h.port }}</span>
+                <span v-if="h.proxyJump" class="badge badge-accent">via {{ h.proxyJump }}</span>
               </label>
             </li>
           </ul>

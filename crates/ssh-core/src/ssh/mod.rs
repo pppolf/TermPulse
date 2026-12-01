@@ -1,14 +1,22 @@
 pub mod backpressure;
+pub mod forward;
 pub mod host_key;
+pub mod proxy;
 pub mod session;
 
 pub use backpressure::{BackpressureConfig, FlowController};
+pub use forward::{
+    ActivePortForwardInfo, PortForwardKind, PortForwardManager, RemoteForwardRegistry,
+    StartPortForwardSpec,
+};
 pub use host_key::{
     HostKeyChallenge, HostKeyDecision, HostKeyPrompter, HostKeyRecord, HostKeyStatus,
     KnownHostsStore, MemoryKnownHostsStore,
 };
+pub use proxy::{connect_via_proxy, ProxyConfig, ProxyKind, ResolvedProxy};
 pub use session::{
-    AuthMethod, ConnectConfig, JumpHopConfig, SessionEvent, SessionState, SshSession,
+    AuthMethod, AuthPrompter, ConnectConfig, JumpHopConfig, KeyboardInteractiveChallenge,
+    KeyboardInteractivePromptField, SessionEvent, SessionState, SshSession,
 };
 
 use crate::error::CoreError;

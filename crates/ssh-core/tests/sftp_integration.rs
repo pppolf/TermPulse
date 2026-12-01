@@ -486,3 +486,134 @@ async fn sftp_concurrent_dir_upload_progress_and_inline_text_editor_roundtrip() 
     let _ = std::fs::remove_dir_all(&local_root);
     session.disconnect().unwrap();
 }
+
+#[tokio::test]
+async fn sftp_resumable_upload_and_download_pause_resume_and_byte_integrity() {
+    use ssh_core::sftp::TransferSignal;
+
+    let (session, _rx) = connect_test_session(2221).await;
+    let sftp = DualSftpClient::new(session.ssh_handle());
+
+    let tmp_dir = std::env::temp_dir().join(format!("sshwork-resume-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    // 4 MB deterministic payload so multiple 256 KiB chunks flow and pause catches mid-stream
+    let payload_len = 4 * 1024 * 1024usize;
+    let payload: Vec<u8> = (0..payload_len)
+        .map(|i| ((i.wrapping_mul(31).wrapping_add(7)) % 251) as u8)
+        .collect();
+    let src_file = tmp_dir.join("resumable_payload.bin");
+    std::fs::write(&src_file, &payload).unwrap();
+
+    let remote_name = format!("resume_{}.bin", uuid::Uuid::new_v4());
+    let remote_path = format!("/home/testuser/upload_test/{remote_name}");
+
+    // 1. Pause upload after first chunk -> TransferPaused & .part preserved on server
+    let up_sig_1 = Arc::new(TransferSignal::new());
+    let up_pause_trigger = Arc::clone(&up_sig_1);
+    let (up_tx1, mut up_rx1) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        if up_rx1.recv().await.is_some() {
+            up_pause_trigger.request_pause();
+        }
+    });
+
+    let up_paused = sftp
+        .upload_file_resumable(
+            &src_file,
+            &remote_path,
+            ConflictPolicy::Overwrite,
+            "res-up-1".into(),
+            up_sig_1,
+            true,
+            Some(up_tx1),
+        )
+        .await;
+    assert!(
+        matches!(up_paused, Err(CoreError::TransferPaused)),
+        "expected TransferPaused on upload pause, got {up_paused:?}"
+    );
+
+    let part_prefix = format!(".{remote_name}.termpulse.r-");
+    let listing_mid = sftp
+        .list_dir("/home/testuser/upload_test", 500, true)
+        .await
+        .expect("list mid-resume ok");
+    assert!(
+        listing_mid
+            .entries
+            .iter()
+            .any(|e| e.name.starts_with(&part_prefix) && e.name.ends_with(".part")),
+        "paused resumable upload must preserve its .part file"
+    );
+
+    // 2. Resume upload -> picks up from partial offset and finishes cleanly
+    let up_done = sftp
+        .upload_file_resumable(
+            &src_file,
+            &remote_path,
+            ConflictPolicy::Overwrite,
+            "res-up-2".into(),
+            Arc::new(TransferSignal::new()),
+            true,
+            None,
+        )
+        .await
+        .expect("resumed upload should succeed");
+    assert!(
+        up_done.resumed_from_bytes.is_some_and(|n| n > 0),
+        "expected resumed_from_bytes > 0, got {:?}",
+        up_done.resumed_from_bytes
+    );
+    assert_eq!(up_done.bytes_written, payload_len as u64);
+
+    // 3. Pause download mid-stream -> TransferPaused & local .part preserved
+    let dst_file = tmp_dir.join("downloaded_resumed.bin");
+    let dl_sig_1 = Arc::new(TransferSignal::new());
+    let dl_pause_trigger = Arc::clone(&dl_sig_1);
+    let (dl_tx1, mut dl_rx1) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        if dl_rx1.recv().await.is_some() {
+            dl_pause_trigger.request_pause();
+        }
+    });
+
+    let dl_paused = sftp
+        .download_file_resumable(
+            &remote_path,
+            &dst_file,
+            "res-dl-1".into(),
+            dl_sig_1,
+            true,
+            Some(dl_tx1),
+        )
+        .await;
+    assert!(
+        matches!(dl_paused, Err(CoreError::TransferPaused)),
+        "expected TransferPaused on download pause, got {dl_paused:?}"
+    );
+
+    // 4. Resume download -> finishes from offset & matches exact 4 MB source byte-for-byte
+    let dl_done = sftp
+        .download_file_resumable(
+            &remote_path,
+            &dst_file,
+            "res-dl-2".into(),
+            Arc::new(TransferSignal::new()),
+            true,
+            None,
+        )
+        .await
+        .expect("resumed download should succeed");
+    assert!(
+        dl_done.resumed_from_bytes.is_some_and(|n| n > 0),
+        "expected download resumed_from_bytes > 0, got {:?}",
+        dl_done.resumed_from_bytes
+    );
+    assert_eq!(dl_done.bytes_written, payload_len as u64);
+    assert_eq!(std::fs::read(&dst_file).unwrap(), payload);
+
+    let _ = sftp.delete_path(&remote_path, false).await;
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    session.disconnect().unwrap();
+}

@@ -1,49 +1,32 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  ArrowDown,
-  ArrowDownUp,
   ArrowUp,
-  Ban,
-  BrushCleaning,
   ChevronDown,
-  ChevronRight,
   CircleAlert,
-  CircleCheck,
-  CircleX,
+  Copy,
   CornerDownLeft,
   Download,
   Eye,
   EyeOff,
-  File as FileIcon,
-  FileArchive,
-  FileBraces,
-  FileCode,
-  FileCog,
-  FileImage,
-  FileKey,
   FilePen,
   FilePlus,
-  FileSymlink,
-  FileTerminal,
-  FileText,
-  Folder,
   FolderInput,
   FolderOpen,
   FolderPlus,
   FolderSearch,
-  FolderSymlink,
   FolderUp,
   Info,
+  ListChecks,
   LoaderCircle,
   LocateFixed,
   Maximize2,
   Minimize2,
   PencilLine,
   RefreshCw,
-  RotateCw,
   Search as SearchIcon,
   ServerOff,
+  Shield,
   Trash2,
   Unplug,
   Upload,
@@ -63,8 +46,18 @@ import {
   sftpStatLocalIsDir,
 } from "@/api/sftp";
 import { quoteShellPath } from "@/completion/quoting";
-import { useTransfersStore, type TransferItem } from "@/stores/transfers";
+import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextMenu.vue";
+import ChmodModal from "@/components/sftp/ChmodModal.vue";
+import TransferQueuePanel from "@/components/sftp/TransferQueuePanel.vue";
+import { useTransfersStore } from "@/stores/transfers";
 import type { ErrorPayload } from "@/types/session";
+import {
+  entryIcon,
+  formatBytes,
+  formatMode,
+  joinPosix,
+  splitFileExtension,
+} from "@/utils/sftpFormat";
 
 const props = defineProps<{
   tabId: string;
@@ -108,8 +101,14 @@ const creatingFile = ref(false);
 const newFileName = ref("");
 const renamingEntry = ref<SftpEntry | null>(null);
 const renameValue = ref("");
-const deletingEntry = ref<SftpEntry | null>(null);
+const deletingEntries = ref<SftpEntry[]>([]);
 const deleteDialogRef = ref<HTMLDialogElement | null>(null);
+const chmodEntries = ref<SftpEntry[]>([]);
+const contextMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
+
+// Multi-select state for batch operations (download / chmod / delete)
+const selectedPaths = ref<Set<string>>(new Set());
+let lastSelectedIndex = -1;
 
 let unlistenDragDrop: (() => void) | null = null;
 let isUnmounted = false;
@@ -126,12 +125,80 @@ const visibleEntries = computed(() => {
   return base.filter((e) => e.name.toLowerCase().includes(q));
 });
 
-const tabTransfers = computed(() =>
-  transfersStore.items.filter((i) => i.tabId === props.tabId),
+const selectedEntries = computed(() =>
+  visibleEntries.value.filter((e) => selectedPaths.value.has(e.fullPath)),
 );
 
-const runningTransferCount = computed(
-  () => tabTransfers.value.filter((i) => i.status === "running").length,
+const allVisibleSelected = computed(
+  () =>
+    visibleEntries.value.length > 0 &&
+    selectedEntries.value.length === visibleEntries.value.length,
+);
+
+const someVisibleSelected = computed(
+  () => selectedEntries.value.length > 0 && !allVisibleSelected.value,
+);
+
+function clearSelection() {
+  if (selectedPaths.value.size > 0) {
+    selectedPaths.value = new Set();
+  }
+  lastSelectedIndex = -1;
+}
+
+function toggleSelectAll() {
+  if (allVisibleSelected.value) {
+    clearSelection();
+  } else {
+    selectedPaths.value = new Set(visibleEntries.value.map((e) => e.fullPath));
+    lastSelectedIndex = visibleEntries.value.length - 1;
+  }
+}
+
+function toggleSelectEntry(entry: SftpEntry, index: number, shiftKey = false) {
+  const next = new Set(selectedPaths.value);
+  if (shiftKey && lastSelectedIndex >= 0 && lastSelectedIndex < visibleEntries.value.length) {
+    const start = Math.min(lastSelectedIndex, index);
+    const end = Math.max(lastSelectedIndex, index);
+    const shouldSelect = !next.has(entry.fullPath);
+    for (let i = start; i <= end; i += 1) {
+      const item = visibleEntries.value[i];
+      if (!item) {
+        continue;
+      }
+      if (shouldSelect) {
+        next.add(item.fullPath);
+      } else {
+        next.delete(item.fullPath);
+      }
+    }
+  } else if (next.has(entry.fullPath)) {
+    next.delete(entry.fullPath);
+  } else {
+    next.add(entry.fullPath);
+  }
+  selectedPaths.value = next;
+  lastSelectedIndex = index;
+}
+
+function handleTableKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+    if (visibleEntries.value.length > 0) {
+      event.preventDefault();
+      selectedPaths.value = new Set(visibleEntries.value.map((e) => e.fullPath));
+    }
+  } else if (event.key === "Escape" && selectedPaths.value.size > 0) {
+    event.preventDefault();
+    clearSelection();
+  }
+}
+
+const tabTransfers = computed(() =>
+  transfersStore.items.filter((i) => i.tabId === props.tabId),
 );
 
 const breadcrumbs = computed(() => {
@@ -147,108 +214,6 @@ const breadcrumbs = computed(() => {
   return crumbs;
 });
 
-function joinPosix(dir: string, name: string): string {
-  return dir === "/" ? `/${name}` : `${dir.replace(/\/+$/, "")}/${name}`;
-}
-
-function splitFileExtension(name: string): { stem: string; ext: string } {
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0 || dot >= name.length - 1 || name.length - dot > 8) {
-    return { stem: name, ext: "" };
-  }
-  return { stem: name.slice(0, dot), ext: name.slice(dot) };
-}
-
-function formatBytes(bytes: number | null): string {
-  if (bytes === null) {
-    return "—";
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  if (bytes < 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-function formatSpeed(bps: number): string {
-  if (bps <= 0) {
-    return "";
-  }
-  return `${formatBytes(bps)}/s`;
-}
-
-function transferPercent(tx: TransferItem): number {
-  if (tx.status === "completed") {
-    return 100;
-  }
-  if (tx.totalBytes > 0) {
-    return Math.min(100, Math.round((tx.transferredBytes / tx.totalBytes) * 100));
-  }
-  if (tx.filesTotal && tx.filesTotal > 0 && tx.filesDone !== undefined) {
-    return Math.min(100, Math.round((tx.filesDone / tx.filesTotal) * 100));
-  }
-  return 0;
-}
-
-function formatMode(perms: number | null): string {
-  if (perms === null) {
-    return "—";
-  }
-  return (perms & 0o777).toString(8).padStart(3, "0");
-}
-
-// Presentational only: pick a Lucide icon for a directory entry by kind / extension.
-const ICON_BY_EXT: Record<string, Component> = {};
-for (const ext of ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "jar", "deb", "rpm"]) {
-  ICON_BY_EXT[ext] = FileArchive;
-}
-for (const ext of ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif"]) {
-  ICON_BY_EXT[ext] = FileImage;
-}
-for (const ext of [
-  "js", "mjs", "cjs", "ts", "jsx", "tsx", "vue", "py", "go", "rs", "java", "kt", "c", "h",
-  "cpp", "hpp", "cc", "cs", "rb", "php", "lua", "pl", "swift", "sql", "html", "htm", "css", "scss",
-]) {
-  ICON_BY_EXT[ext] = FileCode;
-}
-for (const ext of ["sh", "bash", "zsh", "fish", "ps1", "bat", "cmd"]) {
-  ICON_BY_EXT[ext] = FileTerminal;
-}
-for (const ext of ["json", "jsonc", "json5"]) {
-  ICON_BY_EXT[ext] = FileBraces;
-}
-for (const ext of ["yaml", "yml", "toml", "ini", "conf", "cfg", "env", "xml", "properties", "service"]) {
-  ICON_BY_EXT[ext] = FileCog;
-}
-for (const ext of ["txt", "md", "log", "csv", "tsv", "rst", "out"]) {
-  ICON_BY_EXT[ext] = FileText;
-}
-for (const ext of ["pem", "key", "crt", "cer", "pub", "p12", "pfx"]) {
-  ICON_BY_EXT[ext] = FileKey;
-}
-
-function entryIcon(entry: SftpEntry): Component {
-  if (entry.isDir) {
-    return entry.kind === "symlink" ? FolderSymlink : Folder;
-  }
-  if (entry.kind === "symlink") {
-    return FileSymlink;
-  }
-  const ext = splitFileExtension(entry.name).ext.slice(1).toLowerCase();
-  if (ext && ICON_BY_EXT[ext]) {
-    return ICON_BY_EXT[ext];
-  }
-  if (entry.name.startsWith(".")) {
-    return FileCog;
-  }
-  return FileIcon;
-}
-
 async function loadDirectory(dirPath: string, bypassCache = true) {
   if (!props.sessionId || !props.isConnected || !isTauriRuntime()) {
     return;
@@ -263,12 +228,24 @@ async function loadDirectory(dirPath: string, bypassCache = true) {
       return;
     }
     sftpUnavailableReason.value = null;
+    const prevDir = props.currentDir;
     entries.value = res.entries;
     truncated.value = res.truncated;
     totalSeen.value = res.totalSeen;
     pathInput.value = res.dirPath;
-    if (res.dirPath !== props.currentDir) {
+    if (res.dirPath !== prevDir) {
+      clearSelection();
       emit("update:currentDir", res.dirPath);
+    } else if (selectedPaths.value.size > 0) {
+      // Prune removed paths after in-place refresh
+      const liveSet = new Set(res.entries.map((e) => e.fullPath));
+      const next = new Set<string>();
+      for (const p of selectedPaths.value) {
+        if (liveSet.has(p)) {
+          next.add(p);
+        }
+      }
+      selectedPaths.value = next;
     }
   } catch (err) {
     if (reqSeq !== dirReqSeq || sid !== props.sessionId) {
@@ -334,6 +311,7 @@ watch(
   () => [props.sessionId, props.isConnected, props.tabId] as const,
   () => {
     nameFilter.value = "";
+    clearSelection();
     void initializeForSession();
   },
   { immediate: true },
@@ -515,7 +493,14 @@ async function commitRename() {
 }
 
 async function requestDelete(entry: SftpEntry) {
-  deletingEntry.value = entry;
+  await requestDeleteMany([entry]);
+}
+
+async function requestDeleteMany(targets: SftpEntry[]) {
+  if (targets.length === 0) {
+    return;
+  }
+  deletingEntries.value = [...targets];
   await nextTick();
   const dialog = deleteDialogRef.value;
   if (dialog && !dialog.open) {
@@ -530,17 +515,56 @@ async function handleDeleteDialogClose() {
   }
   const choice = dialog.returnValue;
   dialog.returnValue = "";
-  const target = deletingEntry.value;
-  deletingEntry.value = null;
-  if (choice !== "delete" || !target || !props.sessionId) {
+  const targets = deletingEntries.value;
+  deletingEntries.value = [];
+  if (choice !== "delete" || targets.length === 0 || !props.sessionId) {
     return;
   }
   errorText.value = null;
-  try {
-    await sftpDelete(props.sessionId, target.fullPath, target.kind === "dir");
-    await loadDirectory(props.currentDir, true);
-  } catch (err) {
-    errorText.value = formatIpcError(err);
+  const failures: string[] = [];
+  for (const target of targets) {
+    try {
+      await sftpDelete(props.sessionId, target.fullPath, target.kind === "dir");
+    } catch (err) {
+      failures.push(`${target.name}: ${formatIpcError(err)}`);
+    }
+  }
+  clearSelection();
+  await loadDirectory(props.currentDir, true);
+  if (failures.length > 0) {
+    errorText.value =
+      targets.length > 1
+        ? `批量删除完成（失败 ${failures.length}/${targets.length} 项）：${failures[0]}`
+        : failures[0];
+  }
+}
+
+async function handleBatchDownload(targets: SftpEntry[]) {
+  if (!props.sessionId || !props.isConnected || targets.length === 0) {
+    return;
+  }
+  if (targets.length === 1) {
+    await handleDownload(targets[0]);
+    return;
+  }
+  const pickedDir = await openDialog({
+    directory: true,
+    multiple: false,
+  });
+  if (!pickedDir || Array.isArray(pickedDir)) {
+    return;
+  }
+  const cleanLocalDir = pickedDir.replace(/[\\/]+$/, "");
+  transfersExpanded.value = true;
+  for (const entry of targets) {
+    const destPath = `${cleanLocalDir}/${entry.name}`;
+    void transfersStore.startDownload({
+      tabId: props.tabId,
+      sessionId: props.sessionId,
+      remotePath: entry.fullPath,
+      localPath: destPath,
+      isDir: entry.isDir,
+    });
   }
 }
 
@@ -615,6 +639,229 @@ async function handleDownload(entry: SftpEntry) {
 function sendPathToCommand(entry: SftpEntry) {
   const raw = entry.isDir ? `${entry.fullPath}/` : entry.fullPath;
   emit("insertPathToCommand", quoteShellPath(raw, "none"));
+}
+
+async function copyRemotePath(path: string) {
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    errorText.value = "无法写入剪贴板，请手动复制路径。";
+  }
+}
+
+function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
+  if (!props.isConnected || Boolean(sftpUnavailableReason.value)) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (selectedEntries.value.length > 1 && selectedPaths.value.has(entry.fullPath)) {
+    const batchTargets = [...selectedEntries.value];
+    const batchItems: ContextMenuEntry[] = [
+      {
+        id: "batch-download",
+        label: `批量下载选中的 ${batchTargets.length} 项…`,
+        icon: Download,
+        onSelect: () => {
+          void handleBatchDownload(batchTargets);
+        },
+      },
+      {
+        id: "batch-copy-paths",
+        label: `复制 ${batchTargets.length} 条绝对路径`,
+        icon: Copy,
+        onSelect: () => {
+          void copyRemotePath(batchTargets.map((e) => e.fullPath).join("\n"));
+        },
+      },
+      { type: "separator", id: "sep-batch-edit" },
+      {
+        id: "batch-chmod",
+        label: `批量修改权限 (chmod ${batchTargets.length} 项)…`,
+        icon: Shield,
+        onSelect: () => {
+          chmodEntries.value = batchTargets;
+        },
+      },
+      {
+        id: "batch-clear",
+        label: "取消多选",
+        icon: X,
+        onSelect: () => {
+          clearSelection();
+        },
+      },
+      { type: "separator", id: "sep-batch-danger" },
+      {
+        id: "batch-delete",
+        label: `批量删除 ${batchTargets.length} 项…`,
+        icon: Trash2,
+        danger: true,
+        onSelect: () => {
+          void requestDeleteMany(batchTargets);
+        },
+      },
+    ];
+    void contextMenuRef.value?.openAt(
+      event.clientX,
+      event.clientY,
+      batchItems,
+      event.currentTarget as HTMLElement | null,
+    );
+    return;
+  }
+
+  const items: ContextMenuEntry[] = [
+    entry.isDir
+      ? {
+          id: "open-dir",
+          label: "进入目录",
+          icon: FolderOpen,
+          onSelect: () => {
+            void loadDirectory(entry.fullPath, true);
+          },
+        }
+      : {
+          id: "edit-file",
+          label: "在线编辑",
+          icon: FilePen,
+          onSelect: () => {
+            emit("editFile", entry.fullPath);
+          },
+        },
+    {
+      id: "download",
+      label: entry.isDir ? "下载目录…" : "下载文件…",
+      icon: Download,
+      onSelect: () => {
+        void handleDownload(entry);
+      },
+    },
+    { type: "separator", id: "sep-nav" },
+    {
+      id: "copy-path",
+      label: "复制绝对路径",
+      icon: Copy,
+      onSelect: () => {
+        void copyRemotePath(entry.fullPath);
+      },
+    },
+    {
+      id: "fill-cmd",
+      label: "填入命令栏",
+      icon: CornerDownLeft,
+      onSelect: () => {
+        sendPathToCommand(entry);
+      },
+    },
+    { type: "separator", id: "sep-edit" },
+    {
+      id: "chmod",
+      label: "修改权限 (chmod)…",
+      icon: Shield,
+      onSelect: () => {
+        chmodEntries.value = [entry];
+      },
+    },
+    {
+      id: "rename",
+      label: "重命名",
+      icon: PencilLine,
+      onSelect: () => {
+        beginRename(entry);
+      },
+    },
+    { type: "separator", id: "sep-danger" },
+    {
+      id: "delete",
+      label: entry.isDir ? "删除目录…" : "删除文件…",
+      icon: Trash2,
+      danger: true,
+      onSelect: () => {
+        void requestDelete(entry);
+      },
+    },
+  ];
+
+  void contextMenuRef.value?.openAt(
+    event.clientX,
+    event.clientY,
+    items,
+    event.currentTarget as HTMLElement | null,
+  );
+}
+
+function openEmptyContextMenu(event: MouseEvent) {
+  if (!props.isConnected || Boolean(sftpUnavailableReason.value)) {
+    return;
+  }
+  event.preventDefault();
+
+  const items: ContextMenuEntry[] = [
+    {
+      id: "refresh",
+      label: "刷新当前目录",
+      icon: RefreshCw,
+      onSelect: () => {
+        void loadDirectory(props.currentDir, true);
+      },
+    },
+    { type: "separator", id: "sep-new" },
+    {
+      id: "new-file",
+      label: "新建远程文件",
+      icon: FilePlus,
+      onSelect: () => {
+        creatingDir.value = false;
+        renamingEntry.value = null;
+        creatingFile.value = true;
+      },
+    },
+    {
+      id: "new-dir",
+      label: "新建远程目录",
+      icon: FolderPlus,
+      onSelect: () => {
+        creatingFile.value = false;
+        renamingEntry.value = null;
+        creatingDir.value = true;
+      },
+    },
+    { type: "separator", id: "sep-upload" },
+    {
+      id: "upload-file",
+      label: "上传文件到此目录…",
+      icon: Upload,
+      onSelect: () => {
+        void handleUpload(false);
+      },
+    },
+    {
+      id: "upload-dir",
+      label: "上传文件夹到此目录…",
+      icon: FolderUp,
+      onSelect: () => {
+        void handleUpload(true);
+      },
+    },
+    { type: "separator", id: "sep-copy" },
+    {
+      id: "copy-cur-dir",
+      label: "复制当前目录路径",
+      icon: Copy,
+      onSelect: () => {
+        void copyRemotePath(props.currentDir);
+      },
+    },
+  ];
+
+  void contextMenuRef.value?.openAt(
+    event.clientX,
+    event.clientY,
+    items,
+    event.currentTarget as HTMLElement | null,
+  );
 }
 
 defineExpose({
@@ -909,15 +1156,84 @@ defineExpose({
         <span>当前目录共 {{ totalSeen }} 项，已截断显示前 {{ entries.length }} 项以保持流畅。</span>
       </p>
 
+      <!-- Contextual batch action bar when 1+ entries are checked -->
+      <div
+        v-if="selectedEntries.length > 0"
+        class="batch-bar"
+        role="toolbar"
+        aria-label="已选文件批量操作"
+      >
+        <span class="batch-count">
+          <ListChecks aria-hidden="true" />
+          已选 <strong>{{ selectedEntries.length }}</strong> 项
+        </span>
+        <div class="batch-ops">
+          <button
+            type="button"
+            class="btn btn-sm"
+            @click="handleBatchDownload(selectedEntries)"
+          >
+            <Download />
+            批量下载
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            @click="chmodEntries = [...selectedEntries]"
+          >
+            <Shield />
+            批量改权限
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            @click="copyRemotePath(selectedEntries.map((e) => e.fullPath).join('\n'))"
+          >
+            <Copy />
+            复制路径
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger btn-sm"
+            @click="requestDeleteMany(selectedEntries)"
+          >
+            <Trash2 />
+            批量删除
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            @click="clearSelection()"
+          >
+            <X />
+            取消选择
+          </button>
+        </div>
+      </div>
+
       <div
         tabindex="0"
         role="region"
         aria-label="远程目录文件表"
         class="table-wrapper"
+        @keydown="handleTableKeydown"
+        @contextmenu="openEmptyContextMenu"
       >
         <table class="file-table">
           <thead>
             <tr>
+              <th class="col-select">
+                <input
+                  type="checkbox"
+                  class="row-check"
+                  :checked="allVisibleSelected"
+                  :indeterminate.prop="someVisibleSelected"
+                  :disabled="visibleEntries.length === 0"
+                  aria-label="全选当前目录文件"
+                  title="全选 / 取消全选 (Ctrl+A)"
+                  @change="toggleSelectAll"
+                />
+              </th>
               <th class="col-name">名称</th>
               <th class="col-type">类型</th>
               <th class="col-size">大小</th>
@@ -927,7 +1243,7 @@ defineExpose({
           </thead>
           <tbody>
             <tr v-if="loading && visibleEntries.length === 0">
-              <td colspan="5" class="muted-cell">
+              <td colspan="6" class="muted-cell">
                 <div class="empty-state">
                   <span class="empty-icon" aria-hidden="true"><LoaderCircle class="spin" /></span>
                   <p>正在加载目录…</p>
@@ -935,7 +1251,7 @@ defineExpose({
               </td>
             </tr>
             <tr v-else-if="visibleEntries.length === 0">
-              <td colspan="5" class="muted-cell">
+              <td colspan="6" class="muted-cell">
                 <div class="empty-state">
                   <span class="empty-icon" aria-hidden="true">
                     <FolderSearch v-if="nameFilter.trim()" />
@@ -948,11 +1264,22 @@ defineExpose({
               </td>
             </tr>
             <tr
-              v-for="entry in visibleEntries"
+              v-for="(entry, idx) in visibleEntries"
               :key="entry.fullPath"
               class="file-row"
+              :class="{ 'is-selected': selectedPaths.has(entry.fullPath) }"
               @dblclick="!entry.isDir ? emit('editFile', entry.fullPath) : loadDirectory(entry.fullPath, true)"
+              @contextmenu="openEntryContextMenu($event, entry)"
             >
+              <td class="select-cell" @click.stop>
+                <input
+                  type="checkbox"
+                  class="row-check"
+                  :checked="selectedPaths.has(entry.fullPath)"
+                  :aria-label="`选择 ${entry.name}`"
+                  @click="toggleSelectEntry(entry, idx, $event.shiftKey)"
+                />
+              </td>
               <th scope="row" class="name-cell">
                 <button
                   v-if="entry.isDir"
@@ -993,7 +1320,14 @@ defineExpose({
                 {{ entry.isDir ? "—" : formatBytes(entry.size) }}
               </td>
               <td data-label="权限" class="num-cell">
-                {{ formatMode(entry.permissions) }}
+                <button
+                  type="button"
+                  class="perm-btn"
+                  :title="`修改 ${entry.name} 权限 (chmod)`"
+                  @click="chmodEntries = [entry]"
+                >
+                  {{ formatMode(entry.permissions) }}
+                </button>
               </td>
               <td data-label="操作" class="ops-cell">
                 <div class="row-actions">
@@ -1052,136 +1386,23 @@ defineExpose({
     </div>
 
     <!-- Collapsible transfer drawer -->
-    <div v-if="tabTransfers.length > 0" class="transfer-drawer" aria-label="文件传输队列">
-      <div class="transfer-head">
-        <button
-          type="button"
-          class="tx-toggle"
-          :aria-expanded="transfersExpanded"
-          @click="transfersExpanded = !transfersExpanded"
-        >
-          <ChevronRight class="tx-chevron" aria-hidden="true" />
-          <ArrowDownUp class="tx-head-icon" aria-hidden="true" />
-          <strong>传输队列</strong>
-          <span class="badge badge-pill" :class="{ 'badge-accent': runningTransferCount > 0 }">
-            {{
-              runningTransferCount > 0
-                ? `${runningTransferCount} 进行中 / 共 ${tabTransfers.length}`
-                : `${tabTransfers.length} 项`
-            }}
-          </span>
-        </button>
-        <button type="button" class="btn btn-ghost btn-sm" @click="transfersStore.clearFinished()">
-          <BrushCleaning />
-          清理已完成
-        </button>
-      </div>
+    <TransferQueuePanel
+      v-model:expanded="transfersExpanded"
+      :transfers="tabTransfers"
+      @clear-finished="transfersStore.clearFinished()"
+      @pause="(id) => transfersStore.pause(id)"
+      @cancel="(id) => transfersStore.cancel(id)"
+      @retry="(id) => transfersStore.retry(id, () => loadDirectory(props.currentDir, true))"
+    />
 
-      <ul v-show="transfersExpanded" class="transfer-list">
-        <li v-for="tx in tabTransfers" :key="tx.transferId" class="tx-item" :data-status="tx.status">
-          <span
-            class="tx-dir"
-            :data-dir="tx.direction"
-            aria-hidden="true"
-          >
-            <ArrowUp v-if="tx.direction === 'upload'" />
-            <ArrowDown v-else />
-          </span>
+    <ContextMenu ref="contextMenuRef" aria-label="SFTP 文件快捷操作菜单" />
 
-          <div class="tx-main">
-            <div class="tx-line">
-              <strong class="tx-name" :title="tx.remotePath">{{ tx.fileName }}</strong>
-              <span class="tx-kind">
-                {{
-                  tx.direction === "upload"
-                    ? tx.isDir
-                      ? "上传目录"
-                      : "上传"
-                    : tx.isDir
-                      ? "下载目录"
-                      : "下载"
-                }}
-              </span>
-              <span
-                v-if="tx.filesTotal !== undefined"
-                class="tx-files-meta"
-                :title="tx.currentFile"
-              >
-                {{ tx.filesDone ?? 0 }} / {{ tx.filesTotal }} 文件<template v-if="tx.currentFile && tx.status === 'running'"> · {{ tx.currentFile }}</template>
-              </span>
-              <span class="tx-stat" :data-status="tx.status">
-                <template v-if="tx.status === 'running'">
-                  {{ formatBytes(tx.transferredBytes) }} / {{ formatBytes(tx.totalBytes) }}
-                  <span v-if="tx.speedBps > 0" class="tx-speed">
-                    · {{ formatSpeed(tx.speedBps) }}
-                  </span>
-                </template>
-                <template v-else-if="tx.status === 'completed'">
-                  {{ formatBytes(tx.transferredBytes) }}
-                  <span v-if="tx.speedBps > 0" class="tx-speed">
-                    ({{ formatSpeed(tx.speedBps) }})
-                  </span>
-                </template>
-                <template v-else>
-                  <span class="tx-error" :title="tx.error || tx.status">{{ tx.error || tx.status }}</span>
-                </template>
-              </span>
-            </div>
-
-            <div
-              class="meter tx-meter"
-              role="progressbar"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-valuenow="transferPercent(tx)"
-              :data-status="tx.status"
-              :aria-label="`${tx.fileName} 传输进度`"
-              :style="{ '--value': `${transferPercent(tx)}%` }"
-            />
-          </div>
-
-          <div class="tx-ops">
-            <span v-if="tx.status === 'running'" class="badge badge-accent tx-badge">
-              <LoaderCircle class="spin" aria-hidden="true" />
-              {{ transferPercent(tx) }}%
-            </span>
-            <span v-else-if="tx.status === 'completed'" class="badge badge-success tx-badge">
-              <CircleCheck aria-hidden="true" />
-              已完成
-            </span>
-            <span v-else-if="tx.status === 'cancelled'" class="badge badge-warn tx-badge">
-              <Ban aria-hidden="true" />
-              已取消
-            </span>
-            <span v-else class="badge badge-danger tx-badge">
-              <CircleX aria-hidden="true" />
-              {{ tx.status === "conflict" ? "冲突" : "失败" }}
-            </span>
-
-            <button
-              v-if="tx.status === 'running'"
-              type="button"
-              class="btn btn-danger-ghost btn-icon btn-sm"
-              title="取消传输"
-              aria-label="取消传输"
-              @click="transfersStore.cancel(tx.transferId)"
-            >
-              <X />
-            </button>
-            <button
-              v-if="tx.status === 'failed' || tx.status === 'cancelled'"
-              type="button"
-              class="btn btn-ghost btn-icon btn-sm"
-              title="重试"
-              aria-label="重试"
-              @click="transfersStore.retry(tx.transferId, () => loadDirectory(props.currentDir, true))"
-            >
-              <RotateCw />
-            </button>
-          </div>
-        </li>
-      </ul>
-    </div>
+    <ChmodModal
+      :session-id="props.sessionId"
+      :entries="chmodEntries"
+      @close="chmodEntries = []"
+      @updated="() => void loadDirectory(props.currentDir, true)"
+    />
 
     <dialog
       ref="deleteDialogRef"
@@ -1193,7 +1414,12 @@ defineExpose({
         <div class="modal-header-icon is-danger" aria-hidden="true"><Trash2 /></div>
         <div class="modal-heading">
           <h1 id="del-file-title" class="modal-title">
-            确认删除远程{{ deletingEntry?.isDir ? "目录" : "文件" }}？
+            <template v-if="deletingEntries.length > 1">
+              确认批量删除 {{ deletingEntries.length }} 个远程项目？
+            </template>
+            <template v-else>
+              确认删除远程{{ deletingEntries[0]?.isDir ? "目录" : "文件" }}？
+            </template>
           </h1>
           <p class="modal-subtitle">此操作不可撤销</p>
         </div>
@@ -1208,17 +1434,31 @@ defineExpose({
         </button>
       </header>
       <div class="modal-body">
-        <p class="del-path">
-          将永久删除
-          <code class="del-code">{{ deletingEntry?.fullPath }}</code>
-          <span v-if="deletingEntry?.isDir">（包含其下所有子文件与子目录）</span>
-        </p>
+        <template v-if="deletingEntries.length === 1">
+          <p class="del-path">
+            将永久删除
+            <code class="del-code">{{ deletingEntries[0]?.fullPath }}</code>
+            <span v-if="deletingEntries[0]?.isDir">（包含其下所有子文件与子目录）</span>
+          </p>
+        </template>
+        <template v-else-if="deletingEntries.length > 1">
+          <p class="del-path">将永久删除以下 {{ deletingEntries.length }} 个项目（目录将递归清空）：</p>
+          <ul class="del-batch-list">
+            <li v-for="item in deletingEntries.slice(0, 6)" :key="item.fullPath">
+              <code class="del-code-inline">{{ item.fullPath }}</code>
+              <span v-if="item.isDir" class="badge">目录</span>
+            </li>
+          </ul>
+          <p v-if="deletingEntries.length > 6" class="del-more">
+            以及其余 {{ deletingEntries.length - 6 }} 项…
+          </p>
+        </template>
       </div>
       <form method="dialog" class="modal-actions">
         <button type="submit" value="cancel" class="btn" autofocus>取消</button>
         <button type="submit" value="delete" class="btn btn-danger">
           <Trash2 />
-          确认删除
+          {{ deletingEntries.length > 1 ? `确认删除 ${deletingEntries.length} 项` : "确认删除" }}
         </button>
       </form>
     </dialog>
@@ -1532,6 +1772,40 @@ defineExpose({
   padding: 6px 10px;
 }
 
+/* ================= Batch selection bar ================= */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 10px;
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--bg-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-color));
+  flex: none;
+}
+
+.batch-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+
+.batch-count > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.batch-ops {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ================= File table ================= */
 .table-wrapper {
   flex: 1 1 auto;
@@ -1548,6 +1822,10 @@ defineExpose({
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--fs-md);
+}
+
+.col-select {
+  width: 34px;
 }
 
 .col-type {
@@ -1598,12 +1876,35 @@ defineExpose({
   font-weight: 400;
 }
 
+.file-table thead th.col-select,
+.file-table tbody td.select-cell {
+  padding: 0 4px 0 10px;
+  text-align: center;
+}
+
+.row-check {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--accent-solid);
+  cursor: pointer;
+}
+
 .file-row {
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
+.file-row.is-selected {
+  background: color-mix(in srgb, var(--accent-soft) 75%, transparent);
+}
+
 .file-row:hover {
   background: var(--bg-hover);
+}
+
+.file-row.is-selected:hover {
+  background: color-mix(in srgb, var(--accent-soft) 92%, var(--bg-hover));
 }
 
 .file-row:focus-within {
@@ -1681,6 +1982,27 @@ defineExpose({
   color: var(--text-muted);
 }
 
+.perm-btn {
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.perm-btn:hover {
+  border-color: var(--border-color);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.perm-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .file-table tbody td.size-cell {
   text-align: end;
 }
@@ -1750,221 +2072,21 @@ defineExpose({
     text-align: start;
   }
 
-  .file-table td:not(.muted-cell)::before {
+  .file-table td:not(.muted-cell):not(.select-cell)::before {
     content: attr(data-label) "：";
     font-family: var(--font-sans);
     color: var(--text-faint);
+  }
+
+  .file-table tbody td.select-cell {
+    padding: 0 0 2px;
+    text-align: start;
   }
 
   .row-actions {
     justify-content: flex-start;
     opacity: 1;
   }
-}
-
-/* ================= Transfer drawer ================= */
-.transfer-drawer {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  max-height: 184px;
-  border-top: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-elevated) 40%, var(--bg-surface));
-}
-
-.transfer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 34px;
-  padding: 4px 8px 4px 6px;
-  flex: none;
-}
-
-.tx-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-h-sm);
-  padding: 0 8px 0 4px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-
-.tx-toggle:hover {
-  background: var(--bg-hover);
-}
-
-.tx-toggle strong {
-  font-weight: 600;
-}
-
-.tx-chevron {
-  width: 14px;
-  height: 14px;
-  color: var(--text-faint);
-  transition: transform var(--dur) var(--ease-out);
-}
-
-.tx-toggle[aria-expanded="true"] .tx-chevron {
-  transform: rotate(90deg);
-}
-
-.tx-head-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--text-muted);
-}
-
-.transfer-list {
-  margin: 0;
-  padding: 0 8px 8px;
-  list-style: none;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.tx-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 6px;
-  border-top: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-}
-
-.tx-item:first-child {
-  border-top: 0;
-}
-
-.tx-item:hover {
-  background: var(--bg-hover);
-}
-
-.tx-dir {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.tx-dir[data-dir="download"] {
-  background: var(--success-bg);
-  color: var(--success);
-}
-
-.tx-dir > svg {
-  width: 14px;
-  height: 14px;
-}
-
-.tx-main {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.tx-line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-inline-size: 0;
-  font-size: var(--fs-sm);
-}
-
-.tx-name {
-  min-inline-size: 0;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
-}
-
-.tx-kind {
-  flex: none;
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-}
-
-.tx-files-meta {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tx-stat {
-  margin-inline-start: auto;
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-
-.tx-error {
-  font-family: var(--font-sans);
-  color: var(--danger);
-}
-
-.tx-stat[data-status="cancelled"] .tx-error {
-  color: var(--warn);
-}
-
-.tx-speed {
-  color: var(--accent);
-}
-
-.tx-meter {
-  height: 3px;
-}
-
-.tx-meter[data-status="completed"] {
-  --meter-color: var(--success);
-}
-
-.tx-meter[data-status="failed"],
-.tx-meter[data-status="conflict"] {
-  --meter-color: var(--danger-solid);
-}
-
-.tx-meter[data-status="cancelled"] {
-  --meter-color: var(--warn);
-}
-
-.tx-ops {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-.tx-badge {
-  font-variant-numeric: tabular-nums;
 }
 
 /* ================= Delete dialog ================= */
@@ -1985,5 +2107,40 @@ defineExpose({
   color: var(--text-primary);
   font-size: var(--fs-sm);
   word-break: break-all;
+}
+
+.del-batch-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.del-batch-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
+}
+
+.del-code-inline {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.del-more {
+  margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
 }
 </style>

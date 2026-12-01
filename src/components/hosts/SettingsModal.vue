@@ -4,10 +4,13 @@ import {
   CircleAlert,
   CircleCheck,
   CloudDownload,
+  FingerprintPattern,
   LoaderCircle,
+  Lock,
   Monitor,
   Moon,
   Settings,
+  ShieldCheck,
   Sun,
   X,
 } from "@lucide/vue";
@@ -23,6 +26,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  openKnownHosts: [];
+  openVault: [];
 }>();
 
 const hostsStore = useHostsStore();
@@ -38,6 +43,8 @@ const enableWebgl = ref(false);
 const enableInlinePopup = ref(true);
 const ctrlEnterDirectRun = ref(false);
 const defaultHistoryEnabled = ref(false);
+const copyOnSelect = ref(false);
+const rightClickPaste = ref(false);
 const customSpecsJson = ref("");
 const errorText = ref<string | null>(null);
 
@@ -58,7 +65,10 @@ watch(
       enableInlinePopup.value = cur.enableInlinePopup;
       ctrlEnterDirectRun.value = cur.ctrlEnterDirectRun;
       defaultHistoryEnabled.value = cur.defaultHistoryEnabled;
+      copyOnSelect.value = cur.copyOnSelect;
+      rightClickPaste.value = cur.rightClickPaste;
       customSpecsJson.value = cur.customSpecsJson;
+      void hostsStore.refreshVaultStatus();
       await nextTick();
       if (!dialog.open) {
         dialog.showModal();
@@ -93,6 +103,8 @@ async function handleSave() {
     enableInlinePopup: enableInlinePopup.value,
     ctrlEnterDirectRun: ctrlEnterDirectRun.value,
     defaultHistoryEnabled: defaultHistoryEnabled.value,
+    copyOnSelect: copyOnSelect.value,
+    rightClickPaste: rightClickPaste.value,
     customSpecsJson: customSpecsJson.value.trim(),
   });
   emit("close");
@@ -208,6 +220,82 @@ async function handleSave() {
             启用按需 WebGL GPU 渲染加速
             <small>仅激活标签启用，隐藏或 GPU 丢失时自动回退 DOM 渲染</small>
           </label>
+        </div>
+
+        <div class="check-row">
+          <input id="set-copy-select" v-model="copyOnSelect" type="checkbox" />
+          <label for="set-copy-select">
+            选中终端文本自动复制到剪贴板
+            <small>拖动选中终端内容后自动复制，适合高频日志排查</small>
+          </label>
+        </div>
+
+        <div class="check-row">
+          <input id="set-right-paste" v-model="rightClickPaste" type="checkbox" />
+          <label for="set-right-paste">
+            右键快捷复制 / 粘贴
+            <small>开启后：有选区时右键复制，无选区时右键直接粘贴（仍受多行粘贴安全确认保护；按住 Shift+右键可打开右键菜单）</small>
+          </label>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-security">
+        <h2 id="set-sec-security" class="section-title">安全与凭据存储</h2>
+        <div class="update-row">
+          <div class="update-meta">
+            <span class="update-ver">已知主机指纹（known_hosts）</span>
+            <p class="field-hint">查看已信任的服务器 SHA256 主机密钥指纹，重装系统后可在此移除旧指纹。</p>
+          </div>
+          <div class="update-actions">
+            <button
+              type="button"
+              class="btn btn-sm"
+              @click="
+                emit('close');
+                emit('openKnownHosts');
+              "
+            >
+              <FingerprintPattern :size="14" aria-hidden="true" />
+              管理指纹
+            </button>
+          </div>
+        </div>
+        <div class="update-row">
+          <div class="update-meta">
+            <span class="update-ver">
+              凭据存储后端：
+              <strong class="mono">
+                {{
+                  hostsStore.vault?.osKeyringAvailable && !hostsStore.vault?.usingFallback
+                    ? "系统安全存储 (OS Keyring)"
+                    : hostsStore.vault?.usingFallback
+                      ? hostsStore.vault.unlocked
+                        ? hostsStore.vault.legacyKeyDetected
+                          ? "加密保险库（待升级主密码）"
+                          : "加密保险库（已解锁）"
+                        : "加密保险库（已锁定）"
+                      : "系统安全存储"
+                }}
+              </strong>
+            </span>
+            <p class="field-hint">
+              Windows / macOS / Linux 桌面默认使用系统 Keyring；无 Keyring 环境自动使用 Argon2id + AES-256-GCM 主密码保险库。
+            </p>
+          </div>
+          <div class="update-actions">
+            <button
+              type="button"
+              class="btn btn-sm"
+              @click="
+                emit('close');
+                emit('openVault');
+              "
+            >
+              <Lock v-if="hostsStore.vault?.usingFallback && !hostsStore.vault?.unlocked" :size="14" aria-hidden="true" />
+              <ShieldCheck v-else :size="14" aria-hidden="true" />
+              保险库设置
+            </button>
+          </div>
         </div>
       </section>
 

@@ -1,29 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { completionRecordHistory } from "@/api/completion";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { portForwardListActive } from "@/api/forwards";
 import { isTauriRuntime } from "@/api/health";
-import {
-  encodeTerminalInput,
-  formatIpcError,
-  sessionAck,
-  sessionConnect,
-  sessionDisconnect,
-  sessionHostKeyDecision,
-  sessionInput,
-  sessionResize,
-} from "@/api/session";
+import { useSessionManager } from "@/composables/useSessionManager";
 import { useAppStore } from "@/stores/app";
 import { useHostsStore } from "@/stores/hosts";
-import { useSessionsStore, type SessionTab } from "@/stores/sessions";
+import {
+  MAX_PANES_PER_WORKSPACE,
+  useSessionsStore,
+  type SessionTab,
+  type WorkspaceGroup,
+} from "@/stores/sessions";
 import { useTransfersStore } from "@/stores/transfers";
 import { useUpdaterStore } from "@/stores/updater";
 import type { HostConfig } from "@/types/host";
-import type {
-  ConnectRequest,
-  ErrorPayload,
-  HostKeyDecision,
-  TerminalEvent,
-} from "@/types/session";
 
 import HostSidebar from "@/components/hosts/HostSidebar.vue";
 import HostEditorModal from "@/components/hosts/HostEditorModal.vue";
@@ -33,27 +23,33 @@ import SnippetsHistoryModal from "@/components/hosts/SnippetsHistoryModal.vue";
 import SettingsModal from "@/components/hosts/SettingsModal.vue";
 import QuickConnectModal from "@/components/hosts/QuickConnectModal.vue";
 import HostKeyModal from "@/components/hosts/HostKeyModal.vue";
-import AuthPromptModal, {
-  type AuthPromptResult,
-  type AuthPromptTarget,
-} from "@/components/hosts/AuthPromptModal.vue";
-import TerminalView from "@/components/terminal/TerminalView.vue";
+import KbdInteractiveModal from "@/components/hosts/KbdInteractiveModal.vue";
+import KnownHostsModal from "@/components/hosts/KnownHostsModal.vue";
+import VaultUnlockModal from "@/components/hosts/VaultUnlockModal.vue";
+import PortForwardsModal from "@/components/hosts/PortForwardsModal.vue";
+import AuthPromptModal from "@/components/hosts/AuthPromptModal.vue";
+import SplitWorkspace from "@/components/terminal/SplitWorkspace.vue";
 import CommandBar from "@/components/terminal/CommandBar.vue";
 import FilePanel from "@/components/sftp/FilePanel.vue";
 import ConflictModal from "@/components/sftp/ConflictModal.vue";
 import RemoteFileEditorModal from "@/components/sftp/RemoteFileEditorModal.vue";
 import UpdateModal from "@/components/hosts/UpdateModal.vue";
 import {
+  Cable,
   CircleAlert,
   CloudDownload,
+  Columns2,
   Command,
   FileDown,
   FolderTree,
+  Lock,
   Moon,
   PanelBottom,
   PanelLeft,
   Plus,
+  Radio,
   RotateCw,
+  Rows2,
   Search,
   ServerCog,
   ShieldCheck,
@@ -82,6 +78,9 @@ const shortcutHints = {
   switchTab: isMac ? ["⌘", "1-9"] : ["Alt", "1-9"],
   commandBar: [modKey, "/"],
   search: [modKey, "F"],
+  splitRight: isMac ? ["⌘", "⇧", "D"] : ["Ctrl", "Shift", "D"],
+  splitDown: isMac ? ["⌘", "⇧", "E"] : ["Ctrl", "Shift", "E"],
+  broadcast: isMac ? ["⌘", "⇧", "B"] : ["Ctrl", "Shift", "B"],
 };
 
 const isDarkAppearance = computed(() => {
@@ -162,36 +161,172 @@ const importExportOpen = ref(false);
 const snippetsOpen = ref(false);
 const snippetInitialCommand = ref<string | undefined>(undefined);
 const settingsOpen = ref(false);
+const knownHostsOpen = ref(false);
+const vaultOpen = ref(false);
 const quickConnectOpen = ref(false);
-const pendingAuthPrompt = ref<{
-  target: AuthPromptTarget;
-  savedHost: HostConfig | null;
-} | null>(null);
+const portForwardsOpen = ref(false);
+const portForwardsTargetHost = ref<HostConfig | null>(null);
+const activeForwardCount = ref(0);
 
 const commandBarRef = ref<InstanceType<typeof CommandBar> | null>(null);
 const filePanelRef = ref<InstanceType<typeof FilePanel> | null>(null);
 
-// Per-tab TerminalView component instances (kept mounted via v-show for zero scrollback loss)
-const terminalRefs = new Map<string, InstanceType<typeof TerminalView>>();
-const tabButtonRefs = new Map<string, HTMLButtonElement>();
+const workspaceTabRefs = new Map<string, HTMLButtonElement>();
 
-function setTerminalRef(tabId: string, el: unknown) {
+function setWorkspaceTabRef(workspaceId: string, el: unknown) {
   if (el) {
-    terminalRefs.set(tabId, el as InstanceType<typeof TerminalView>);
+    workspaceTabRefs.set(workspaceId, el as HTMLButtonElement);
   } else {
-    terminalRefs.delete(tabId);
+    workspaceTabRefs.delete(workspaceId);
   }
 }
 
-function setTabButtonRef(tabId: string, el: unknown) {
-  if (el) {
-    tabButtonRefs.set(tabId, el as HTMLButtonElement);
-  } else {
-    tabButtonRefs.delete(tabId);
-  }
+function revealWorkspaceTab(workspaceId: string) {
+  void nextTick(() => {
+    workspaceTabRefs.get(workspaceId)?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  });
 }
+
+function selectAndRevealWorkspace(workspaceId: string) {
+  sessions.selectWorkspace(workspaceId);
+  revealWorkspaceTab(workspaceId);
+}
+
+const sessionManager = useSessionManager({
+  onVaultLocked: () => {
+    vaultOpen.value = true;
+  },
+  onRevealWorkspace: revealWorkspaceTab,
+});
+
+const {
+  pendingAuthPrompt,
+  setTerminalRef,
+  focusActiveTerminal,
+  openSearchInActiveTerminal,
+  connectSavedHost,
+  splitClonePane,
+  handleAuthPromptSubmit,
+  handleQuickConnectSubmit,
+  handleReconnectTab,
+  handleCloseTab,
+  handleCloseWorkspace,
+  handleHostKeyDecision,
+  handleKbdAuthSubmit,
+  handleKbdAuthCancel,
+  handleTerminalData,
+  handleTerminalResize,
+  handleCommandFill,
+} = sessionManager;
 
 const activeTab = computed(() => sessions.activeTab);
+const activeWorkspace = computed(() => sessions.activeWorkspace);
+const activeWorkspacePaneCount = computed(() =>
+  activeWorkspace.value
+    ? sessions.getWorkspaceTabIds(activeWorkspace.value.workspaceId).length
+    : 0,
+);
+
+const portForwardsContext = computed(() => {
+  const hostOverride = portForwardsTargetHost.value;
+  if (hostOverride) {
+    const matchedTab = sessions.tabs.find(
+      (t) => t.hostId === hostOverride.id && t.state === "connected" && t.sessionId,
+    );
+    return {
+      sessionId: matchedTab?.sessionId ?? null,
+      hostId: hostOverride.id,
+      targetLabel: `${hostOverride.name} (${hostOverride.username}@${hostOverride.hostname}:${hostOverride.port})`,
+      isConnected: Boolean(matchedTab?.sessionId && matchedTab.state === "connected"),
+    };
+  }
+  const tab = activeTab.value;
+  return {
+    sessionId: tab?.sessionId ?? null,
+    hostId: tab?.hostId ?? null,
+    targetLabel: tab ? `${tab.username}@${tab.hostname}:${tab.port}` : "",
+    isConnected: Boolean(tab?.sessionId && tab.state === "connected"),
+  };
+});
+
+async function refreshActiveForwardCount() {
+  const tab = activeTab.value;
+  if (!tab || !tab.sessionId || tab.state !== "connected" || !isTauriRuntime()) {
+    activeForwardCount.value = 0;
+    return;
+  }
+  const sid = tab.sessionId;
+  try {
+    const list = await portForwardListActive(sid);
+    if (activeTab.value?.sessionId === sid) {
+      activeForwardCount.value = list.length;
+    }
+  } catch {
+    if (activeTab.value?.sessionId === sid) {
+      activeForwardCount.value = 0;
+    }
+  }
+}
+
+watch(
+  () => [activeTab.value?.sessionId ?? null, activeTab.value?.state ?? null] as const,
+  () => {
+    void refreshActiveForwardCount();
+  },
+  { immediate: true },
+);
+
+function openPortForwardsForActiveSession(tab?: SessionTab) {
+  if (tab) {
+    sessions.selectTab(tab.tabId);
+  }
+  portForwardsTargetHost.value = null;
+  portForwardsOpen.value = true;
+}
+
+function openPortForwardsForHost(host: HostConfig) {
+  portForwardsTargetHost.value = host;
+  portForwardsOpen.value = true;
+}
+
+function handlePortForwardsActiveCountChange(count: number) {
+  if (
+    activeTab.value?.sessionId &&
+    portForwardsContext.value.sessionId === activeTab.value.sessionId
+  ) {
+    activeForwardCount.value = count;
+  }
+}
+
+function workspaceDisplayInfo(ws: WorkspaceGroup) {
+  const panes = sessions.getWorkspaceTabs(ws.workspaceId);
+  const focused = panes.find((t) => t.tabId === ws.focusedTabId) ?? panes[0];
+  const anyConnected = panes.some((t) => t.state === "connected");
+  const anyConnecting = panes.some(
+    (t) =>
+      t.state === "connecting" ||
+      t.state === "authenticating" ||
+      t.state === "verifying_host_key",
+  );
+  const state = focused?.state ?? (anyConnected ? "connected" : anyConnecting ? "connecting" : "disconnected");
+  const title = focused?.title ?? "会话";
+  const tooltip =
+    panes.length > 1
+      ? `${panes.length} 个分屏窗格：${panes.map((p) => p.title).join(" | ")}`
+      : focused
+        ? `${focused.username}@${focused.hostname}:${focused.port}`
+        : title;
+  return {
+    title,
+    state,
+    paneCount: panes.length,
+    tooltip,
+    broadcastEnabled: ws.broadcastEnabled,
+  };
+}
 
 function stateBadgeText(tab: SessionTab): string {
   switch (tab.state) {
@@ -229,6 +364,70 @@ function handleGlobalShortcut(event: KeyboardEvent) {
     return;
   }
 
+  // Split active pane horizontally (left | right): Ctrl/Cmd + Shift + D
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "d") {
+    if (activeTab.value) {
+      event.preventDefault();
+      void splitClonePane(activeTab.value, "horizontal");
+    }
+    return;
+  }
+
+  // Split active pane vertically (top / bottom): Ctrl/Cmd + Shift + E
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "e") {
+    if (activeTab.value) {
+      event.preventDefault();
+      void splitClonePane(activeTab.value, "vertical");
+    }
+    return;
+  }
+
+  // Toggle Broadcast Input across split panes: Ctrl/Cmd + Shift + B
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "b") {
+    if (activeWorkspacePaneCount.value > 1) {
+      event.preventDefault();
+      sessions.toggleBroadcast();
+    }
+    return;
+  }
+
+  // Toggle Zoom on active split pane: Ctrl/Cmd + Shift + Z
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "z") {
+    if (activeWorkspacePaneCount.value > 1 && activeTab.value) {
+      event.preventDefault();
+      sessions.toggleZoomPane(activeTab.value.tabId);
+    }
+    return;
+  }
+
+  // Navigate between split panes: Alt + Arrow keys
+  if (
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    (event.key === "ArrowLeft" ||
+      event.key === "ArrowRight" ||
+      event.key === "ArrowUp" ||
+      event.key === "ArrowDown")
+  ) {
+    if (activeWorkspacePaneCount.value > 1) {
+      event.preventDefault();
+      const dir =
+        event.key === "ArrowLeft"
+          ? "left"
+          : event.key === "ArrowRight"
+            ? "right"
+            : event.key === "ArrowUp"
+              ? "up"
+              : "down";
+      if (sessions.focusAdjacentPane(dir)) {
+        void nextTick(() => focusActiveTerminal());
+      }
+    }
+    return;
+  }
+
   // New Quick Connect tab: macOS Cmd+T or Win/Linux Ctrl+Shift+T
   if (
     (event.metaKey && !event.ctrlKey && !event.shiftKey && key === "t") ||
@@ -239,7 +438,7 @@ function handleGlobalShortcut(event: KeyboardEvent) {
     return;
   }
 
-  // Close active tab: macOS Cmd+W or Win/Linux Ctrl+Shift+W (never steals bash Ctrl+W)
+  // Close active pane/tab: macOS Cmd+W or Win/Linux Ctrl+Shift+W (never steals bash Ctrl+W)
   if (
     (event.metaKey && !event.ctrlKey && !event.shiftKey && key === "w") ||
     (event.ctrlKey && event.shiftKey && !event.metaKey && key === "w")
@@ -251,37 +450,37 @@ function handleGlobalShortcut(event: KeyboardEvent) {
     return;
   }
 
-  // Switch tab by index 1..9: macOS Cmd+1..9 or Win/Linux Alt+1..9
+  // Switch workspace tab by index 1..9: macOS Cmd+1..9 or Win/Linux Alt+1..9
   if (
     /^[1-9]$/.test(key) &&
     ((event.metaKey && !event.ctrlKey && !event.altKey) ||
       (event.altKey && !event.ctrlKey && !event.metaKey))
   ) {
     const idx = Number.parseInt(key, 10) - 1;
-    const target = sessions.tabs[idx];
+    const target = sessions.workspaces[idx];
     if (target) {
       event.preventDefault();
-      selectAndRevealTab(target.tabId);
+      selectAndRevealWorkspace(target.workspaceId);
     }
     return;
   }
 
-  // Previous / Next tab: Ctrl/Cmd + Shift + [ / ]
+  // Previous / Next workspace tab: Ctrl/Cmd + Shift + [ / ]
   if (
     (event.ctrlKey || event.metaKey) &&
     event.shiftKey &&
     (event.key === "[" || event.key === "{" || event.key === "]" || event.key === "}")
   ) {
-    if (sessions.tabs.length > 1 && sessions.activeTabId) {
+    if (sessions.workspaces.length > 1 && sessions.activeWorkspaceId) {
       event.preventDefault();
-      const idx = sessions.tabs.findIndex(
-        (t) => t.tabId === sessions.activeTabId,
+      const idx = sessions.workspaces.findIndex(
+        (w) => w.workspaceId === sessions.activeWorkspaceId,
       );
       if (idx !== -1) {
         const delta = event.key === "[" || event.key === "{" ? -1 : 1;
         const nextIdx =
-          (idx + delta + sessions.tabs.length) % sessions.tabs.length;
-        selectAndRevealTab(sessions.tabs[nextIdx].tabId);
+          (idx + delta + sessions.workspaces.length) % sessions.workspaces.length;
+        selectAndRevealWorkspace(sessions.workspaces[nextIdx].workspaceId);
       }
     }
   }
@@ -305,382 +504,6 @@ onBeforeUnmount(() => {
     updateCheckTimer = null;
   }
 });
-
-function selectAndRevealTab(tabId: string) {
-  sessions.selectTab(tabId);
-  void nextTick(() => {
-    tabButtonRefs.get(tabId)?.scrollIntoView({
-      block: "nearest",
-      inline: "nearest",
-    });
-  });
-}
-
-async function launchConnection(tab: SessionTab, isReconnect = false) {
-  const liveTab = sessions.getTab(tab.tabId) ?? tab;
-  if (!isTauriRuntime()) {
-    liveTab.errorBanner =
-      "当前处于浏览器预览模式，请通过 pnpm tauri dev 启动桌面端测试 SSH 连接。";
-    return;
-  }
-
-  liveTab.errorBanner = null;
-  liveTab.isReconnectSession = isReconnect;
-  liveTab.state = "connecting";
-  liveTab.sessionId = null;
-
-  await nextTick();
-  const term = terminalRefs.get(liveTab.tabId);
-  const size = term?.getSize() ?? { cols: 80, rows: 24 };
-  if (!isReconnect) {
-    term?.clear();
-  }
-  const jumpHost = liveTab.connectRequest.jumpHostId
-    ? hostsStore.findHostById(liveTab.connectRequest.jumpHostId)
-    : undefined;
-  const viaNote = jumpHost ? ` via ${jumpHost.name}` : "";
-  term?.writeSystemLine(
-    `[TermPulse] ${isReconnect ? "重新连接（新会话）" : "正在连接"} ${liveTab.username}@${liveTab.hostname}:${liveTab.port}${viaNote} (${size.cols}x${size.rows})…`,
-  );
-
-  const onEvent = (event: TerminalEvent) => {
-    const targetTab = sessions.getTab(liveTab.tabId);
-    if (!targetTab) {
-      return;
-    }
-    const targetTerm = terminalRefs.get(liveTab.tabId);
-
-    switch (event.type) {
-      case "output": {
-        const bytes = new Uint8Array(event.data);
-        targetTerm?.writeChunk(bytes, () => {
-          void sessionAck(event.sessionId, bytes.length);
-        });
-        break;
-      }
-      case "state_changed": {
-        targetTab.state = event.state;
-        if (event.state === "connected" && event.sessionId) {
-          targetTab.sessionId = event.sessionId;
-        }
-        if (event.reason) {
-          targetTab.errorBanner = event.reason;
-        }
-        if (event.state === "connected") {
-          targetTab.errorBanner = null;
-          if (sessions.activeTabId === targetTab.tabId) {
-            targetTerm?.focus();
-          }
-        }
-        break;
-      }
-      case "host_key_prompt": {
-        sessions.pendingPrompt = {
-          tabId: targetTab.tabId,
-          challengeId: event.challengeId,
-          challenge: event.challenge,
-        };
-        break;
-      }
-      case "closed": {
-        targetTab.state = "disconnected";
-        targetTab.sessionId = null;
-        targetTab.isAlternateScreen = false;
-        const codeInfo =
-          event.exitStatus !== null ? ` (exit=${event.exitStatus})` : "";
-        targetTerm?.writeSystemLine(`[TermPulse] 会话已关闭${codeInfo}`);
-        break;
-      }
-    }
-  };
-
-  try {
-    const res = await sessionConnect(
-      {
-        ...liveTab.connectRequest,
-        cols: size.cols,
-        rows: size.rows,
-      },
-      onEvent,
-    );
-    const currentTab = sessions.getTab(liveTab.tabId) ?? liveTab;
-    currentTab.sessionId = res.sessionId;
-    currentTab.state = "connected";
-    if (sessions.activeTabId === currentTab.tabId) {
-      term?.focus();
-    }
-  } catch (err) {
-    const currentTab = sessions.getTab(liveTab.tabId) ?? liveTab;
-    if (sessions.pendingPrompt?.tabId === currentTab.tabId) {
-      sessions.pendingPrompt = null;
-    }
-    currentTab.state = "disconnected";
-    currentTab.sessionId = null;
-    const msg = formatIpcError(err);
-    currentTab.errorBanner = msg;
-    term?.writeSystemLine(`[TermPulse] 连接失败：${msg}`);
-
-    const payload = err as Partial<ErrorPayload> | undefined;
-    if (
-      payload?.code === "AUTH_FAILED" ||
-      payload?.code === "KEY_DECODE_FAILED"
-    ) {
-      const savedHost = currentTab.hostId
-        ? hostsStore.findHostById(currentTab.hostId) ?? null
-        : null;
-      pendingAuthPrompt.value = {
-        savedHost,
-        target: {
-          hostId: currentTab.hostId,
-          tabId: currentTab.tabId,
-          title: currentTab.title,
-          hostname: currentTab.hostname,
-          port: currentTab.port,
-          username: currentTab.username,
-          reason:
-            payload.code === "KEY_DECODE_FAILED"
-              ? "私钥解析或口令验证失败，请重新输入私钥/口令或改用密码登录。"
-              : "服务器拒绝了当前凭据，请重新输入密码或更换认证方式。",
-          canRemember: Boolean(savedHost && isTauriRuntime()),
-        },
-      };
-    }
-  }
-}
-
-async function handleConnectSavedHost(host: HostConfig) {
-  const cred = hostsStore.findCredentialById(host.credentialId);
-  if (!cred) {
-    pendingAuthPrompt.value = {
-      savedHost: host,
-      target: {
-        hostId: host.id,
-        tabId: null,
-        title: host.name,
-        hostname: host.hostname,
-        port: host.port,
-        username: host.username,
-        reason: null,
-        canRemember: isTauriRuntime(),
-      },
-    };
-    return;
-  }
-
-  const authType =
-    cred.authType === "private_key"
-      ? "private_key"
-      : cred.authType === "agent"
-        ? "agent"
-        : "password";
-  const tab = sessions.createTab({
-    title: host.name,
-    hostId: host.id,
-    historyEnabled: host.historyEnabled,
-    connectRequest: {
-      hostId: host.id,
-      credentialId: host.credentialId ?? undefined,
-      jumpHostId: host.jumpHostId ?? undefined,
-      hostname: host.hostname,
-      port: host.port,
-      username: host.username,
-      authType,
-      keepaliveSec: host.keepaliveSec,
-    },
-  });
-  selectAndRevealTab(tab.tabId);
-  await launchConnection(tab, false);
-}
-
-async function handleAuthPromptSubmit(result: AuthPromptResult) {
-  const pending = pendingAuthPrompt.value;
-  pendingAuthPrompt.value = null;
-  if (!pending) {
-    return;
-  }
-  const { target, savedHost } = pending;
-
-  let boundCredentialId: string | undefined;
-  if (result.remember && savedHost && isTauriRuntime()) {
-    try {
-      const existingCred = savedHost.credentialId
-        ? hostsStore.findCredentialById(savedHost.credentialId)
-        : undefined;
-      const isShared =
-        existingCred !== undefined &&
-        hostsStore.hosts.filter((h) => h.credentialId === existingCred.id).length > 1;
-      const updateId =
-        existingCred &&
-        existingCred.authType === result.authType &&
-        !isShared
-          ? existingCred.id
-          : null;
-
-      const cred = await hostsStore.saveCredential({
-        id: updateId,
-        name: updateId
-          ? existingCred!.name
-          : `${savedHost.name} (${savedHost.username}@${savedHost.hostname})`,
-        authType: result.authType,
-        secretValue:
-          result.authType === "password"
-            ? result.password ?? null
-            : result.authType === "private_key"
-              ? result.privateKeyPem ?? null
-              : null,
-        passphrase:
-          result.authType === "private_key" ? result.passphrase ?? null : null,
-      });
-      boundCredentialId = cred.id;
-      await hostsStore.saveHost({
-        id: savedHost.id,
-        groupId: savedHost.groupId,
-        name: savedHost.name,
-        hostname: savedHost.hostname,
-        port: savedHost.port,
-        username: savedHost.username,
-        credentialId: cred.id,
-        jumpHostId: savedHost.jumpHostId,
-        keepaliveSec: savedHost.keepaliveSec,
-        historyEnabled: savedHost.historyEnabled,
-        tags: savedHost.tags,
-        notes: savedHost.notes,
-      });
-    } catch {
-      // Fall back to in-memory credentials if saving fails
-      boundCredentialId = undefined;
-    }
-  }
-
-  const nextReq: ConnectRequest = {
-    hostId: savedHost?.id ?? target.hostId ?? undefined,
-    credentialId: boundCredentialId,
-    jumpHostId: savedHost?.jumpHostId ?? undefined,
-    hostname: target.hostname,
-    port: target.port,
-    username: target.username,
-    authType: result.authType,
-    password:
-      !boundCredentialId && result.authType === "password"
-        ? result.password
-        : undefined,
-    privateKeyPem:
-      !boundCredentialId && result.authType === "private_key"
-        ? result.privateKeyPem
-        : undefined,
-    passphrase:
-      !boundCredentialId && result.authType === "private_key"
-        ? result.passphrase
-        : undefined,
-    keepaliveSec: savedHost?.keepaliveSec,
-  };
-
-  if (target.tabId) {
-    const existingTab = sessions.getTab(target.tabId);
-    if (existingTab) {
-      existingTab.connectRequest = nextReq;
-      await launchConnection(existingTab, false);
-      return;
-    }
-  }
-
-  const tab = sessions.createTab({
-    title: target.title,
-    hostId: savedHost?.id ?? null,
-    historyEnabled: savedHost?.historyEnabled ?? false,
-    connectRequest: nextReq,
-  });
-  selectAndRevealTab(tab.tabId);
-  await launchConnection(tab, false);
-}
-
-async function handleQuickConnectSubmit(title: string, req: ConnectRequest) {
-  const tab = sessions.createTab({
-    title,
-    hostId: req.hostId ?? null,
-    historyEnabled: Boolean(
-      req.hostId && hostsStore.settings.defaultHistoryEnabled,
-    ),
-    connectRequest: req,
-  });
-  selectAndRevealTab(tab.tabId);
-  await launchConnection(tab, false);
-}
-
-async function handleReconnectTab(tab: SessionTab) {
-  if (tab.sessionId) {
-    try {
-      await sessionDisconnect(tab.sessionId);
-    } catch {
-      // ignore disconnect errors before reconnect
-    }
-    tab.sessionId = null;
-  }
-  await launchConnection(tab, true);
-}
-
-async function handleCloseTab(tab: SessionTab) {
-  if (tab.sessionId) {
-    try {
-      await sessionDisconnect(tab.sessionId);
-    } catch {
-      // ignore close errors
-    }
-  }
-  sessions.removeTab(tab.tabId);
-}
-
-async function handleHostKeyDecision(
-  challengeId: string,
-  decision: HostKeyDecision,
-) {
-  sessions.pendingPrompt = null;
-  try {
-    await sessionHostKeyDecision(challengeId, decision);
-  } catch (err) {
-    if (activeTab.value) {
-      activeTab.value.errorBanner = formatIpcError(err);
-    }
-  }
-}
-
-function handleTerminalData(tab: SessionTab, text: string) {
-  if (!tab.sessionId || tab.state !== "connected") {
-    return;
-  }
-  void sessionInput(tab.sessionId, encodeTerminalInput(text));
-}
-
-function handleTerminalResize(
-  tab: SessionTab,
-  size: { cols: number; rows: number },
-) {
-  if (!tab.sessionId || tab.state !== "connected") {
-    return;
-  }
-  void sessionResize(tab.sessionId, size.cols, size.rows);
-}
-
-function handleCommandFill(commandText: string, directExecute: boolean) {
-  const tab = activeTab.value;
-  if (!tab || !tab.sessionId || tab.state !== "connected") {
-    return;
-  }
-  const payload = directExecute ? `${commandText}\r` : commandText;
-  void sessionInput(tab.sessionId, encodeTerminalInput(payload));
-
-  // Record history only for hosts with historyEnabled and when skipHistoryOnce is unchecked
-  if (
-    tab.hostId &&
-    tab.historyEnabled &&
-    !tab.skipHistoryOnce &&
-    isTauriRuntime()
-  ) {
-    void completionRecordHistory(tab.hostId, tab.username, commandText);
-  }
-  tab.skipHistoryOnce = false;
-  terminalRefs.get(tab.tabId)?.focus();
-}
 
 function handleInsertPathIntoCommandBar(quotedPath: string) {
   const tab = activeTab.value;
@@ -824,6 +647,23 @@ function openEditHostModal(host: HostConfig) {
 
       <div class="topbar-right">
         <button
+          v-if="
+            hostsStore.vault?.usingFallback &&
+            (!hostsStore.vault.unlocked || hostsStore.vault.legacyKeyDetected)
+          "
+          type="button"
+          class="btn btn-sm vault-pill"
+          :title="
+            hostsStore.vault.legacyKeyDetected
+              ? '检测到旧版自动回退保险库，点击设置主密码升级保护'
+              : '加密凭据保险库已锁定，点击解锁'
+          "
+          @click="vaultOpen = true"
+        >
+          <Lock :size="14" aria-hidden="true" />
+          <span>{{ hostsStore.vault.legacyKeyDetected ? "升级保险库" : "解锁保险库" }}</span>
+        </button>
+        <button
           v-if="updaterStore.hasUpdate"
           type="button"
           class="btn btn-sm update-pill"
@@ -879,9 +719,11 @@ function openEditHostModal(host: HostConfig) {
     <div class="main-body">
       <HostSidebar
         v-show="showSidebar"
-        @connect-host="handleConnectSavedHost"
+        @connect-host="(host) => connectSavedHost(host)"
+        @connect-host-split="(host, dir) => connectSavedHost(host, { direction: dir })"
         @new-host="openNewHostModal"
         @edit-host="openEditHostModal"
+        @open-port-forwards-for-host="openPortForwardsForHost"
         @quick-connect="quickConnectOpen = true"
         @open-credentials="credentialsOpen = true"
         @open-import-export="importExportOpen = true"
@@ -892,34 +734,49 @@ function openEditHostModal(host: HostConfig) {
       />
 
       <main ref="workspaceColRef" class="workspace-col">
-        <!-- Single-row horizontally scrollable tablist -->
-        <div v-if="sessions.tabs.length > 0" class="tab-strip">
+        <!-- Single-row horizontally scrollable workspace tablist -->
+        <div v-if="sessions.workspaces.length > 0" class="tab-strip">
           <div class="tablist" role="tablist" aria-label="SSH 会话标签">
             <div
-              v-for="tab in sessions.tabs"
-              :key="tab.tabId"
+              v-for="ws in sessions.workspaces"
+              :key="ws.workspaceId"
               class="tab-wrap"
-              :class="{ 'is-active': tab.tabId === sessions.activeTabId }"
+              :class="{ 'is-active': ws.workspaceId === sessions.activeWorkspaceId }"
             >
               <button
-                :id="`tab-${tab.tabId}`"
-                :ref="(el) => setTabButtonRef(tab.tabId, el)"
+                :id="`tab-${ws.workspaceId}`"
+                :ref="(el) => setWorkspaceTabRef(ws.workspaceId, el)"
                 type="button"
                 role="tab"
-                :aria-selected="tab.tabId === sessions.activeTabId"
+                :aria-selected="ws.workspaceId === sessions.activeWorkspaceId"
                 class="tab-btn"
-                :title="`${tab.username}@${tab.hostname}:${tab.port}`"
-                @click="selectAndRevealTab(tab.tabId)"
+                :title="workspaceDisplayInfo(ws).tooltip"
+                @click="selectAndRevealWorkspace(ws.workspaceId)"
               >
-                <span class="status-dot" :data-state="tab.state" aria-hidden="true" />
-                <span class="tab-title">{{ tab.title }}</span>
+                <span
+                  class="status-dot"
+                  :data-state="workspaceDisplayInfo(ws).state"
+                  aria-hidden="true"
+                />
+                <span class="tab-title">{{ workspaceDisplayInfo(ws).title }}</span>
+                <span
+                  v-if="workspaceDisplayInfo(ws).paneCount > 1"
+                  class="badge tab-split-badge"
+                  :class="{ 'badge-warn': workspaceDisplayInfo(ws).broadcastEnabled }"
+                >
+                  {{ workspaceDisplayInfo(ws).paneCount }} 窗格
+                </span>
               </button>
               <button
                 type="button"
                 class="tab-close"
-                :aria-label="`关闭 ${tab.title}`"
-                :title="`关闭 (${shortcutHints.closeTab.join('+')})`"
-                @click="handleCloseTab(tab)"
+                :aria-label="`关闭 ${workspaceDisplayInfo(ws).title}`"
+                :title="
+                  workspaceDisplayInfo(ws).paneCount > 1
+                    ? '关闭此工作区的全部窗格'
+                    : `关闭 (${shortcutHints.closeTab.join('+')})`
+                "
+                @click="handleCloseWorkspace(ws.workspaceId)"
               >
                 <X :size="13" :stroke-width="2.25" />
               </button>
@@ -943,6 +800,42 @@ function openEditHostModal(host: HostConfig) {
             <span v-if="activeTab.isAlternateScreen" class="badge badge-pill badge-accent">
               全屏程序
             </span>
+
+            <span class="meta-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon btn-sm"
+              :title="`向右分屏 (${shortcutHints.splitRight.join('+')})`"
+              aria-label="向右分屏"
+              :disabled="activeWorkspacePaneCount >= MAX_PANES_PER_WORKSPACE"
+              @click="splitClonePane(activeTab, 'horizontal')"
+            >
+              <Columns2 />
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon btn-sm"
+              :title="`向下分屏 (${shortcutHints.splitDown.join('+')})`"
+              aria-label="向下分屏"
+              :disabled="activeWorkspacePaneCount >= MAX_PANES_PER_WORKSPACE"
+              @click="splitClonePane(activeTab, 'vertical')"
+            >
+              <Rows2 />
+            </button>
+            <button
+              v-if="activeWorkspacePaneCount > 1"
+              type="button"
+              class="btn btn-sm broadcast-toggle"
+              :class="activeWorkspace?.broadcastEnabled ? 'is-on' : 'btn-ghost'"
+              :aria-pressed="Boolean(activeWorkspace?.broadcastEnabled)"
+              :title="`切换广播输入 (${shortcutHints.broadcast.join('+')})`"
+              @click="sessions.toggleBroadcast()"
+            >
+              <Radio :size="14" aria-hidden="true" />
+              <span>{{ activeWorkspace?.broadcastEnabled ? "广播中" : "广播" }}</span>
+            </button>
+
             <button
               v-if="activeTab.state === 'disconnected'"
               type="button"
@@ -952,16 +845,33 @@ function openEditHostModal(host: HostConfig) {
               <RotateCw />
               重新连接
             </button>
-            <button
-              v-else-if="activeTab.state === 'connected'"
-              type="button"
-              class="btn btn-ghost btn-sm"
-              :title="`在终端中搜索 (${shortcutHints.search.join('+')})`"
-              @click="terminalRefs.get(activeTab.tabId)?.openSearch()"
-            >
-              <Search />
-              搜索
-            </button>
+            <template v-else-if="activeTab.state === 'connected'">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm pf-trigger-btn"
+                :class="{ 'has-active': activeForwardCount > 0 }"
+                title="管理当前会话的 SSH 端口转发（-L / -R / -D）"
+                @click="openPortForwardsForActiveSession()"
+              >
+                <Cable />
+                <span>端口转发</span>
+                <span
+                  v-if="activeForwardCount > 0"
+                  class="badge badge-success badge-pill pf-count-badge"
+                >
+                  {{ activeForwardCount }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                :title="`在终端中搜索 (${shortcutHints.search.join('+')})`"
+                @click="openSearchInActiveTerminal()"
+              >
+                <Search />
+                搜索
+              </button>
+            </template>
           </div>
         </div>
 
@@ -1037,50 +947,32 @@ function openEditHostModal(host: HostConfig) {
                 <dd><kbd v-for="k in shortcutHints.commandBar" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
               <div>
+                <dt>向右分屏</dt>
+                <dd><kbd v-for="k in shortcutHints.splitRight" :key="k" class="kbd">{{ k }}</kbd></dd>
+              </div>
+              <div>
                 <dt>切换标签</dt>
                 <dd><kbd v-for="k in shortcutHints.switchTab" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
               <div>
-                <dt>关闭标签</dt>
+                <dt>关闭窗格</dt>
                 <dd><kbd v-for="k in shortcutHints.closeTab" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
             </dl>
           </div>
         </section>
 
-        <!-- Active multi-tab terminal stack (v-show preserves full xterm scrollback per tab) -->
+        <!-- Active split-pane terminal workspace (flat-mounted for zero scrollback loss) -->
         <template v-else>
-          <div class="terminal-stack">
-            <div
-              v-for="tab in sessions.tabs"
-              v-show="tab.tabId === sessions.activeTabId"
-              :key="tab.tabId"
-              role="tabpanel"
-              :aria-labelledby="`tab-${tab.tabId}`"
-              class="terminal-panel"
-            >
-              <TerminalView
-                :ref="(el) => setTerminalRef(tab.tabId, el)"
-                :visible="tab.tabId === sessions.activeTabId"
-                :font-size="hostsStore.settings.fontSize"
-                :scrollback="hostsStore.settings.scrollback"
-                :theme-id="hostsStore.settings.terminalTheme"
-                :enable-webgl="hostsStore.settings.enableWebgl"
-                :enable-inline-popup="hostsStore.settings.enableInlinePopup"
-                :session-id="tab.sessionId"
-                :host-id="tab.hostId"
-                :username="tab.username"
-                :target-label="tab.title"
-                :is-connected="tab.state === 'connected'"
-                :home-dir="tab.homeDir"
-                :remote-cwd="tab.remoteCwd"
-                @data="(text) => handleTerminalData(tab, text)"
-                @resize="(size) => handleTerminalResize(tab, size)"
-                @alternate-screen-change="(v) => (tab.isAlternateScreen = v)"
-                @cwd-change="(cwd) => (tab.remoteCwd = cwd)"
-              />
-            </div>
-          </div>
+          <SplitWorkspace
+            :set-terminal-ref="setTerminalRef"
+            @terminal-data="handleTerminalData"
+            @terminal-resize="handleTerminalResize"
+            @split-pane="(tab, dir) => splitClonePane(tab, dir)"
+            @close-pane="handleCloseTab"
+            @reconnect-pane="handleReconnectTab"
+            @open-port-forwards="openPortForwardsForActiveSession"
+          />
 
           <CommandBar
             v-if="showCommandBar && activeTab"
@@ -1097,7 +989,7 @@ function openEditHostModal(host: HostConfig) {
             :remote-cwd="activeTab.remoteCwd"
             @fill="handleCommandFill"
             @save-snippet="handleOpenSaveSnippet"
-            @return-focus="terminalRefs.get(activeTab.tabId)?.focus()"
+            @return-focus="focusActiveTerminal()"
           />
 
           <template v-if="showFilePanel && activeTab">
@@ -1164,6 +1056,7 @@ function openEditHostModal(host: HostConfig) {
     <CredentialsModal
       :open="credentialsOpen"
       @close="credentialsOpen = false"
+      @open-vault="vaultOpen = true"
     />
 
     <ImportExportModal
@@ -1179,7 +1072,38 @@ function openEditHostModal(host: HostConfig) {
       @use-command="handleUseSnippetOrHistory"
     />
 
-    <SettingsModal :open="settingsOpen" @close="settingsOpen = false" />
+    <SettingsModal
+      :open="settingsOpen"
+      @close="settingsOpen = false"
+      @open-known-hosts="knownHostsOpen = true"
+      @open-vault="vaultOpen = true"
+    />
+
+    <KnownHostsModal
+      :open="knownHostsOpen"
+      @close="knownHostsOpen = false"
+    />
+
+    <VaultUnlockModal
+      :open="vaultOpen"
+      @close="vaultOpen = false"
+    />
+
+    <PortForwardsModal
+      :open="portForwardsOpen"
+      :session-id="portForwardsContext.sessionId"
+      :host-id="portForwardsContext.hostId"
+      :target-label="portForwardsContext.targetLabel"
+      :is-connected="portForwardsContext.isConnected"
+      @close="portForwardsOpen = false; portForwardsTargetHost = null; void refreshActiveForwardCount()"
+      @active-count-change="handlePortForwardsActiveCountChange"
+    />
+
+    <KbdInteractiveModal
+      :challenge="sessions.pendingKbdAuthPrompt?.challenge ?? null"
+      @submit="handleKbdAuthSubmit"
+      @cancel="handleKbdAuthCancel"
+    />
 
     <QuickConnectModal
       :open="quickConnectOpen"
@@ -1458,6 +1382,18 @@ function openEditHostModal(host: HostConfig) {
   flex: none;
   margin-inline-start: auto;
   padding-inline-start: 8px;
+}
+
+.pf-trigger-btn.has-active {
+  color: var(--success);
+}
+
+.pf-count-badge {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
 }
 
 /* ---------------- Error banner ---------------- */
@@ -1786,6 +1722,34 @@ function openEditHostModal(host: HostConfig) {
 
 .update-pill:hover {
   background: var(--accent-soft-strong);
+}
+
+.vault-pill {
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.vault-pill:hover {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+
+.tab-split-badge {
+  margin-inline-start: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border-subtle);
+}
+
+.broadcast-toggle.is-on {
+  border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  background: var(--warn-bg);
+  color: var(--warn);
 }
 
 @media (max-width: 1080px) {

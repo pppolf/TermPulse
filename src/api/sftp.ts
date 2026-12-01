@@ -14,6 +14,7 @@ export interface TransferProgress {
   transferId: string;
   transferredBytes: number;
   totalBytes: number;
+  resumedFromBytes?: number;
   filesDone?: number;
   filesTotal?: number;
   currentFile?: string;
@@ -31,11 +32,13 @@ export interface UploadOutcome {
   remotePath: string;
   bytesWritten: number;
   atomicReplaced: boolean;
+  resumedFromBytes?: number;
 }
 
 export interface DownloadOutcome {
   localPath: string;
   bytesWritten: number;
+  resumedFromBytes?: number;
 }
 
 export async function sftpHomeDir(sessionId: string): Promise<string> {
@@ -71,6 +74,14 @@ export async function sftpRename(
   await invoke("sftp_rename", { sessionId, oldPath, newPath });
 }
 
+export async function sftpChmod(
+  sessionId: string,
+  path: string,
+  mode: number,
+): Promise<void> {
+  await invoke("sftp_chmod", { sessionId, path, mode });
+}
+
 export async function sftpDelete(
   sessionId: string,
   path: string,
@@ -87,6 +98,7 @@ export async function sftpUpload(
   conflictPolicy: ConflictPolicy,
   transferId: string,
   onProgress: (ev: TransferProgress) => void,
+  resume = true,
 ): Promise<UploadOutcome> {
   const channel = new Channel<TransferProgress>();
   channel.onmessage = onProgress;
@@ -97,6 +109,7 @@ export async function sftpUpload(
     isDir,
     conflictPolicy,
     transferId,
+    resume,
     onProgress: channel,
   });
 }
@@ -108,6 +121,7 @@ export async function sftpDownload(
   transferId: string,
   onProgress: (ev: TransferProgress) => void,
   isDir = false,
+  resume = true,
 ): Promise<DownloadOutcome> {
   const channel = new Channel<TransferProgress>();
   channel.onmessage = onProgress;
@@ -117,6 +131,7 @@ export async function sftpDownload(
     localPath,
     isDir,
     transferId,
+    resume,
     onProgress: channel,
   });
 }
@@ -125,8 +140,26 @@ export async function sftpStatLocalIsDir(localPath: string): Promise<boolean> {
   return invoke<boolean>("sftp_stat_local_is_dir", { localPath });
 }
 
+export async function sftpPauseTransfer(transferId: string): Promise<void> {
+  await invoke("sftp_pause_transfer", { transferId });
+}
+
 export async function sftpCancelTransfer(transferId: string): Promise<void> {
   await invoke("sftp_cancel_transfer", { transferId });
+}
+
+export async function sftpDiscardPartial(
+  sessionId: string,
+  direction: "upload" | "download",
+  remotePath: string,
+  localPath: string,
+): Promise<number> {
+  return invoke<number>("sftp_discard_partial", {
+    sessionId,
+    direction,
+    remotePath,
+    localPath,
+  });
 }
 
 export async function sftpReadTextFile(

@@ -3,11 +3,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use ssh_core::db::HostConfig;
 use ssh_core::error::{CoreError, ErrorPayload};
+use ssh_core::secret::SecretStore;
 use ssh_core::ssh::host_key::BoxFuture;
 use ssh_core::ssh::{
-    AuthMethod, ConnectConfig, HostKeyChallenge, HostKeyDecision, HostKeyPrompter, JumpHopConfig,
-    SessionEvent, SessionState, SshSession,
+    AuthMethod, AuthPrompter, ConnectConfig, HostKeyChallenge, HostKeyDecision, HostKeyPrompter,
+    JumpHopConfig, KeyboardInteractiveChallenge, PortForwardKind, ProxyConfig, ResolvedProxy,
+    SessionEvent, SessionState, SshSession, StartPortForwardSpec,
 };
 use ssh_core::telemetry::ServerTelemetry;
 use tauri::ipc::Channel;
@@ -16,7 +19,7 @@ use tokio::sync::{mpsc, oneshot, RwLock};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::state::{AppState, ManagedSession};
+use crate::state::{AppState, AuthChallengeReply, ManagedSession};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +27,7 @@ pub enum AuthTypeDto {
     Password,
     PrivateKey,
     Agent,
+    KeyboardInteractive,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +75,13 @@ pub enum TerminalEvent {
         #[serde(rename = "challengeId")]
         challenge_id: String,
         challenge: HostKeyChallenge,
+    },
+    AuthPrompt {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "challengeId")]
+        challenge_id: String,
+        challenge: KeyboardInteractiveChallenge,
     },
     Closed {
         #[serde(rename = "sessionId")]
@@ -122,6 +133,50 @@ impl HostKeyPrompter for TauriHostKeyPrompter {
     }
 }
 
+struct TauriAuthPrompter {
+    session_id: String,
+    pending: Arc<RwLock<HashMap<String, oneshot::Sender<AuthChallengeReply>>>>,
+    channel: Channel<TerminalEvent>,
+}
+
+impl AuthPrompter for TauriAuthPrompter {
+    fn prompt_keyboard_interactive(
+        &self,
+        challenge: KeyboardInteractiveChallenge,
+    ) -> BoxFuture<'_, AuthChallengeReply> {
+        Box::pin(async move {
+            let challenge_id = Uuid::new_v4().to_string();
+            let (tx, rx) = oneshot::channel();
+
+            self.pending
+                .write()
+                .await
+                .insert(challenge_id.clone(), tx);
+
+            if self
+                .channel
+                .send(TerminalEvent::AuthPrompt {
+                    session_id: self.session_id.clone(),
+                    challenge_id: challenge_id.clone(),
+                    challenge,
+                })
+                .is_err()
+            {
+                self.pending.write().await.remove(&challenge_id);
+                return None;
+            }
+
+            match tokio::time::timeout(Duration::from_secs(300), rx).await {
+                Ok(Ok(answers)) => answers,
+                _ => {
+                    self.pending.write().await.remove(&challenge_id);
+                    None
+                }
+            }
+        })
+    }
+}
+
 fn resolve_saved_credential_auth(
     credential_id: Option<&str>,
     override_password: Option<String>,
@@ -138,6 +193,9 @@ fn resolve_saved_credential_auth(
         {
             if cred.auth_type == "agent" {
                 return Ok(AuthMethod::Agent);
+            }
+            if cred.auth_type == "keyboard_interactive" {
+                return Ok(AuthMethod::KeyboardInteractive);
             }
 
             let secret_bytes = match cred.secret_ref.as_deref() {
@@ -194,6 +252,7 @@ fn resolve_saved_credential_auth(
 
     match fallback_auth_type {
         AuthTypeDto::Agent => Ok(AuthMethod::Agent),
+        AuthTypeDto::KeyboardInteractive => Ok(AuthMethod::KeyboardInteractive),
         AuthTypeDto::Password => Ok(AuthMethod::Password(Zeroizing::new(
             override_password.unwrap_or_default(),
         ))),
@@ -213,6 +272,48 @@ fn resolve_saved_credential_auth(
             })
         }
     }
+}
+
+fn resolve_host_proxy(
+    host: &HostConfig,
+    state: &AppState,
+) -> Result<Option<ResolvedProxy>, ErrorPayload> {
+    let Some(raw) = host
+        .proxy_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+
+    let cfg: ProxyConfig = serde_json::from_str(raw).map_err(|e| {
+        ErrorPayload::from(&CoreError::InvalidArgument(format!(
+            "invalid proxy configuration for host {}: {e}",
+            host.name
+        )))
+    })?;
+    cfg.validate().map_err(|e| ErrorPayload::from(&e))?;
+
+    let password = if cfg.has_password {
+        state
+            .secrets
+            .get(&format!("proxy:{}", host.id))
+            .map_err(|e| ErrorPayload::from(&e))?
+            .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok())
+            .filter(|s| !s.is_empty())
+            .map(Zeroizing::new)
+    } else {
+        None
+    };
+
+    Ok(Some(ResolvedProxy {
+        kind: cfg.kind,
+        host: cfg.host,
+        port: cfg.port,
+        username: cfg.username.filter(|u| !u.trim().is_empty()),
+        password,
+    }))
 }
 
 fn resolve_jump_chain(
@@ -260,12 +361,14 @@ fn resolve_jump_chain(
             &AuthTypeDto::Agent,
             state,
         )?;
+        let proxy = resolve_host_proxy(&host, state)?;
 
         reversed_hops.push(JumpHopConfig {
             hostname: host.hostname,
             port: host.port,
             username: host.username,
             auth,
+            proxy,
             keepalive_interval_secs: u64::from(host.keepalive_sec),
             connect_timeout_secs: 15,
         });
@@ -317,7 +420,13 @@ pub async fn session_connect(
         &state,
     )?;
 
+    let target_proxy = match saved_host.as_ref() {
+        Some(h) => resolve_host_proxy(h, &state)?,
+        None => None,
+    };
+
     let mut cfg = ConnectConfig::new(request.hostname, request.port, request.username, auth);
+    cfg.proxy = target_proxy;
     cfg.jump_chain = jump_chain;
     if let Some(ka) = request.keepalive_sec {
         cfg.keepalive_interval_secs = ka;
@@ -334,6 +443,11 @@ pub async fn session_connect(
     let prompter = Arc::new(TauriHostKeyPrompter {
         session_id: session_id.clone(),
         pending: Arc::clone(&state.pending_hostkey_challenges),
+        channel: on_event.clone(),
+    });
+    let auth_prompter: Arc<dyn AuthPrompter> = Arc::new(TauriAuthPrompter {
+        session_id: session_id.clone(),
+        pending: Arc::clone(&state.pending_auth_challenges),
         channel: on_event.clone(),
     });
 
@@ -379,19 +493,25 @@ pub async fn session_connect(
                 },
             };
             if forward_channel.send(mapped).is_err() {
+                if let Some(managed) = sessions_map.write().await.remove(&forward_session_id) {
+                    managed.forwards.stop_all().await;
+                }
                 break;
             }
             if is_closed {
-                sessions_map.write().await.remove(&forward_session_id);
+                if let Some(managed) = sessions_map.write().await.remove(&forward_session_id) {
+                    managed.forwards.stop_all().await;
+                }
                 break;
             }
         }
     });
 
-    let session = match SshSession::connect(
+    let session = match SshSession::connect_with_auth_prompter(
         cfg,
         Arc::clone(&state.known_hosts),
         prompter,
+        Some(auth_prompter),
         event_tx,
     )
     .await
@@ -405,12 +525,48 @@ pub async fn session_connect(
         }
     };
 
+    let managed = Arc::new(ManagedSession::new(session));
     state
         .sessions
         .write()
         .await
-        .insert(session_id.clone(), Arc::new(ManagedSession::new(session)));
+        .insert(session_id.clone(), Arc::clone(&managed));
     let _ = registered_tx.send(());
+
+    if let Some(host) = saved_host.as_ref() {
+        if let Ok(rules) = state.db.list_port_forward_rules(&host.id) {
+            for rule in rules.into_iter().filter(|r| r.auto_start) {
+                match PortForwardKind::parse(&rule.kind) {
+                    Ok(kind) => {
+                        let spec = StartPortForwardSpec {
+                            rule_id: Some(rule.id.clone()),
+                            name: rule.name.clone(),
+                            kind,
+                            bind_host: rule.bind_host.clone(),
+                            bind_port: rule.bind_port,
+                            target_host: rule.target_host.clone(),
+                            target_port: rule.target_port,
+                        };
+                        if let Err(err) = managed.forwards.start(spec).await {
+                            tracing::warn!(
+                                host = %host.name,
+                                rule = %rule.name,
+                                error = %err,
+                                "auto-start port forward rule failed"
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            rule = %rule.name,
+                            error = %err,
+                            "invalid auto-start forward rule kind"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     Ok(ConnectResponse { session_id })
 }
@@ -433,6 +589,29 @@ pub async fn session_hostkey_decision(
     } else {
         Err(ErrorPayload::from(&CoreError::InvalidArgument(format!(
             "host key challenge not found or expired: {challenge_id}"
+        ))))
+    }
+}
+
+#[tauri::command]
+pub async fn session_auth_reply(
+    challenge_id: String,
+    answers: Option<Vec<String>>,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorPayload> {
+    let sender = state
+        .pending_auth_challenges
+        .write()
+        .await
+        .remove(&challenge_id);
+
+    if let Some(tx) = sender {
+        let zeroized = answers.map(|list| list.into_iter().map(Zeroizing::new).collect());
+        let _ = tx.send(zeroized);
+        Ok(())
+    } else {
+        Err(ErrorPayload::from(&CoreError::InvalidArgument(format!(
+            "auth challenge not found or expired: {challenge_id}"
         ))))
     }
 }
@@ -496,6 +675,7 @@ pub async fn session_disconnect(
     state: State<'_, AppState>,
 ) -> Result<(), ErrorPayload> {
     if let Some(managed) = state.sessions.write().await.remove(&session_id) {
+        managed.forwards.stop_all().await;
         managed.ssh.disconnect().map_err(|e| ErrorPayload::from(&e))?;
     }
     Ok(())

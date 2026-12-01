@@ -1,21 +1,23 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use russh::client::{self, Config, Handle, Handler, Msg};
+use russh::client::{self, ChannelOpenHandle, Config, Handle, Handler, Msg, Session as RusshClientSession};
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
-use russh::{ChannelMsg, Disconnect};
+use russh::{Channel, ChannelMsg, Disconnect, MethodKind};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, RwLock};
 use zeroize::Zeroizing;
 
 use crate::error::CoreError;
 use crate::ssh::backpressure::{BackpressureConfig, FlowController};
+use crate::ssh::forward::RemoteForwardRegistry;
 use crate::ssh::host_key::{
-    HostKeyChallenge, HostKeyDecision, HostKeyPrompter, HostKeyRecord, HostKeyStatus,
+    BoxFuture, HostKeyChallenge, HostKeyDecision, HostKeyPrompter, HostKeyRecord, HostKeyStatus,
     KnownHostsStore,
 };
+use crate::ssh::proxy::{connect_via_proxy, ResolvedProxy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +39,35 @@ pub enum AuthMethod {
     /// Authenticates via local OS SSH Agent (`SSH_AUTH_SOCK` on macOS/Linux;
     /// OpenSSH Named Pipe or Pageant fallback on Windows).
     Agent,
+    /// Authenticates interactively via RFC 4256 keyboard-interactive prompts (PAM / 2FA / OTP).
+    KeyboardInteractive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardInteractivePromptField {
+    pub prompt: String,
+    pub echo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardInteractiveChallenge {
+    pub hostname: String,
+    pub port: u16,
+    pub username: String,
+    pub name: String,
+    pub instructions: String,
+    pub prompts: Vec<KeyboardInteractivePromptField>,
+}
+
+/// Interactive handler invoked when a server requests keyboard-interactive (PAM / 2FA / OTP)
+/// authentication challenges. Returning `None` cancels authentication.
+pub trait AuthPrompter: Send + Sync {
+    fn prompt_keyboard_interactive(
+        &self,
+        challenge: KeyboardInteractiveChallenge,
+    ) -> BoxFuture<'_, Option<Vec<Zeroizing<String>>>>;
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +76,7 @@ pub struct JumpHopConfig {
     pub port: u16,
     pub username: String,
     pub auth: AuthMethod,
+    pub proxy: Option<ResolvedProxy>,
     pub keepalive_interval_secs: u64,
     pub connect_timeout_secs: u64,
 }
@@ -55,6 +87,8 @@ pub struct ConnectConfig {
     pub port: u16,
     pub username: String,
     pub auth: AuthMethod,
+    /// Optional SOCKS5 / HTTP CONNECT proxy used when connecting directly (no jump chain).
+    pub proxy: Option<ResolvedProxy>,
     /// Optional ordered list of bastion/jump hops traversed before reaching `hostname:port`.
     pub jump_chain: Vec<JumpHopConfig>,
     pub term: String,
@@ -78,6 +112,7 @@ impl ConnectConfig {
             port,
             username: username.into(),
             auth,
+            proxy: None,
             jump_chain: Vec::new(),
             term: "xterm-256color".to_string(),
             cols: 80,
@@ -136,6 +171,7 @@ pub struct SshClientHandler {
     prompter: Arc<dyn HostKeyPrompter>,
     rejection: Arc<Mutex<Option<HostKeyRejection>>>,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
+    remote_forwards: Arc<RemoteForwardRegistry>,
 }
 
 impl Handler for SshClientHandler {
@@ -226,11 +262,28 @@ impl Handler for SshClientHandler {
             }
         }
     }
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut RusshClientSession,
+    ) -> Result<(), Self::Error> {
+        self.remote_forwards
+            .handle_incoming_channel(channel, connected_address, connected_port, reply)
+            .await;
+        Ok(())
+    }
 }
 
 pub struct SshSession {
     handle: Arc<Handle<SshClientHandler>>,
     _jump_handles: Vec<Arc<Handle<SshClientHandler>>>,
+    remote_forwards: Arc<RemoteForwardRegistry>,
     write_tx: mpsc::UnboundedSender<PtyControlCmd>,
     flow: Arc<FlowController>,
     state: Arc<RwLock<SessionState>>,
@@ -272,12 +325,152 @@ async fn connect_local_agent(
     }
 }
 
+/// Detects whether a single keyboard-interactive prompt is a standard login password prompt
+/// (and NOT an OTP / 2FA / verification code prompt).
+pub(crate) fn is_plain_password_prompt(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    const OTP_KEYWORDS: &[&str] = &[
+        "verification",
+        "otp",
+        "totp",
+        "authenticator",
+        "token",
+        "passcode",
+        "duo",
+        "2fa",
+        "mfa",
+        "code",
+        "验证码",
+        "动态码",
+        "口令码",
+        "令牌",
+    ];
+    if OTP_KEYWORDS.iter().any(|k| lower.contains(k)) {
+        return false;
+    }
+    lower.contains("password") || lower.contains("passwd") || lower.contains("密码")
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_keyboard_interactive(
+    handle: &mut Handle<SshClientHandler>,
+    hostname: &str,
+    port: u16,
+    username: &str,
+    auto_password: Option<&Zeroizing<String>>,
+    auth_prompter: Option<&Arc<dyn AuthPrompter>>,
+) -> Result<russh::client::AuthResult, CoreError> {
+    let mut response = handle
+        .authenticate_keyboard_interactive_start(username, None)
+        .await
+        .map_err(|e| CoreError::AuthenticationFailed(e.to_string()))?;
+
+    let mut used_auto_password = false;
+
+    for _round in 0..8 {
+        match response {
+            client::KeyboardInteractiveAuthResponse::Success => {
+                return Ok(russh::client::AuthResult::Success);
+            }
+            client::KeyboardInteractiveAuthResponse::Failure {
+                remaining_methods,
+                partial_success,
+            } => {
+                return Ok(russh::client::AuthResult::Failure {
+                    remaining_methods,
+                    partial_success,
+                });
+            }
+            client::KeyboardInteractiveAuthResponse::InfoRequest {
+                name,
+                instructions,
+                prompts,
+            } => {
+                // RFC 4256 allows empty-prompt rounds for server notices/banners.
+                if prompts.is_empty() {
+                    response = handle
+                        .authenticate_keyboard_interactive_respond(Vec::new())
+                        .await
+                        .map_err(|e| CoreError::AuthenticationFailed(e.to_string()))?;
+                    continue;
+                }
+
+                // Auto-answer a single plain password prompt once when falling back from password auth.
+                if !used_auto_password
+                    && prompts.len() == 1
+                    && !prompts[0].echo
+                    && is_plain_password_prompt(&prompts[0].prompt)
+                {
+                    if let Some(pwd) = auto_password.filter(|p| !p.is_empty()) {
+                        used_auto_password = true;
+                        response = handle
+                            .authenticate_keyboard_interactive_respond(vec![pwd
+                                .as_str()
+                                .to_string()])
+                            .await
+                            .map_err(|e| CoreError::AuthenticationFailed(e.to_string()))?;
+                        continue;
+                    }
+                }
+
+                let Some(prompter) = auth_prompter else {
+                    return Err(CoreError::AuthenticationFailed(
+                        "server requires interactive keyboard-interactive / 2FA verification"
+                            .into(),
+                    ));
+                };
+
+                let challenge = KeyboardInteractiveChallenge {
+                    hostname: hostname.to_string(),
+                    port,
+                    username: username.to_string(),
+                    name,
+                    instructions,
+                    prompts: prompts
+                        .into_iter()
+                        .map(|p| KeyboardInteractivePromptField {
+                            prompt: p.prompt,
+                            echo: p.echo,
+                        })
+                        .collect(),
+                };
+
+                let Some(answers) = prompter.prompt_keyboard_interactive(challenge).await else {
+                    let _ = handle
+                        .disconnect(Disconnect::ByApplication, "authentication cancelled", "en")
+                        .await;
+                    return Err(CoreError::AuthenticationFailed(
+                        "interactive authentication cancelled by user".into(),
+                    ));
+                };
+
+                let plain_answers: Vec<String> =
+                    answers.into_iter().map(|a| a.as_str().to_string()).collect();
+                response = handle
+                    .authenticate_keyboard_interactive_respond(plain_answers)
+                    .await
+                    .map_err(|e| CoreError::AuthenticationFailed(e.to_string()))?;
+            }
+        }
+    }
+
+    Err(CoreError::AuthenticationFailed(
+        "keyboard-interactive authentication exceeded maximum challenge rounds".into(),
+    ))
+}
+
 async fn authenticate_handle(
     handle: &mut Handle<SshClientHandler>,
+    hostname: &str,
+    port: u16,
     username: &str,
     auth: &AuthMethod,
+    auth_prompter: Option<&Arc<dyn AuthPrompter>>,
 ) -> Result<(), CoreError> {
-    let auth_result = match auth {
+    let mut auth_result = match auth {
         AuthMethod::Password(password) => {
             let res = handle
                 .authenticate_password(username, password.as_str())
@@ -286,32 +479,23 @@ async fn authenticate_handle(
             if res.success() {
                 res
             } else {
-                // Fallback to keyboard-interactive (common on PAM/hardened OpenSSH servers)
-                match handle
-                    .authenticate_keyboard_interactive_start(username, None)
-                    .await
-                {
-                    Ok(client::KeyboardInteractiveAuthResponse::InfoRequest {
-                        prompts, ..
-                    }) => {
-                        let replies = prompts
-                            .iter()
-                            .map(|_| password.as_str().to_string())
-                            .collect();
-                        match handle
-                            .authenticate_keyboard_interactive_respond(replies)
-                            .await
-                        {
-                            Ok(client::KeyboardInteractiveAuthResponse::Success) => {
-                                russh::client::AuthResult::Success
-                            }
-                            _ => res,
-                        }
-                    }
-                    Ok(client::KeyboardInteractiveAuthResponse::Success) => {
-                        russh::client::AuthResult::Success
-                    }
-                    _ => res,
+                let kbd_allowed = matches!(
+                    &res,
+                    russh::client::AuthResult::Failure { remaining_methods, .. }
+                        if remaining_methods.contains(&MethodKind::KeyboardInteractive)
+                );
+                if kbd_allowed {
+                    run_keyboard_interactive(
+                        handle,
+                        hostname,
+                        port,
+                        username,
+                        Some(password),
+                        auth_prompter,
+                    )
+                    .await?
+                } else {
+                    res
                 }
             }
         }
@@ -352,7 +536,7 @@ async fn authenticate_handle(
             }
 
             let mut rsa_hash_cache: Option<Option<HashAlg>> = None;
-            let mut succeeded = false;
+            let mut last_res: Option<russh::client::AuthResult> = None;
             for identity in identities {
                 let pubkey = match identity {
                     AgentIdentity::PublicKey { key, .. } => key,
@@ -379,22 +563,49 @@ async fn authenticate_handle(
                     .authenticate_publickey_with(username, pubkey, hash_alg, &mut agent)
                     .await
                 {
-                    if res.success() {
-                        succeeded = true;
+                    let is_partial = matches!(
+                        &res,
+                        russh::client::AuthResult::Failure {
+                            partial_success: true,
+                            ..
+                        }
+                    );
+                    if res.success() || is_partial {
+                        last_res = Some(res);
                         break;
                     }
+                    last_res = Some(res);
                 }
             }
 
-            if succeeded {
-                russh::client::AuthResult::Success
-            } else {
-                return Err(CoreError::AuthenticationFailed(
-                    "server rejected all identities offered by local SSH agent".into(),
-                ));
+            match last_res {
+                Some(res) => res,
+                None => {
+                    return Err(CoreError::AuthenticationFailed(
+                        "server rejected all identities offered by local SSH agent".into(),
+                    ));
+                }
             }
         }
+        AuthMethod::KeyboardInteractive => {
+            run_keyboard_interactive(handle, hostname, port, username, None, auth_prompter).await?
+        }
     };
+
+    // Multi-factor SSH (e.g. `AuthenticationMethods publickey,keyboard-interactive`):
+    // if the first factor achieved partial success and server requests keyboard-interactive,
+    // continue seamlessly into interactive 2FA verification.
+    if let russh::client::AuthResult::Failure {
+        remaining_methods,
+        partial_success: true,
+    } = &auth_result
+    {
+        if remaining_methods.contains(&MethodKind::KeyboardInteractive) {
+            auth_result =
+                run_keyboard_interactive(handle, hostname, port, username, None, auth_prompter)
+                    .await?;
+        }
+    }
 
     if !auth_result.success() {
         let _ = handle
@@ -450,9 +661,12 @@ async fn connect_single_hop(
     ssh_config: Arc<Config>,
     connect_timeout_secs: u64,
     via_jump: Option<&Handle<SshClientHandler>>,
+    proxy: Option<&ResolvedProxy>,
     known_hosts: Arc<dyn KnownHostsStore>,
     prompter: Arc<dyn HostKeyPrompter>,
+    auth_prompter: Option<&Arc<dyn AuthPrompter>>,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
+    remote_forwards: Arc<RemoteForwardRegistry>,
 ) -> Result<Handle<SshClientHandler>, CoreError> {
     let rejection = Arc::new(Mutex::new(None));
     let handler = SshClientHandler {
@@ -462,6 +676,7 @@ async fn connect_single_hop(
         prompter,
         rejection: Arc::clone(&rejection),
         event_tx: event_tx.clone(),
+        remote_forwards,
     };
 
     let timeout = Duration::from_secs(connect_timeout_secs.max(1));
@@ -494,6 +709,30 @@ async fn connect_single_hop(
                 )));
             }
         }
+    } else if let Some(proxy_cfg) = proxy {
+        let stream = tokio::time::timeout(timeout, connect_via_proxy(proxy_cfg, hostname, port))
+            .await
+            .map_err(|_| {
+                CoreError::Timeout(format!(
+                    "connecting via proxy {}:{} to {hostname}:{port} timed out after {connect_timeout_secs}s",
+                    proxy_cfg.host, proxy_cfg.port
+                ))
+            })??;
+
+        match tokio::time::timeout(
+            timeout,
+            client::connect_stream(ssh_config, stream, handler),
+        )
+        .await
+        {
+            Ok(Ok(h)) => h,
+            Ok(Err(err)) => return Err(map_connect_error(err, &rejection)),
+            Err(_) => {
+                return Err(CoreError::Timeout(format!(
+                    "SSH handshake via proxy to {hostname}:{port} timed out"
+                )));
+            }
+        }
     } else {
         match tokio::time::timeout(
             timeout,
@@ -516,7 +755,7 @@ async fn connect_single_hop(
         reason: None,
     });
 
-    authenticate_handle(&mut handle, username, auth).await?;
+    authenticate_handle(&mut handle, hostname, port, username, auth, auth_prompter).await?;
     Ok(handle)
 }
 
@@ -528,6 +767,18 @@ impl SshSession {
         config: ConnectConfig,
         known_hosts: Arc<dyn KnownHostsStore>,
         prompter: Arc<dyn HostKeyPrompter>,
+        event_tx: mpsc::UnboundedSender<SessionEvent>,
+    ) -> Result<Self, CoreError> {
+        Self::connect_with_auth_prompter(config, known_hosts, prompter, None, event_tx).await
+    }
+
+    /// Connects with an optional interactive [`AuthPrompter`] for keyboard-interactive / 2FA (OTP)
+    /// authentication challenges across both bastion hops and the target server.
+    pub async fn connect_with_auth_prompter(
+        config: ConnectConfig,
+        known_hosts: Arc<dyn KnownHostsStore>,
+        prompter: Arc<dyn HostKeyPrompter>,
+        auth_prompter: Option<Arc<dyn AuthPrompter>>,
         event_tx: mpsc::UnboundedSender<SessionEvent>,
     ) -> Result<Self, CoreError> {
         if config.hostname.trim().is_empty() {
@@ -570,9 +821,12 @@ impl SshSession {
                 hop_ssh_cfg,
                 hop.connect_timeout_secs,
                 prev,
+                hop.proxy.as_ref(),
                 Arc::clone(&known_hosts),
                 Arc::clone(&prompter),
+                auth_prompter.as_ref(),
                 event_tx.clone(),
+                Arc::new(RemoteForwardRegistry::new()),
             )
             .await
             {
@@ -602,6 +856,7 @@ impl SshSession {
         });
 
         let via_jump = jump_handles.last().map(|h| h.as_ref());
+        let target_remote_forwards = Arc::new(RemoteForwardRegistry::new());
         let handle = match connect_single_hop(
             &config.hostname,
             config.port,
@@ -610,9 +865,12 @@ impl SshSession {
             target_ssh_cfg,
             config.connect_timeout_secs,
             via_jump,
+            config.proxy.as_ref(),
             known_hosts,
             prompter,
+            auth_prompter.as_ref(),
             event_tx.clone(),
+            Arc::clone(&target_remote_forwards),
         )
         .await
         {
@@ -785,6 +1043,7 @@ impl SshSession {
         Ok(Self {
             handle,
             _jump_handles: jump_handles,
+            remote_forwards: target_remote_forwards,
             write_tx,
             flow,
             state,
@@ -825,10 +1084,33 @@ impl SshSession {
         Arc::clone(&self.handle)
     }
 
+    pub fn remote_forwards(&self) -> Arc<RemoteForwardRegistry> {
+        Arc::clone(&self.remote_forwards)
+    }
+
     pub async fn open_exec_channel(&self) -> Result<russh::Channel<Msg>, CoreError> {
         self.handle
             .channel_open_session()
             .await
             .map_err(|e| CoreError::ChannelFailed(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_plain_password_prompt;
+
+    #[test]
+    fn classifies_plain_password_vs_otp_prompts() {
+        assert!(is_plain_password_prompt("Password: "));
+        assert!(is_plain_password_prompt("testuser@server's password:"));
+        assert!(is_plain_password_prompt("请输入登录密码："));
+
+        assert!(!is_plain_password_prompt("Verification code: "));
+        assert!(!is_plain_password_prompt("Enter OTP token: "));
+        assert!(!is_plain_password_prompt("Google Authenticator code:"));
+        assert!(!is_plain_password_prompt("Duo two-factor passcode:"));
+        assert!(!is_plain_password_prompt("请输入动态验证码："));
+        assert!(!is_plain_password_prompt(""));
     }
 }

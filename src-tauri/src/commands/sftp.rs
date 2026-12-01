@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use ssh_core::error::{CoreError, ErrorPayload};
 use ssh_core::sftp::{
-    ConflictPolicy, DownloadOutcome, ListDirResult, RemoteTextFile, TransferProgress,
-    UploadOutcome, MAX_INLINE_EDIT_BYTES,
+    cleanup_partial_download, ConflictPolicy, DownloadOutcome, ListDirResult, RemoteTextFile,
+    TransferProgress, TransferSignal, UploadOutcome, MAX_INLINE_EDIT_BYTES,
 };
 use tauri::ipc::Channel;
 use tauri::State;
 use tokio::sync::mpsc;
 
-use crate::state::AppState;
+use crate::state::{ActiveTransferControl, AppState};
 
 #[tauri::command]
 pub async fn sftp_home_dir(
@@ -100,6 +100,27 @@ pub async fn sftp_rename(
 }
 
 #[tauri::command]
+pub async fn sftp_chmod(
+    session_id: String,
+    path: String,
+    mode: u32,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorPayload> {
+    let managed = state
+        .sessions
+        .read()
+        .await
+        .get(&session_id)
+        .cloned()
+        .ok_or_else(|| ErrorPayload::from(&CoreError::SessionNotFound(session_id)))?;
+    managed
+        .sftp
+        .chmod_path(&path, mode)
+        .await
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
 pub async fn sftp_delete(
     session_id: String,
     path: String,
@@ -129,6 +150,7 @@ pub async fn sftp_upload(
     is_dir: bool,
     conflict_policy: ConflictPolicy,
     transfer_id: String,
+    resume: Option<bool>,
     on_progress: Channel<TransferProgress>,
     state: State<'_, AppState>,
 ) -> Result<UploadOutcome, ErrorPayload> {
@@ -140,12 +162,15 @@ pub async fn sftp_upload(
         .cloned()
         .ok_or_else(|| ErrorPayload::from(&CoreError::SessionNotFound(session_id)))?;
 
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    state
-        .active_transfers
-        .write()
-        .await
-        .insert(transfer_id.clone(), Arc::clone(&cancel_flag));
+    let signal = Arc::new(TransferSignal::new());
+    let dir_cancel = Arc::new(AtomicBool::new(false));
+    state.active_transfers.write().await.insert(
+        transfer_id.clone(),
+        ActiveTransferControl {
+            signal: Arc::clone(&signal),
+            dir_cancel: Arc::clone(&dir_cancel),
+        },
+    );
 
     let (prog_tx, mut prog_rx) = mpsc::unbounded_channel::<TransferProgress>();
     let forward = tokio::spawn(async move {
@@ -165,19 +190,20 @@ pub async fn sftp_upload(
                 &remote_path,
                 conflict_policy,
                 transfer_id.clone(),
-                cancel_flag,
+                dir_cancel,
                 Some(prog_tx),
             )
             .await
     } else {
         managed
             .sftp
-            .upload_file(
+            .upload_file_resumable(
                 &local,
                 &remote_path,
                 conflict_policy,
                 transfer_id.clone(),
-                cancel_flag,
+                signal,
+                resume.unwrap_or(true),
                 Some(prog_tx),
             )
             .await
@@ -189,6 +215,7 @@ pub async fn sftp_upload(
     result.map_err(|e| ErrorPayload::from(&e))
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn sftp_download(
     session_id: String,
@@ -196,6 +223,7 @@ pub async fn sftp_download(
     local_path: String,
     is_dir: Option<bool>,
     transfer_id: String,
+    resume: Option<bool>,
     on_progress: Channel<TransferProgress>,
     state: State<'_, AppState>,
 ) -> Result<DownloadOutcome, ErrorPayload> {
@@ -207,12 +235,15 @@ pub async fn sftp_download(
         .cloned()
         .ok_or_else(|| ErrorPayload::from(&CoreError::SessionNotFound(session_id)))?;
 
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    state
-        .active_transfers
-        .write()
-        .await
-        .insert(transfer_id.clone(), Arc::clone(&cancel_flag));
+    let signal = Arc::new(TransferSignal::new());
+    let dir_cancel = Arc::new(AtomicBool::new(false));
+    state.active_transfers.write().await.insert(
+        transfer_id.clone(),
+        ActiveTransferControl {
+            signal: Arc::clone(&signal),
+            dir_cancel: Arc::clone(&dir_cancel),
+        },
+    );
 
     let (prog_tx, mut prog_rx) = mpsc::unbounded_channel::<TransferProgress>();
     let forward = tokio::spawn(async move {
@@ -231,18 +262,19 @@ pub async fn sftp_download(
                 &remote_path,
                 &local,
                 transfer_id.clone(),
-                cancel_flag,
+                dir_cancel,
                 Some(prog_tx),
             )
             .await
     } else {
         managed
             .sftp
-            .download_file(
+            .download_file_resumable(
                 &remote_path,
                 &local,
                 transfer_id.clone(),
-                cancel_flag,
+                signal,
+                resume.unwrap_or(true),
                 Some(prog_tx),
             )
             .await
@@ -260,14 +292,49 @@ pub fn sftp_stat_local_is_dir(local_path: String) -> bool {
 }
 
 #[tauri::command]
+pub async fn sftp_pause_transfer(
+    transfer_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), ErrorPayload> {
+    if let Some(ctrl) = state.active_transfers.read().await.get(&transfer_id) {
+        ctrl.signal.request_pause();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn sftp_cancel_transfer(
     transfer_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), ErrorPayload> {
-    if let Some(flag) = state.active_transfers.read().await.get(&transfer_id) {
-        flag.store(true, Ordering::Release);
+    if let Some(ctrl) = state.active_transfers.read().await.get(&transfer_id) {
+        ctrl.signal.request_cancel();
+        ctrl.dir_cancel.store(true, Ordering::Release);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn sftp_discard_partial(
+    session_id: String,
+    direction: String,
+    remote_path: String,
+    local_path: String,
+    state: State<'_, AppState>,
+) -> Result<usize, ErrorPayload> {
+    if direction == "download" {
+        return cleanup_partial_download(&PathBuf::from(local_path))
+            .await
+            .map_err(|e| ErrorPayload::from(&e));
+    }
+    if let Some(managed) = state.sessions.read().await.get(&session_id).cloned() {
+        return managed
+            .sftp
+            .cleanup_partial_upload(&remote_path)
+            .await
+            .map_err(|e| ErrorPayload::from(&e));
+    }
+    Ok(0)
 }
 
 #[tauri::command]

@@ -6,10 +6,28 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
-import { ChevronDown, ChevronUp, ClipboardPaste, Search as SearchIcon, TextWrap, TriangleAlert, X } from "@lucide/vue";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import {
+  Cable,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
+  Columns2,
+  Copy,
+  Eraser,
+  FileDown,
+  Rows2,
+  ScanText,
+  Search as SearchIcon,
+  TextWrap,
+  TriangleAlert,
+  X,
+} from "@lucide/vue";
 import { completionListPath, completionQueryHistory } from "@/api/completion";
 import { isTauriRuntime } from "@/api/health";
+import { exportSessionLog } from "@/api/hosts";
 import { extractCursorContext, type CompletionCandidate } from "@/completion/draft";
+import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextMenu.vue";
 import {
   computeTerminalPatch,
   isSensitiveTerminalPrompt,
@@ -148,6 +166,8 @@ const props = withDefaults(
     homeDir?: string | null;
     remoteCwd?: string | null;
     enableInlinePopup?: boolean;
+    copyOnSelect?: boolean;
+    rightClickPaste?: boolean;
   }>(),
   {
     visible: true,
@@ -163,6 +183,8 @@ const props = withDefaults(
     homeDir: null,
     remoteCwd: null,
     enableInlinePopup: true,
+    copyOnSelect: false,
+    rightClickPaste: false,
   },
 );
 
@@ -171,6 +193,9 @@ const emit = defineEmits<{
   resize: [size: { cols: number; rows: number }];
   alternateScreenChange: [isAlternate: boolean];
   cwdChange: [cwd: string];
+  splitRight: [];
+  splitDown: [];
+  openPortForwards: [];
 }>();
 
 const hostsStore = useHostsStore();
@@ -183,6 +208,14 @@ const stageRef = ref<HTMLElement | null>(null);
 const containerRef = ref<HTMLDivElement | null>(null);
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const pasteDialogRef = ref<HTMLDialogElement | null>(null);
+const contextMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
+const toastMessage = ref<string | null>(null);
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let copyOnSelectTimer: ReturnType<typeof setTimeout> | null = null;
+let selectionDisposable: IDisposable | null = null;
+
+const isMac =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.userAgent);
 
 const showSearch = ref(false);
 const searchTerm = ref("");
@@ -532,12 +565,40 @@ function emitFitResize() {
   }
 }
 
-function handleContainerPaste(event: ClipboardEvent) {
-  const text = event.clipboardData?.getData("text/plain") ?? "";
+function showTerminalNotice(msg: string) {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+  }
+  toastMessage.value = msg;
+  toastTimer = setTimeout(() => {
+    toastMessage.value = null;
+    toastTimer = null;
+  }, 2200);
+}
+
+async function copySelection(clearAfter = false): Promise<boolean> {
+  const text = terminal?.getSelection() ?? "";
+  if (!text) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    if (clearAfter) {
+      terminal?.clearSelection();
+    }
+    showTerminalNotice("已复制到剪贴板");
+    return true;
+  } catch {
+    showTerminalNotice("复制失败：剪贴板不可用");
+    return false;
+  }
+}
+
+function pasteTextWithGuard(text: string) {
+  if (!text || !props.isConnected) {
+    return;
+  }
   if (text.includes("\n") || text.includes("\r")) {
-    // Intercept multiline paste directly into terminal to prevent accidental paste-jacking
-    event.preventDefault();
-    event.stopPropagation();
     pendingMultilinePaste.value = text;
     void nextTick(() => {
       const dialog = pasteDialogRef.value;
@@ -545,6 +606,206 @@ function handleContainerPaste(event: ClipboardEvent) {
         dialog.showModal();
       }
     });
+    return;
+  }
+  emit("data", text);
+  terminal?.focus();
+}
+
+async function pasteFromClipboard() {
+  if (!props.isConnected) {
+    return;
+  }
+  try {
+    const text = await navigator.clipboard.readText();
+    pasteTextWithGuard(text);
+  } catch {
+    showTerminalNotice("无法读取剪贴板，请使用快捷键粘贴");
+  }
+}
+
+function collectBufferText(): string {
+  const buf = terminal?.buffer.active;
+  if (!buf) {
+    return "";
+  }
+  const lines: string[] = [];
+  for (let i = 0; i < buf.length; i += 1) {
+    const line = buf.getLine(i);
+    if (!line) {
+      continue;
+    }
+    const text = line.translateToString(true);
+    if (line.isWrapped && lines.length > 0) {
+      lines[lines.length - 1] += text;
+    } else {
+      lines.push(text);
+    }
+  }
+  while (lines.length > 0 && lines[lines.length - 1] === "") {
+    lines.pop();
+  }
+  return lines.join("\n") + (lines.length > 0 ? "\n" : "");
+}
+
+async function exportTerminalLog() {
+  const content = collectBufferText();
+  if (!content.trim()) {
+    showTerminalNotice("当前终端缓冲为空");
+    return;
+  }
+  const safeName = (props.targetLabel || "termpulse-session")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "session";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const defaultFile = `${safeName}-${stamp}.log`;
+
+  if (isTauriRuntime()) {
+    try {
+      const dest = await saveDialog({
+        defaultPath: defaultFile,
+        filters: [{ name: "Terminal Log", extensions: ["log", "txt"] }],
+      });
+      if (!dest) {
+        return;
+      }
+      await exportSessionLog(dest, content);
+      showTerminalNotice("会话日志已导出");
+    } catch {
+      showTerminalNotice("导出会话日志失败");
+    }
+    return;
+  }
+
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = defaultFile;
+  link.click();
+  URL.revokeObjectURL(url);
+  showTerminalNotice("会话日志已导出");
+}
+
+function handleTerminalContextMenu(event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (props.rightClickPaste && !event.shiftKey) {
+    if (terminal?.hasSelection()) {
+      void copySelection(true);
+    } else if (props.isConnected) {
+      void pasteFromClipboard();
+    }
+    return;
+  }
+
+  const hasSel = Boolean(terminal?.hasSelection());
+  const entries: ContextMenuEntry[] = [
+    {
+      id: "copy",
+      label: "复制",
+      icon: Copy,
+      shortcut: isMac ? "⌘C" : "Ctrl+Shift+C",
+      disabled: !hasSel,
+      onSelect: async () => {
+        await copySelection(false);
+        terminal?.focus();
+      },
+    },
+    {
+      id: "paste",
+      label: "粘贴",
+      icon: ClipboardPaste,
+      shortcut: isMac ? "⌘V" : "Ctrl+Shift+V",
+      disabled: !props.isConnected,
+      onSelect: async () => {
+        await pasteFromClipboard();
+      },
+    },
+    {
+      id: "select-all",
+      label: "全选终端缓冲",
+      icon: ScanText,
+      onSelect: () => {
+        terminal?.selectAll();
+        terminal?.focus();
+      },
+    },
+    { type: "separator", id: "sep-1" },
+    {
+      id: "search",
+      label: "终端内搜索",
+      icon: SearchIcon,
+      shortcut: isMac ? "⌘F" : "Ctrl+F",
+      onSelect: () => {
+        openSearch();
+      },
+    },
+    {
+      id: "clear",
+      label: "清空终端屏幕",
+      icon: Eraser,
+      onSelect: () => {
+        terminal?.clear();
+        terminal?.focus();
+      },
+    },
+    { type: "separator", id: "sep-split" },
+    {
+      id: "split-right",
+      label: "向右分屏（左右）",
+      icon: Columns2,
+      shortcut: isMac ? "⌘⇧D" : "Ctrl+Shift+D",
+      onSelect: () => {
+        emit("splitRight");
+      },
+    },
+    {
+      id: "split-down",
+      label: "向下分屏（上下）",
+      icon: Rows2,
+      shortcut: isMac ? "⌘⇧E" : "Ctrl+Shift+E",
+      onSelect: () => {
+        emit("splitDown");
+      },
+    },
+    { type: "separator", id: "sep-2" },
+    {
+      id: "port-forwards",
+      label: "SSH 端口转发管理…",
+      icon: Cable,
+      disabled: !props.isConnected,
+      onSelect: () => {
+        emit("openPortForwards");
+      },
+    },
+    {
+      id: "export-log",
+      label: "导出会话日志…",
+      icon: FileDown,
+      onSelect: async () => {
+        await exportTerminalLog();
+        terminal?.focus();
+      },
+    },
+  ];
+
+  void contextMenuRef.value?.openAt(
+    event.clientX,
+    event.clientY,
+    entries,
+    containerRef.value,
+  );
+}
+
+function handleContainerPaste(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData("text/plain") ?? "";
+  if (text.includes("\n") || text.includes("\r")) {
+    // Intercept multiline paste directly into terminal to prevent accidental paste-jacking
+    event.preventDefault();
+    event.stopPropagation();
+    pasteTextWithGuard(text);
   }
 }
 
@@ -772,6 +1033,22 @@ onMounted(() => {
       }
       return false;
     }
+    // Windows/Linux standard terminal copy/paste: Ctrl+Shift+C / Ctrl+Shift+V
+    // (never intercepts plain Ctrl+C so SIGINT \x03 stays immediate).
+    if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "c") {
+      if (ev.type === "keydown") {
+        ev.preventDefault();
+        void copySelection(false);
+      }
+      return false;
+    }
+    if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey && key === "v") {
+      if (ev.type === "keydown") {
+        ev.preventDefault();
+        void pasteFromClipboard();
+      }
+      return false;
+    }
     if ((ev.ctrlKey || ev.metaKey) && ev.key === "/") {
       // Let global CommandBar toggle handle Ctrl+/ or Cmd+/
       return false;
@@ -781,10 +1058,32 @@ onMounted(() => {
     if (ev.metaKey && !ev.ctrlKey && (key === "t" || key === "w" || /^[1-9]$/.test(key))) {
       return false;
     }
-    if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && (key === "t" || key === "w" || ev.key === "[" || ev.key === "]" || ev.key === "{" || ev.key === "}")) {
+    if (
+      (ev.ctrlKey || ev.metaKey) &&
+      ev.shiftKey &&
+      (key === "t" ||
+        key === "w" ||
+        key === "d" ||
+        key === "e" ||
+        key === "b" ||
+        key === "z" ||
+        ev.key === "[" ||
+        ev.key === "]" ||
+        ev.key === "{" ||
+        ev.key === "}")
+    ) {
       return false;
     }
-    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && /^[1-9]$/.test(key)) {
+    if (
+      ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      (/^[1-9]$/.test(key) ||
+        ev.key === "ArrowLeft" ||
+        ev.key === "ArrowRight" ||
+        ev.key === "ArrowUp" ||
+        ev.key === "ArrowDown")
+    ) {
       return false;
     }
     return true;
@@ -825,6 +1124,21 @@ onMounted(() => {
     emit("alternateScreenChange", isAlt);
   });
 
+  selectionDisposable = terminal.onSelectionChange(() => {
+    if (!props.copyOnSelect || !terminal?.hasSelection()) {
+      return;
+    }
+    if (copyOnSelectTimer) {
+      clearTimeout(copyOnSelectTimer);
+    }
+    copyOnSelectTimer = setTimeout(() => {
+      copyOnSelectTimer = null;
+      if (props.copyOnSelect && terminal?.hasSelection()) {
+        void copySelection(false);
+      }
+    }, 150);
+  });
+
   el.addEventListener("paste", handleContainerPaste, true);
 
   resizeObserver = new ResizeObserver(() => {
@@ -843,6 +1157,12 @@ onBeforeUnmount(() => {
   if (promptCwdTimer) {
     clearTimeout(promptCwdTimer);
   }
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+  }
+  if (copyOnSelectTimer) {
+    clearTimeout(copyOnSelectTimer);
+  }
   containerRef.value?.removeEventListener("paste", handleContainerPaste, true);
   resizeObserver?.disconnect();
   resizeObserver = null;
@@ -850,6 +1170,8 @@ onBeforeUnmount(() => {
   osc7Disposable = null;
   titleDisposable?.dispose();
   titleDisposable = null;
+  selectionDisposable?.dispose();
+  selectionDisposable = null;
   disposeWebglAddon();
   terminal?.dispose();
   terminal = null;
@@ -955,7 +1277,17 @@ defineExpose({
       </button>
     </search>
 
-    <div ref="containerRef" class="terminal-canvas" />
+    <div
+      ref="containerRef"
+      class="terminal-canvas"
+      @contextmenu="handleTerminalContextMenu"
+    />
+
+    <p v-if="toastMessage" class="term-toast surface-popover" role="status" aria-live="polite">
+      {{ toastMessage }}
+    </p>
+
+    <ContextMenu ref="contextMenuRef" aria-label="终端快捷操作菜单" />
 
     <!-- Cursor-anchored Agent-TUI completion dropdown while typing in terminal -->
     <div
@@ -1054,6 +1386,19 @@ defineExpose({
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.term-toast {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  z-index: 12;
+  margin: 0;
+  padding: 5px 10px;
+  color: var(--text-primary);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  pointer-events: none;
 }
 
 .inline-tui-float {

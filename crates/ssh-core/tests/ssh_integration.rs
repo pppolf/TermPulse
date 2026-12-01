@@ -456,6 +456,7 @@ async fn proxy_jump_through_bastion_verifies_every_hop_and_runs_pty() {
         port: 2221,
         username: "testuser".into(),
         auth: AuthMethod::Password(Zeroizing::new("testpass".to_string())),
+        proxy: None,
         keepalive_interval_secs: 30,
         connect_timeout_secs: 10,
     });
@@ -535,4 +536,119 @@ async fn live_server_telemetry_collects_cpu_memory_disk_and_running_services() {
     assert!(second.net_tx_bps.is_some());
 
     session.disconnect().unwrap();
+}
+
+#[tokio::test]
+async fn port_forwarding_local_and_dynamic_socks5_tunnel_to_internal_host() {
+    use ssh_core::ssh::{
+        PortForwardKind, PortForwardManager, ProxyKind, ResolvedProxy, StartPortForwardSpec,
+    };
+    use tokio::io::AsyncReadExt;
+
+    let known_hosts = Arc::new(MemoryKnownHostsStore::new());
+    let prompter = Arc::new(RecordingPrompter::new(
+        HostKeyDecision::AcceptOnce,
+        HostKeyDecision::Reject,
+    ));
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let bastion = SshSession::connect(
+        ConnectConfig::new(
+            "127.0.0.1",
+            2221,
+            "testuser",
+            AuthMethod::Password(Zeroizing::new("testpass".to_string())),
+        ),
+        known_hosts.clone(),
+        prompter.clone(),
+        tx,
+    )
+    .await
+    .expect("bastion connect ok");
+
+    let manager = PortForwardManager::new(bastion.ssh_handle(), bastion.remote_forwards());
+
+    // 1. Local port forward (-L): 127.0.0.1:0 -> ssh-nosftp:22 (internal Docker container)
+    let local_info = manager
+        .start(StartPortForwardSpec {
+            rule_id: None,
+            name: "Local to ssh-nosftp".into(),
+            kind: PortForwardKind::Local,
+            bind_host: "127.0.0.1".into(),
+            bind_port: 0,
+            target_host: "ssh-nosftp".into(),
+            target_port: 22,
+        })
+        .await
+        .expect("start -L forward ok");
+    assert!(local_info.bind_port > 0);
+
+    let mut raw = tokio::net::TcpStream::connect(("127.0.0.1", local_info.bind_port))
+        .await
+        .expect("connect to local forwarded port ok");
+    let mut banner = [0u8; 32];
+    let n = tokio::time::timeout(Duration::from_secs(5), raw.read(&mut banner))
+        .await
+        .expect("read banner timed out")
+        .expect("read banner ok");
+    let banner_str = String::from_utf8_lossy(&banner[..n]);
+    assert!(
+        banner_str.starts_with("SSH-2.0-"),
+        "expected SSH banner through -L tunnel, got: {banner_str:?}"
+    );
+    drop(raw);
+
+    let active_after_local = manager.list_active().await;
+    assert_eq!(active_after_local.len(), 1);
+    assert!(active_after_local[0].total_connections >= 1);
+    assert!(manager.stop(&local_info.forward_id).await.unwrap());
+
+    // 2. Dynamic SOCKS5 (-D) + SshSession connecting through ConnectConfig.proxy!
+    let dyn_info = manager
+        .start(StartPortForwardSpec {
+            rule_id: None,
+            name: "Dynamic SOCKS5".into(),
+            kind: PortForwardKind::Dynamic,
+            bind_host: "127.0.0.1".into(),
+            bind_port: 0,
+            target_host: String::new(),
+            target_port: 0,
+        })
+        .await
+        .expect("start -D dynamic forward ok");
+    assert!(dyn_info.bind_port > 0);
+
+    let (tx2, mut rx2) = mpsc::unbounded_channel();
+    let mut proxied_cfg = ConnectConfig::new(
+        "ssh-nosftp",
+        22,
+        "testuser",
+        AuthMethod::Password(Zeroizing::new("testpass".to_string())),
+    );
+    proxied_cfg.proxy = Some(ResolvedProxy {
+        kind: ProxyKind::Socks5,
+        host: "127.0.0.1".into(),
+        port: dyn_info.bind_port,
+        username: None,
+        password: None,
+    });
+
+    let proxied = SshSession::connect(proxied_cfg, known_hosts, prompter, tx2)
+        .await
+        .expect("SSH session through -D SOCKS5 proxy should succeed");
+
+    proxied
+        .send_input(b"echo SOCKS5_DYNAMIC_TUNNEL_OK\n".to_vec())
+        .unwrap();
+    read_until_contains(
+        &mut rx2,
+        &proxied,
+        "SOCKS5_DYNAMIC_TUNNEL_OK",
+        Duration::from_secs(5),
+    )
+    .await;
+
+    proxied.disconnect().unwrap();
+    manager.stop_all().await;
+    assert!(manager.list_active().await.is_empty());
+    bastion.disconnect().unwrap();
 }

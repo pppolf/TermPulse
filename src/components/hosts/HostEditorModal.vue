@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   FileKey,
+  Globe,
   Info,
   Keyboard,
   KeyRound,
@@ -21,12 +22,14 @@ import {
   X,
 } from "@lucide/vue";
 import { isTauriRuntime } from "@/api/health";
+import { parseProxyConfig } from "@/api/forwards";
 import { readLocalKeyFile } from "@/api/hosts";
 import { formatIpcError, parsePort } from "@/api/session";
 import { useHostsStore } from "@/stores/hosts";
-import type { CredentialAuthType, HostConfig } from "@/types/host";
+import type { CredentialAuthType, HostConfig, ProxyKind } from "@/types/host";
 
 type HostAuthMode = "password" | "private_key" | "agent" | "saved" | "ask";
+type HostProxyMode = "direct" | ProxyKind;
 
 const props = defineProps<{
   open: boolean;
@@ -58,11 +61,34 @@ const inlinePassphrase = ref("");
 const credentialId = ref<string>("");
 
 const jumpHostId = ref<string>("");
+const proxyMode = ref<HostProxyMode>("direct");
+const proxyHost = ref("");
+const proxyPortText = ref("1080");
+const proxyUsername = ref("");
+const proxyPassword = ref("");
+const showProxyPassword = ref(false);
+const existingProxyHasPassword = ref(false);
+const clearProxyPassword = ref(false);
 const keepaliveSec = ref("30");
 const historyEnabled = ref(false);
 const tagsText = ref("");
 const notes = ref("");
 const errorText = ref<string | null>(null);
+let hydratingModal = false;
+
+watch(proxyMode, (next, prev) => {
+  if (hydratingModal || !props.open || next === "direct") {
+    return;
+  }
+  if (prev === "direct" && !proxyHost.value.trim()) {
+    proxyHost.value = "127.0.0.1";
+  }
+  if (next === "socks5" && (!proxyPortText.value.trim() || proxyPortText.value === "8080")) {
+    proxyPortText.value = "1080";
+  } else if (next === "http" && (!proxyPortText.value.trim() || proxyPortText.value === "1080")) {
+    proxyPortText.value = "8080";
+  }
+});
 
 const availableJumpHosts = computed(() =>
   hostsStore.hosts.filter((h) => h.id !== props.editingHost?.id),
@@ -93,11 +119,15 @@ watch(
       return;
     }
     if (isOpen) {
+      hydratingModal = true;
       errorText.value = null;
       inlinePassword.value = "";
       showPassword.value = false;
       inlinePrivateKeyPem.value = "";
       inlinePassphrase.value = "";
+      proxyPassword.value = "";
+      showProxyPassword.value = false;
+      clearProxyPassword.value = false;
 
       if (props.editingHost) {
         name.value = props.editingHost.name;
@@ -107,6 +137,20 @@ watch(
         username.value = props.editingHost.username;
         credentialId.value = props.editingHost.credentialId ?? "";
         jumpHostId.value = props.editingHost.jumpHostId ?? "";
+        const parsedProxy = parseProxyConfig(props.editingHost.proxyJson);
+        if (parsedProxy) {
+          proxyMode.value = parsedProxy.kind;
+          proxyHost.value = parsedProxy.host;
+          proxyPortText.value = String(parsedProxy.port);
+          proxyUsername.value = parsedProxy.username ?? "";
+          existingProxyHasPassword.value = Boolean(parsedProxy.hasPassword);
+        } else {
+          proxyMode.value = "direct";
+          proxyHost.value = "";
+          proxyPortText.value = "1080";
+          proxyUsername.value = "";
+          existingProxyHasPassword.value = false;
+        }
         keepaliveSec.value = String(props.editingHost.keepaliveSec);
         historyEnabled.value = props.editingHost.historyEnabled;
         tagsText.value = props.editingHost.tags.join(", ");
@@ -140,12 +184,18 @@ watch(
         credentialId.value = "";
         authMode.value = "password";
         jumpHostId.value = "";
+        proxyMode.value = "direct";
+        proxyHost.value = "";
+        proxyPortText.value = "1080";
+        proxyUsername.value = "";
+        existingProxyHasPassword.value = false;
         keepaliveSec.value = "30";
         historyEnabled.value = hostsStore.settings.defaultHistoryEnabled;
         tagsText.value = "";
         notes.value = "";
       }
       await nextTick();
+      hydratingModal = false;
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -282,6 +332,27 @@ async function handleSave() {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  let proxyJson: string | null = null;
+  if (proxyMode.value !== "direct") {
+    const cleanProxyHost = proxyHost.value.trim();
+    const proxyPort = parsePort(proxyPortText.value);
+    if (!cleanProxyHost) {
+      errorText.value = "启用代理时，代理服务器地址不能为空。";
+      return;
+    }
+    if (proxyPort === null) {
+      errorText.value = "代理端口必须是 1 到 65535 之间的整数。";
+      return;
+    }
+    proxyJson = JSON.stringify({
+      kind: proxyMode.value,
+      host: cleanProxyHost,
+      port: proxyPort,
+      username: proxyUsername.value.trim() || null,
+      hasPassword: false,
+    });
+  }
+
   try {
     const resolvedCredId = await resolveCredentialIdForSave(
       cleanName,
@@ -297,6 +368,12 @@ async function handleSave() {
       username: cleanUser,
       credentialId: resolvedCredId,
       jumpHostId: jumpHostId.value || null,
+      proxyJson,
+      proxyPassword:
+        proxyMode.value !== "direct" && proxyPassword.value.length > 0
+          ? proxyPassword.value
+          : null,
+      clearProxyPassword: proxyMode.value !== "direct" ? clearProxyPassword.value : false,
       keepaliveSec: Number.isFinite(ka) && ka >= 0 ? ka : 30,
       historyEnabled: historyEnabled.value,
       tags,
@@ -305,6 +382,7 @@ async function handleSave() {
     inlinePassword.value = "";
     inlinePrivateKeyPem.value = "";
     inlinePassphrase.value = "";
+    proxyPassword.value = "";
     emit("saved", saved);
     emit("close");
   } catch (err) {
@@ -624,6 +702,151 @@ async function handleSave() {
           </div>
         </div>
 
+        <fieldset class="proxy-fieldset">
+          <legend class="proxy-legend">
+            <Globe aria-hidden="true" />
+            网络代理 <span class="opt">可选，经 SOCKS5 或 HTTP CONNECT 隧道直连 SSH</span>
+          </legend>
+          <div class="segmented segmented-block proxy-segmented" role="radiogroup">
+            <input
+              id="he-proxy-direct"
+              v-model="proxyMode"
+              type="radio"
+              name="host_proxy_mode"
+              value="direct"
+            />
+            <label for="he-proxy-direct">不使用代理（直连）</label>
+
+            <input
+              id="he-proxy-socks5"
+              v-model="proxyMode"
+              type="radio"
+              name="host_proxy_mode"
+              value="socks5"
+            />
+            <label for="he-proxy-socks5">SOCKS5 代理</label>
+
+            <input
+              id="he-proxy-http"
+              v-model="proxyMode"
+              type="radio"
+              name="host_proxy_mode"
+              value="http"
+            />
+            <label for="he-proxy-http">HTTP(S) 代理</label>
+          </div>
+
+          <div v-if="proxyMode !== 'direct'" class="auth-panel proxy-panel">
+            <div class="grid-proxy-addr">
+              <div class="field">
+                <label for="he-proxy-host">
+                  代理地址 <span class="req" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="he-proxy-host"
+                  v-model="proxyHost"
+                  class="mono"
+                  name="proxy_host"
+                  type="text"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="127.0.0.1"
+                />
+              </div>
+
+              <div class="field">
+                <label for="he-proxy-port">
+                  代理端口 <span class="req" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="he-proxy-port"
+                  v-model="proxyPortText"
+                  class="mono num"
+                  name="proxy_port"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]{1,5}"
+                  :placeholder="proxyMode === 'socks5' ? '1080' : '8080'"
+                />
+              </div>
+            </div>
+
+            <div class="grid-two">
+              <div class="field">
+                <label for="he-proxy-user">代理用户名 <span class="opt">可选</span></label>
+                <input
+                  id="he-proxy-user"
+                  v-model="proxyUsername"
+                  class="mono"
+                  name="proxy_username"
+                  type="text"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="无鉴权可留空"
+                />
+              </div>
+
+              <div class="field">
+                <div class="label-row">
+                  <label for="he-proxy-pass">
+                    代理密码
+                    <span
+                      v-if="existingProxyHasPassword && !clearProxyPassword"
+                      class="badge badge-success badge-pill"
+                    >
+                      <CircleCheck aria-hidden="true" />
+                      已保存
+                    </span>
+                  </label>
+                  <button
+                    v-if="existingProxyHasPassword && !clearProxyPassword"
+                    type="button"
+                    class="btn btn-ghost btn-sm clear-proxy-pwd-btn"
+                    @click="clearProxyPassword = true; proxyPassword = ''"
+                  >
+                    清除密码
+                  </button>
+                </div>
+                <div class="input-group">
+                  <input
+                    id="he-proxy-pass"
+                    v-model="proxyPassword"
+                    name="proxy_password"
+                    :type="showProxyPassword ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    :placeholder="
+                      existingProxyHasPassword && !clearProxyPassword
+                        ? '已安全保存，留空保持不变'
+                        : '可选，加密存于安全存储'
+                    "
+                    @input="clearProxyPassword = false"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-icon"
+                    :title="showProxyPassword ? '隐藏代理密码' : '显示代理密码'"
+                    aria-label="显示代理密码"
+                    :aria-pressed="showProxyPassword"
+                    @click="showProxyPassword = !showProxyPassword"
+                  >
+                    <EyeOff v-if="showProxyPassword" />
+                    <Eye v-else />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p v-if="jumpHostId" class="callout callout-info proxy-jump-note">
+              <Info />
+              <span>
+                当前已选择跳板机，连接将优先通过跳板机隧道；如需先经代理再连跳板机，请将该代理配置在对应跳板机主机上。
+              </span>
+            </p>
+          </div>
+        </fieldset>
+
         <div class="grid-two">
           <div class="field">
             <label for="he-tags">标签 <span class="opt">逗号分隔</span></label>
@@ -786,6 +1009,55 @@ fieldset.form-section > legend.section-title {
 
 .history-row {
   padding: 2px 0;
+}
+
+.proxy-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.proxy-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin-bottom: 2px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.proxy-legend > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
+.proxy-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.grid-proxy-addr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 12px;
+}
+
+.clear-proxy-pwd-btn {
+  height: 20px;
+  padding: 0 6px;
+  font-size: var(--fs-2xs);
+  color: var(--danger);
+}
+
+.proxy-jump-note {
+  margin: 0;
 }
 
 .err-msg > svg {

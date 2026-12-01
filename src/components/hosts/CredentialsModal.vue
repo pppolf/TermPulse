@@ -10,6 +10,7 @@ import {
   FileKey,
   Info,
   KeyRound,
+  KeySquare,
   Lock,
   Plus,
   Trash2,
@@ -28,13 +29,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  openVault: [];
 }>();
 
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 
 const name = ref("");
-const authType = ref<"password" | "private_key" | "agent">("password");
+const authType = ref<CredentialAuthType>("password");
 const secretValue = ref("");
 const passphrase = ref("");
 const showSecret = ref(false);
@@ -47,6 +49,8 @@ function authTypeLabel(t: CredentialAuthType): string {
       return "私钥";
     case "agent":
       return "SSH Agent";
+    case "keyboard_interactive":
+      return "交互式 / 2FA";
     default:
       return "密码";
   }
@@ -111,7 +115,8 @@ async function handleCreate() {
     errorText.value = "请填写凭据名称。";
     return;
   }
-  if (authType.value !== "agent" && !secretValue.value.trim()) {
+  const needsSecret = authType.value === "password" || authType.value === "private_key";
+  if (needsSecret && !secretValue.value.trim()) {
     errorText.value =
       authType.value === "private_key" ? "请粘贴或导入私钥 PEM 内容。" : "请填写登录密码。";
     return;
@@ -121,7 +126,7 @@ async function handleCreate() {
     await hostsStore.saveCredential({
       name: name.value.trim(),
       authType: authType.value,
-      secretValue: authType.value === "agent" ? null : secretValue.value,
+      secretValue: needsSecret ? secretValue.value : null,
       passphrase:
         authType.value === "private_key" && passphrase.value
           ? passphrase.value
@@ -133,9 +138,16 @@ async function handleCreate() {
     message.value =
       authType.value === "agent"
         ? "已添加本机 SSH Agent 凭据，可在多台主机间直接绑定使用。"
-        : "凭据已加密保存至系统安全存储，可在多台主机间复用。";
+        : authType.value === "keyboard_interactive"
+          ? "已添加交互式 / 2FA 凭据，连接时将按服务端挑战实时弹出输入框。"
+          : "凭据已加密保存至系统安全存储，可在多台主机间复用。";
   } catch (err) {
     errorText.value = formatIpcError(err);
+    const payload = err as { code?: string } | undefined;
+    if (payload?.code === "VAULT_LOCKED") {
+      emit("close");
+      emit("openVault");
+    }
   }
 }
 
@@ -253,7 +265,15 @@ async function handleDelete(id: string) {
                 name="cred_auth_type"
                 value="agent"
               />
-              <label for="cred-type-agent"><Bot /> 本机 SSH Agent</label>
+              <label for="cred-type-agent"><Bot /> SSH Agent</label>
+              <input
+                id="cred-type-kbd"
+                v-model="authType"
+                type="radio"
+                name="cred_auth_type"
+                value="keyboard_interactive"
+              />
+              <label for="cred-type-kbd"><KeySquare /> 交互式/2FA</label>
             </div>
           </fieldset>
         </div>
@@ -287,6 +307,13 @@ async function handleDelete(id: string) {
           <Info />
           <span>
             连接时将自动调用本机 SSH Agent（Windows OpenSSH Agent 命名管道 / Pageant，macOS &amp; Linux <code>SSH_AUTH_SOCK</code>）进行公钥签名，无需在应用内保存私钥。
+          </span>
+        </p>
+
+        <p v-else-if="authType === 'keyboard_interactive'" class="callout callout-info">
+          <Info />
+          <span>
+            连接时将按服务端 PAM / 2FA / OTP 挑战弹窗交互输入验证码或口令，不在本地落盘保存明文。
           </span>
         </p>
 

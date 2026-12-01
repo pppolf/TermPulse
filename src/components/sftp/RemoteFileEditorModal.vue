@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   AArrowDown,
   AArrowUp,
   CircleAlert,
   CircleCheck,
+  Code,
   FileCode,
   LoaderCircle,
   RefreshCw,
   Save,
+  Search,
   ShieldCheck,
   TextWrap,
   TriangleAlert,
@@ -16,7 +18,18 @@ import {
 } from "@lucide/vue";
 import { formatIpcError } from "@/api/session";
 import { sftpReadTextFile, sftpWriteTextFile } from "@/api/sftp";
+import { useAppStore } from "@/stores/app";
 import type { ErrorPayload } from "@/types/session";
+import {
+  detectEditorLanguage,
+  EDITOR_LANGUAGE_OPTIONS,
+  type EditorLanguageId,
+} from "@/utils/editorLanguages";
+import { formatBytes } from "@/utils/sftpFormat";
+
+const CodeMirrorSurface = defineAsyncComponent(
+  () => import("@/components/sftp/CodeMirrorSurface.vue"),
+);
 
 const props = defineProps<{
   sessionId: string | null;
@@ -28,9 +41,9 @@ const emit = defineEmits<{
   saved: [remotePath: string];
 }>();
 
+const appStore = useAppStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
-const textareaRef = ref<HTMLTextAreaElement | null>(null);
-const gutterRef = ref<HTMLDivElement | null>(null);
+const editorSurfaceRef = ref<{ focus: () => void; openSearch: () => void } | null>(null);
 
 const loading = ref(false);
 const saving = ref(false);
@@ -38,6 +51,7 @@ const isNewFile = ref(false);
 const content = ref("");
 const originalContent = ref("");
 const permissions = ref<number | null>(null);
+const languageId = ref<EditorLanguageId>("plain");
 const errorText = ref<string | null>(null);
 const savedNotice = ref<string | null>(null);
 const confirmDiscard = ref(false);
@@ -45,6 +59,8 @@ const wordWrap = ref(false);
 const fontSize = ref(13);
 const cursorLine = ref(1);
 const cursorCol = ref(1);
+const lineCount = ref(1);
+const selectedChars = ref(0);
 
 let savedNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 let loadSeq = 0;
@@ -52,20 +68,14 @@ let loadSeq = 0;
 const isOpen = computed(() => Boolean(props.sessionId && props.remotePath));
 const isDirty = computed(() => content.value !== originalContent.value);
 
-const lineCount = computed(() => {
-  if (!content.value) {
-    return 1;
+const isDarkAppearance = computed(() => {
+  if (appStore.appearance === "system") {
+    return (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    );
   }
-  return content.value.split("\n").length;
-});
-
-const lineNumbersText = computed(() => {
-  const count = lineCount.value;
-  const nums = new Array<string>(count);
-  for (let i = 0; i < count; i += 1) {
-    nums[i] = String(i + 1);
-  }
-  return nums.join("\n");
+  return appStore.appearance === "dark";
 });
 
 const byteSize = computed(() => new TextEncoder().encode(content.value).length);
@@ -78,16 +88,6 @@ const fileName = computed(() => {
   return parts[parts.length - 1] ?? props.remotePath;
 });
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function formatMode(perms: number | null): string | null {
   if (perms === null) {
     return null;
@@ -95,22 +95,16 @@ function formatMode(perms: number | null): string | null {
   return (perms & 0o777).toString(8).padStart(3, "0");
 }
 
-function updateCursorPos() {
-  const el = textareaRef.value;
-  if (!el) {
-    return;
-  }
-  const pos = el.selectionStart ?? 0;
-  const before = content.value.slice(0, pos);
-  const lines = before.split("\n");
-  cursorLine.value = lines.length;
-  cursorCol.value = lines[lines.length - 1].length + 1;
-}
-
-function syncGutterScroll() {
-  if (gutterRef.value && textareaRef.value) {
-    gutterRef.value.scrollTop = textareaRef.value.scrollTop;
-  }
+function handleCursorChange(info: {
+  line: number;
+  col: number;
+  lineCount: number;
+  selectedChars: number;
+}) {
+  cursorLine.value = info.line;
+  cursorCol.value = info.col;
+  lineCount.value = info.lineCount;
+  selectedChars.value = info.selectedChars;
 }
 
 async function loadFromServer() {
@@ -131,20 +125,28 @@ async function loadFromServer() {
     content.value = file.content;
     originalContent.value = file.content;
     permissions.value = file.permissions;
+    languageId.value = detectEditorLanguage(props.remotePath, file.content.slice(0, 160));
+    lineCount.value = file.content ? file.content.split("\n").length : 1;
+    cursorLine.value = 1;
+    cursorCol.value = 1;
+    selectedChars.value = 0;
     await nextTick();
-    updateCursorPos();
-    textareaRef.value?.focus();
+    editorSurfaceRef.value?.focus();
   } catch (err) {
     if (seq === loadSeq) {
       const payload = err as Partial<ErrorPayload> | undefined;
       if (payload?.code === "SFTP_NOT_FOUND") {
-        // Brand-new file: start with an empty buffer and allow saving directly to server
         isNewFile.value = true;
         content.value = "";
         originalContent.value = "";
         permissions.value = null;
+        languageId.value = detectEditorLanguage(props.remotePath);
+        lineCount.value = 1;
+        cursorLine.value = 1;
+        cursorCol.value = 1;
+        selectedChars.value = 0;
         await nextTick();
-        textareaRef.value?.focus();
+        editorSurfaceRef.value?.focus();
       } else {
         errorText.value = formatIpcError(err);
       }
@@ -167,6 +169,7 @@ watch(
       content.value = "";
       originalContent.value = "";
       permissions.value = null;
+      languageId.value = detectEditorLanguage(path);
       errorText.value = null;
       savedNotice.value = null;
       confirmDiscard.value = false;
@@ -240,31 +243,6 @@ function handleDialogClose() {
   }
 }
 
-function handleEditorKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-    event.preventDefault();
-    void handleSave();
-    return;
-  }
-
-  if (event.key === "Tab") {
-    event.preventDefault();
-    const el = textareaRef.value;
-    if (!el) {
-      return;
-    }
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const indent = "  ";
-    content.value =
-      content.value.slice(0, start) + indent + content.value.slice(end);
-    void nextTick(() => {
-      el.setSelectionRange(start + indent.length, start + indent.length);
-      updateCursorPos();
-    });
-  }
-}
-
 onBeforeUnmount(() => {
   if (savedNoticeTimer) {
     clearTimeout(savedNoticeTimer);
@@ -308,6 +286,29 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="ed-actions">
+        <label class="lang-picker" title="语法高亮语言">
+          <Code aria-hidden="true" />
+          <span class="visually-hidden">语法高亮语言</span>
+          <select v-model="languageId" class="lang-select" aria-label="语法高亮语言">
+            <option
+              v-for="opt in EDITOR_LANGUAGE_OPTIONS"
+              :key="opt.id"
+              :value="opt.id"
+            >
+              {{ opt.label }}
+            </option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon btn-sm"
+          title="查找与替换 (Ctrl+F)"
+          aria-label="查找与替换"
+          :disabled="loading"
+          @click="editorSurfaceRef?.openSearch()"
+        >
+          <Search />
+        </button>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
@@ -398,38 +399,27 @@ onBeforeUnmount(() => {
         <LoaderCircle class="spin" aria-hidden="true" />
         正在从服务器读取文件内容…
       </div>
-      <div v-else class="code-shell" :style="{ fontSize: `${fontSize}px` }">
-        <div
-          v-if="!wordWrap"
-          ref="gutterRef"
-          class="line-gutter"
-          aria-hidden="true"
-        >{{ lineNumbersText }}</div>
-        <textarea
-          ref="textareaRef"
-          v-model="content"
-          class="code-textarea bare"
-          :class="{ wrapped: wordWrap }"
-          aria-label="远程文件内容编辑器"
-          autocorrect="off"
-          autocapitalize="none"
-          spellcheck="false"
-          :wrap="wordWrap ? 'soft' : 'off'"
-          @scroll="syncGutterScroll"
-          @click="updateCursorPos"
-          @keyup="updateCursorPos"
-          @input="updateCursorPos"
-          @keydown="handleEditorKeydown"
-        />
-      </div>
+      <CodeMirrorSurface
+        v-else-if="isOpen"
+        ref="editorSurfaceRef"
+        v-model="content"
+        :language-id="languageId"
+        :word-wrap="wordWrap"
+        :font-size="fontSize"
+        :is-dark="isDarkAppearance"
+        @save="handleSave"
+        @cursor-change="handleCursorChange"
+      />
     </div>
 
     <footer class="ed-footer">
-      <span class="num">行 {{ cursorLine }}, 列 {{ cursorCol }}</span>
+      <span class="num">
+        行 {{ cursorLine }}, 列 {{ cursorCol }}<template v-if="selectedChars > 0">（已选 {{ selectedChars }} 字符）</template>
+      </span>
       <span class="num">共 {{ lineCount }} 行 · {{ formatBytes(byteSize) }} · UTF-8</span>
       <span class="ed-tip">
         <ShieldCheck aria-hidden="true" />
-        保存时经 .part 临时文件原子替换目标文件，自动保留原文件权限（如脚本 +x）
+        CodeMirror 6 语法高亮 · 保存时经 .part 临时文件原子替换并保留原权限
       </span>
     </footer>
   </dialog>
@@ -518,8 +508,43 @@ dialog.editor-dialog {
 .ed-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex: none;
+}
+
+.lang-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--control-h-sm);
+  padding: 0 6px;
+  margin-inline-end: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+}
+
+.lang-picker > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--accent);
+}
+
+.lang-select {
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.lang-select:focus-visible {
+  outline: none;
 }
 
 .font-size {
@@ -604,6 +629,7 @@ dialog.editor-dialog {
   display: flex;
   background: var(--bg-sunken);
   color: var(--text-primary);
+  overflow: hidden;
 }
 
 .ed-loading {
@@ -620,59 +646,6 @@ dialog.editor-dialog {
   width: 16px;
   height: 16px;
   color: var(--accent);
-}
-
-.code-shell {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  line-height: 1.6;
-}
-
-.line-gutter {
-  flex: 0 0 auto;
-  min-width: 52px;
-  padding: 12px 12px 12px 10px;
-  text-align: end;
-  color: var(--text-faint);
-  background: color-mix(in srgb, var(--bg-page) 60%, var(--bg-sunken));
-  border-inline-end: 1px solid var(--border-subtle);
-  white-space: pre;
-  overflow: hidden;
-  user-select: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.code-textarea {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  padding: 12px 16px;
-  border: 0;
-  border-radius: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text-primary);
-  caret-color: var(--accent);
-  font: inherit;
-  line-height: inherit;
-  tab-size: 2;
-  white-space: pre;
-  overflow: auto;
-}
-
-.code-textarea:focus-visible {
-  outline: none;
-}
-
-.code-textarea.wrapped {
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 /* ---------- Status bar ---------- */

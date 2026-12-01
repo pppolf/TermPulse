@@ -1,15 +1,30 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use serde::Serialize;
 use zeroize::Zeroizing;
 
 use crate::crypto::{decrypt_with_passphrase, encrypt_with_passphrase, EncryptedEnvelope};
 use crate::error::CoreError;
 
 const KEYRING_SERVICE: &str = "com.pppolf.termpulse";
+const KEYRING_PROBE_USER: &str = "__termpulse_keyring_probe__";
+const MIN_VAULT_PASSPHRASE_LEN: usize = 6;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultStatus {
+    pub backend: &'static str,
+    pub os_keyring_available: bool,
+    pub using_fallback: bool,
+    pub vault_exists: bool,
+    pub unlocked: bool,
+    pub legacy_key_detected: bool,
+}
 
 /// Abstract secure credential store. Raw passwords, private keys, and passphrases
 /// live here (referenced only by `secret_ref` from SQLite).
@@ -31,6 +46,16 @@ impl Default for KeyringSecretStore {
         Self {
             service: KEYRING_SERVICE.to_string(),
         }
+    }
+}
+
+impl KeyringSecretStore {
+    /// Non-destructively probes whether the OS keyring daemon/service is reachable.
+    pub fn is_available(&self) -> bool {
+        let Ok(entry) = keyring::Entry::new(&self.service, KEYRING_PROBE_USER) else {
+            return false;
+        };
+        matches!(entry.get_password(), Ok(_) | Err(keyring::Error::NoEntry))
     }
 }
 
@@ -168,44 +193,400 @@ impl SecretStore for EncryptedVaultSecretStore {
     }
 }
 
-/// Selects OS keyring when available and healthy, falling back transparently to a local
-/// encrypted vault file when OS keyring cannot be reached.
+fn load_vault_entries(
+    vault_path: &Path,
+    passphrase: &str,
+) -> Result<HashMap<String, Zeroizing<Vec<u8>>>, CoreError> {
+    let raw = std::fs::read_to_string(vault_path)?;
+    let envelope: EncryptedEnvelope = serde_json::from_str(&raw)
+        .map_err(|e| CoreError::SecretStore(format!("corrupt vault file: {e}")))?;
+    let plain = decrypt_with_passphrase(&envelope, passphrase)?;
+    let parsed: HashMap<String, String> = serde_json::from_slice(&plain)
+        .map_err(|e| CoreError::SecretStore(format!("corrupt vault payload: {e}")))?;
+    let mut map = HashMap::with_capacity(parsed.len());
+    for (k, b64) in parsed {
+        let bytes = BASE64
+            .decode(b64)
+            .map_err(|_| CoreError::SecretStore("corrupt entry in vault".into()))?;
+        map.insert(k, Zeroizing::new(bytes));
+    }
+    Ok(map)
+}
+
+fn persist_vault_entries(
+    vault_path: &Path,
+    passphrase: &str,
+    map: &HashMap<String, Zeroizing<Vec<u8>>>,
+) -> Result<(), CoreError> {
+    let serializable: HashMap<&String, String> = map
+        .iter()
+        .map(|(k, v)| (k, BASE64.encode(v.as_slice())))
+        .collect();
+    let plain = Zeroizing::new(
+        serde_json::to_vec(&serializable)
+            .map_err(|e| CoreError::SecretStore(e.to_string()))?,
+    );
+    let envelope = encrypt_with_passphrase(&plain, passphrase)?;
+    let json = serde_json::to_string_pretty(&envelope)
+        .map_err(|e| CoreError::SecretStore(e.to_string()))?;
+
+    if let Some(parent) = vault_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = vault_path.with_extension("enc.tmp");
+    std::fs::write(&tmp, json)?;
+    if vault_path.exists() {
+        std::fs::remove_file(vault_path)?;
+    }
+    std::fs::rename(&tmp, vault_path)?;
+    Ok(())
+}
+
+struct UnlockedVault {
+    master_passphrase: Zeroizing<String>,
+    entries: HashMap<String, Zeroizing<Vec<u8>>>,
+}
+
+struct ManagedVaultState {
+    unlocked: Option<UnlockedVault>,
+    legacy_key_detected: bool,
+}
+
+/// Lockable file-backed Argon2id + AES-256-GCM encrypted vault protected by a user-chosen
+/// master passphrase. Never silently creates a new vault with a hardcoded fallback key.
+pub struct ManagedVaultSecretStore {
+    vault_path: PathBuf,
+    inner: RwLock<ManagedVaultState>,
+}
+
+impl ManagedVaultSecretStore {
+    /// Initializes the vault manager. If a legacy v1.0.0 `vault.enc` created with `legacy_key`
+    /// already exists on disk, it is detected and loaded in migration mode so existing credentials
+    /// remain accessible while prompting the user to set a real master passphrase.
+    pub fn open(vault_path: impl AsRef<Path>, legacy_key: Option<String>) -> Self {
+        let vault_path = vault_path.as_ref().to_path_buf();
+        let mut unlocked = None;
+        let mut legacy_key_detected = false;
+
+        if vault_path.exists() {
+            if let Some(lk) = legacy_key.filter(|k| !k.is_empty()) {
+                if let Ok(entries) = load_vault_entries(&vault_path, &lk) {
+                    unlocked = Some(UnlockedVault {
+                        master_passphrase: Zeroizing::new(lk),
+                        entries,
+                    });
+                    legacy_key_detected = true;
+                }
+            }
+        }
+
+        Self {
+            vault_path,
+            inner: RwLock::new(ManagedVaultState {
+                unlocked,
+                legacy_key_detected,
+            }),
+        }
+    }
+
+    pub fn vault_exists(&self) -> bool {
+        self.vault_path.exists()
+    }
+
+    pub fn is_unlocked(&self) -> bool {
+        self.inner
+            .read()
+            .map(|g| g.unlocked.is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn is_legacy_detected(&self) -> bool {
+        self.inner
+            .read()
+            .map(|g| g.legacy_key_detected)
+            .unwrap_or(false)
+    }
+
+    /// Creates a brand-new encrypted vault protected by `passphrase` and unlocks it.
+    pub fn setup_passphrase(&self, passphrase: &str) -> Result<(), CoreError> {
+        if passphrase.chars().count() < MIN_VAULT_PASSPHRASE_LEN {
+            return Err(CoreError::InvalidArgument(format!(
+                "master passphrase must be at least {MIN_VAULT_PASSPHRASE_LEN} characters"
+            )));
+        }
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
+        if self.vault_path.exists() {
+            return Err(CoreError::InvalidArgument(
+                "encrypted vault already exists; unlock or change passphrase instead".into(),
+            ));
+        }
+        let entries = HashMap::new();
+        persist_vault_entries(&self.vault_path, passphrase, &entries)?;
+        guard.unlocked = Some(UnlockedVault {
+            master_passphrase: Zeroizing::new(passphrase.to_string()),
+            entries,
+        });
+        guard.legacy_key_detected = false;
+        Ok(())
+    }
+
+    /// Decrypts an existing `vault.enc` into memory using `passphrase`.
+    pub fn unlock(&self, passphrase: &str) -> Result<(), CoreError> {
+        if !self.vault_path.exists() {
+            return Err(CoreError::InvalidArgument(
+                "encrypted vault does not exist yet; create a master passphrase first".into(),
+            ));
+        }
+        let entries = load_vault_entries(&self.vault_path, passphrase)?;
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
+        guard.unlocked = Some(UnlockedVault {
+            master_passphrase: Zeroizing::new(passphrase.to_string()),
+            entries,
+        });
+        guard.legacy_key_detected = false;
+        Ok(())
+    }
+
+    /// Wipes decrypted secrets and master passphrase from memory.
+    pub fn lock(&self) {
+        if let Ok(mut guard) = self.inner.write() {
+            guard.unlocked = None;
+        }
+    }
+
+    /// Re-encrypts the vault with `new_passphrase`. When migrating from a legacy automatic key,
+    /// `old_passphrase` may be omitted.
+    pub fn change_passphrase(
+        &self,
+        old_passphrase: Option<&str>,
+        new_passphrase: &str,
+    ) -> Result<(), CoreError> {
+        if new_passphrase.chars().count() < MIN_VAULT_PASSPHRASE_LEN {
+            return Err(CoreError::InvalidArgument(format!(
+                "master passphrase must be at least {MIN_VAULT_PASSPHRASE_LEN} characters"
+            )));
+        }
+
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
+
+        if !self.vault_path.exists() {
+            let entries = HashMap::new();
+            persist_vault_entries(&self.vault_path, new_passphrase, &entries)?;
+            guard.unlocked = Some(UnlockedVault {
+                master_passphrase: Zeroizing::new(new_passphrase.to_string()),
+                entries,
+            });
+            guard.legacy_key_detected = false;
+            return Ok(());
+        }
+
+        let entries = if guard.legacy_key_detected {
+            if let Some(u) = guard.unlocked.as_ref() {
+                u.entries.clone()
+            } else {
+                let old = old_passphrase.ok_or(CoreError::VaultLocked)?;
+                load_vault_entries(&self.vault_path, old)?
+            }
+        } else {
+            let old = old_passphrase.ok_or_else(|| {
+                CoreError::InvalidArgument("current master passphrase is required".into())
+            })?;
+            if let Some(u) = guard.unlocked.as_ref() {
+                if u.master_passphrase.as_str() != old {
+                    return Err(CoreError::Crypto("invalid current master passphrase".into()));
+                }
+                u.entries.clone()
+            } else {
+                load_vault_entries(&self.vault_path, old)?
+            }
+        };
+
+        persist_vault_entries(&self.vault_path, new_passphrase, &entries)?;
+        guard.unlocked = Some(UnlockedVault {
+            master_passphrase: Zeroizing::new(new_passphrase.to_string()),
+            entries,
+        });
+        guard.legacy_key_detected = false;
+        Ok(())
+    }
+}
+
+impl SecretStore for ManagedVaultSecretStore {
+    fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
+        let unlocked = guard.unlocked.as_mut().ok_or(CoreError::VaultLocked)?;
+        unlocked
+            .entries
+            .insert(secret_ref.to_string(), Zeroizing::new(secret.to_vec()));
+        persist_vault_entries(
+            &self.vault_path,
+            unlocked.master_passphrase.as_str(),
+            &unlocked.entries,
+        )
+    }
+
+    fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError> {
+        let guard = self
+            .inner
+            .read()
+            .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
+        let unlocked = guard.unlocked.as_ref().ok_or(CoreError::VaultLocked)?;
+        Ok(unlocked.entries.get(secret_ref).cloned())
+    }
+
+    fn delete(&self, secret_ref: &str) -> Result<(), CoreError> {
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
+        let unlocked = guard.unlocked.as_mut().ok_or(CoreError::VaultLocked)?;
+        if unlocked.entries.remove(secret_ref).is_some() {
+            persist_vault_entries(
+                &self.vault_path,
+                unlocked.master_passphrase.as_str(),
+                &unlocked.entries,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "encrypted-vault"
+    }
+}
+
+/// Selects OS keyring when available and healthy, falling back to a user-passphrase-protected
+/// local encrypted vault file when OS keyring cannot be reached.
 pub struct HybridSecretStore {
     primary: KeyringSecretStore,
-    fallback: EncryptedVaultSecretStore,
+    fallback: ManagedVaultSecretStore,
+    os_keyring_available: AtomicBool,
+    using_fallback: AtomicBool,
 }
 
 impl HybridSecretStore {
-    pub fn open(fallback_vault_path: impl AsRef<Path>, fallback_key: impl Into<String>) -> Result<Self, CoreError> {
+    /// Opens a hybrid secret store. Probes OS keyring health; if unavailable (or if a fallback
+    /// `vault.enc` already exists), exposes fallback vault lock/unlock controls.
+    pub fn open(
+        fallback_vault_path: impl AsRef<Path>,
+        legacy_fallback_key: impl Into<String>,
+    ) -> Result<Self, CoreError> {
+        let primary = KeyringSecretStore::default();
+        let keyring_ok = primary.is_available();
+        let fallback =
+            ManagedVaultSecretStore::open(fallback_vault_path, Some(legacy_fallback_key.into()));
+        let using_fallback = !keyring_ok || fallback.vault_exists();
         Ok(Self {
-            primary: KeyringSecretStore::default(),
-            fallback: EncryptedVaultSecretStore::open(fallback_vault_path, fallback_key)?,
+            primary,
+            fallback,
+            os_keyring_available: AtomicBool::new(keyring_ok),
+            using_fallback: AtomicBool::new(using_fallback),
         })
+    }
+
+    pub fn status(&self) -> VaultStatus {
+        let os_ok = self.os_keyring_available.load(Ordering::Acquire);
+        let fallback_active = self.using_fallback.load(Ordering::Acquire) || self.fallback.vault_exists();
+        VaultStatus {
+            backend: if fallback_active && !os_ok {
+                "encrypted-vault"
+            } else if os_ok {
+                "os-keyring"
+            } else {
+                "hybrid-keyring-vault"
+            },
+            os_keyring_available: os_ok,
+            using_fallback: fallback_active,
+            vault_exists: self.fallback.vault_exists(),
+            unlocked: !fallback_active || self.fallback.is_unlocked(),
+            legacy_key_detected: self.fallback.is_legacy_detected(),
+        }
+    }
+
+    pub fn setup_fallback_passphrase(&self, passphrase: &str) -> Result<VaultStatus, CoreError> {
+        self.fallback.setup_passphrase(passphrase)?;
+        self.using_fallback.store(true, Ordering::Release);
+        Ok(self.status())
+    }
+
+    pub fn unlock_fallback(&self, passphrase: &str) -> Result<VaultStatus, CoreError> {
+        self.fallback.unlock(passphrase)?;
+        Ok(self.status())
+    }
+
+    pub fn change_fallback_passphrase(
+        &self,
+        old_passphrase: Option<&str>,
+        new_passphrase: &str,
+    ) -> Result<VaultStatus, CoreError> {
+        self.fallback
+            .change_passphrase(old_passphrase, new_passphrase)?;
+        self.using_fallback.store(true, Ordering::Release);
+        Ok(self.status())
+    }
+
+    pub fn lock_fallback(&self) -> VaultStatus {
+        self.fallback.lock();
+        self.status()
     }
 }
 
 impl SecretStore for HybridSecretStore {
     fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
-        if self.primary.set(secret_ref, secret).is_ok() {
-            return Ok(());
+        if self.os_keyring_available.load(Ordering::Acquire) {
+            if self.primary.set(secret_ref, secret).is_ok() {
+                return Ok(());
+            }
+            self.os_keyring_available.store(false, Ordering::Release);
+            self.using_fallback.store(true, Ordering::Release);
         }
         self.fallback.set(secret_ref, secret)
     }
 
     fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError> {
-        if let Ok(Some(val)) = self.primary.get(secret_ref) {
-            return Ok(Some(val));
+        if self.os_keyring_available.load(Ordering::Acquire) {
+            match self.primary.get(secret_ref) {
+                Ok(Some(val)) => return Ok(Some(val)),
+                Ok(None) if !self.fallback.vault_exists() => return Ok(None),
+                Ok(None) => {}
+                Err(_) => {
+                    self.os_keyring_available.store(false, Ordering::Release);
+                    self.using_fallback.store(true, Ordering::Release);
+                }
+            }
+        }
+        if !self.fallback.vault_exists() && !self.using_fallback.load(Ordering::Acquire) {
+            return Ok(None);
         }
         self.fallback.get(secret_ref)
     }
 
     fn delete(&self, secret_ref: &str) -> Result<(), CoreError> {
         let _ = self.primary.delete(secret_ref);
-        self.fallback.delete(secret_ref)
+        if self.fallback.vault_exists() {
+            return self.fallback.delete(secret_ref);
+        }
+        Ok(())
     }
 
     fn backend_name(&self) -> &'static str {
-        "hybrid-keyring-vault"
+        if self.os_keyring_available.load(Ordering::Acquire) {
+            "os-keyring"
+        } else {
+            "encrypted-vault"
+        }
     }
 }
 
@@ -241,6 +622,81 @@ mod tests {
         );
         reopened.delete("cred-1").unwrap();
         assert!(reopened.get("cred-1").unwrap().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn managed_vault_enforces_lock_unlock_passphrase_change_and_legacy_migration() {
+        let dir =
+            std::env::temp_dir().join(format!("termpulse-managed-vault-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("vault.enc");
+
+        // Fresh vault starts locked and never writes secrets until passphrase is configured
+        let vault = ManagedVaultSecretStore::open(&path, Some("legacy-path-key".into()));
+        assert!(!vault.vault_exists());
+        assert!(!vault.is_unlocked());
+        assert!(matches!(vault.set("k1", b"secret"), Err(CoreError::VaultLocked)));
+
+        // Rejects too-short passphrase
+        assert!(vault.setup_passphrase("123").is_err());
+
+        // Setup creates encrypted vault and unlocks it
+        vault.setup_passphrase("strong-pass-1").unwrap();
+        assert!(vault.vault_exists());
+        assert!(vault.is_unlocked());
+        vault.set("cred:1", b"my-ssh-password").unwrap();
+
+        // Locking wipes memory and blocks access
+        vault.lock();
+        assert!(!vault.is_unlocked());
+        assert!(matches!(vault.get("cred:1"), Err(CoreError::VaultLocked)));
+
+        // Reopening existing user-protected vault starts locked
+        let reopened = ManagedVaultSecretStore::open(&path, Some("legacy-path-key".into()));
+        assert!(reopened.vault_exists());
+        assert!(!reopened.is_unlocked());
+        assert!(!reopened.is_legacy_detected());
+        assert!(reopened.unlock("wrong-pass").is_err());
+        reopened.unlock("strong-pass-1").unwrap();
+        assert_eq!(
+            reopened.get("cred:1").unwrap().unwrap().as_slice(),
+            b"my-ssh-password"
+        );
+
+        // Passphrase rotation re-encrypts with new key
+        reopened
+            .change_passphrase(Some("strong-pass-1"), "new-strong-pass-2")
+            .unwrap();
+        reopened.lock();
+        assert!(reopened.unlock("strong-pass-1").is_err());
+        reopened.unlock("new-strong-pass-2").unwrap();
+        assert_eq!(
+            reopened.get("cred:1").unwrap().unwrap().as_slice(),
+            b"my-ssh-password"
+        );
+
+        // Legacy v1.0.0 vault detection & migration
+        let legacy_path = dir.join("legacy-vault.enc");
+        {
+            let old = EncryptedVaultSecretStore::open(&legacy_path, "legacy-key-xyz").unwrap();
+            old.set("cred:old", b"old-secret").unwrap();
+        }
+        let migrated =
+            ManagedVaultSecretStore::open(&legacy_path, Some("legacy-key-xyz".into()));
+        assert!(migrated.is_legacy_detected());
+        assert!(migrated.is_unlocked());
+        migrated
+            .change_passphrase(None, "upgraded-master-pass")
+            .unwrap();
+        assert!(!migrated.is_legacy_detected());
+        migrated.lock();
+        assert!(migrated.unlock("legacy-key-xyz").is_err());
+        migrated.unlock("upgraded-master-pass").unwrap();
+        assert_eq!(
+            migrated.get("cred:old").unwrap().unwrap().as_slice(),
+            b"old-secret"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

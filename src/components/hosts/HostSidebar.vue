@@ -1,25 +1,33 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { isTauriRuntime } from "@/api/health";
+import { parseProxyConfig } from "@/api/forwards";
 import { formatIpcError, sessionTelemetry } from "@/api/session";
+import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextMenu.vue";
 import ServerMonitorPanel from "@/components/hosts/ServerMonitorPanel.vue";
 import { useHostsStore } from "@/stores/hosts";
 import { useSessionsStore } from "@/stores/sessions";
 import type { HostConfig, HostGroup } from "@/types/host";
+import type { SplitDirection } from "@/utils/paneTree";
 import {
   Activity,
   ArrowDownUp,
+  Cable,
   ChevronRight,
+  Columns2,
   Container,
   FileDown,
   FolderPlus,
+  Globe,
   History,
   KeyRound,
   Pencil,
   Plus,
+  Rows2,
   Search as SearchIcon,
   Server,
   Settings,
+  SquareTerminal,
   Trash2,
   Waypoints,
   X,
@@ -28,8 +36,10 @@ import {
 
 const emit = defineEmits<{
   connectHost: [host: HostConfig];
+  connectHostSplit: [host: HostConfig, direction: SplitDirection];
   newHost: [groupId?: string | null];
   editHost: [host: HostConfig];
+  openPortForwardsForHost: [host: HostConfig];
   quickConnect: [];
   openCredentials: [];
   openImportExport: [];
@@ -41,6 +51,7 @@ const emit = defineEmits<{
 
 const hostsStore = useHostsStore();
 const sessionsStore = useSessionsStore();
+const hostMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
 const sidebarMode = ref<"hosts" | "monitor">("hosts");
 const collapsedGroups = ref<Record<string, boolean>>({});
 const newGroupName = ref("");
@@ -52,6 +63,60 @@ let telemetryReqSeq = 0;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeTab = computed(() => sessionsStore.activeTab);
+
+function openHostContextMenu(event: MouseEvent, host: HostConfig) {
+  event.preventDefault();
+  event.stopPropagation();
+  const hasActivePane = Boolean(sessionsStore.activeTabId);
+  const items: ContextMenuEntry[] = [
+    {
+      id: "open-tab",
+      label: "在新标签中连接",
+      icon: SquareTerminal,
+      onSelect: () => emit("connectHost", host),
+    },
+    {
+      id: "split-right",
+      label: "向右分屏连接（左右）",
+      icon: Columns2,
+      disabled: !hasActivePane,
+      onSelect: () => emit("connectHostSplit", host, "horizontal"),
+    },
+    {
+      id: "split-down",
+      label: "向下分屏连接（上下）",
+      icon: Rows2,
+      disabled: !hasActivePane,
+      onSelect: () => emit("connectHostSplit", host, "vertical"),
+    },
+    { type: "separator", id: "sep-host-manage" },
+    {
+      id: "port-forwards",
+      label: "端口转发规则…",
+      icon: Cable,
+      onSelect: () => emit("openPortForwardsForHost", host),
+    },
+    {
+      id: "edit-host",
+      label: "编辑主机配置",
+      icon: Pencil,
+      onSelect: () => emit("editHost", host),
+    },
+    {
+      id: "delete-host",
+      label: "删除主机",
+      icon: Trash2,
+      danger: true,
+      onSelect: () => handleDeleteHost(host),
+    },
+  ];
+  void hostMenuRef.value?.openAt(
+    event.clientX,
+    event.clientY,
+    items,
+    event.currentTarget as HTMLElement | null,
+  );
+}
 const isConnected = computed(
   () => Boolean(activeTab.value?.sessionId && activeTab.value.state === "connected"),
 );
@@ -220,6 +285,18 @@ function hostSessionState(hostId: string): string | null {
     return "connecting";
   }
   return null;
+}
+
+function hostProxyInfo(host: HostConfig): { label: string; title: string } | null {
+  const proxy = parseProxyConfig(host.proxyJson);
+  if (!proxy) {
+    return null;
+  }
+  const kindLabel = proxy.kind === "socks5" ? "SOCKS5" : "HTTP";
+  return {
+    label: "代理",
+    title: `${kindLabel} 代理：${proxy.host}:${proxy.port}`,
+  };
 }
 
 function meterLevel(value: number): string | undefined {
@@ -426,6 +503,7 @@ function meterLevel(value: number): string | undefined {
               v-for="host in hostsInGroup(group.id)"
               :key="host.id"
               class="host-row"
+              @contextmenu="openHostContextMenu($event, host)"
             >
               <button
                 type="button"
@@ -455,6 +533,14 @@ function meterLevel(value: number): string | undefined {
                     >
                       <Waypoints />
                       跳板
+                    </span>
+                    <span
+                      v-if="hostProxyInfo(host)"
+                      class="badge proxy-badge"
+                      :title="hostProxyInfo(host)?.title"
+                    >
+                      <Globe />
+                      {{ hostProxyInfo(host)?.label }}
                     </span>
                   </span>
                   <span class="host-sub">
@@ -496,7 +582,12 @@ function meterLevel(value: number): string | undefined {
             <span class="group-count">{{ ungroupedHosts.length }}</span>
           </div>
           <ul class="host-list">
-            <li v-for="host in ungroupedHosts" :key="host.id" class="host-row">
+            <li
+              v-for="host in ungroupedHosts"
+              :key="host.id"
+              class="host-row"
+              @contextmenu="openHostContextMenu($event, host)"
+            >
               <button
                 type="button"
                 class="host-main-btn"
@@ -525,6 +616,14 @@ function meterLevel(value: number): string | undefined {
                     >
                       <Waypoints />
                       跳板
+                    </span>
+                    <span
+                      v-if="hostProxyInfo(host)"
+                      class="badge proxy-badge"
+                      :title="hostProxyInfo(host)?.title"
+                    >
+                      <Globe />
+                      {{ hostProxyInfo(host)?.label }}
                     </span>
                   </span>
                   <span class="host-sub">
@@ -691,6 +790,8 @@ function meterLevel(value: number): string | undefined {
         设置
       </button>
     </footer>
+
+    <ContextMenu ref="hostMenuRef" aria-label="主机快捷操作菜单" />
   </aside>
 </template>
 
@@ -1024,6 +1125,14 @@ function meterLevel(value: number): string | undefined {
   border-color: transparent;
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.proxy-badge {
+  height: 16px;
+  padding: 0 5px;
+  border-color: transparent;
+  background: var(--info-bg, var(--bg-active));
+  color: var(--info, var(--text-secondary));
 }
 
 .host-sub {

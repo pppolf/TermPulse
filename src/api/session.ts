@@ -58,6 +58,13 @@ export async function sessionHostKeyDecision(
   await invoke("session_hostkey_decision", { challengeId, decision });
 }
 
+export async function sessionAuthReply(
+  challengeId: string,
+  answers: string[] | null,
+): Promise<void> {
+  await invoke("session_auth_reply", { challengeId, answers });
+}
+
 export async function sessionInput(
   sessionId: string,
   bytes: number[],

@@ -379,7 +379,35 @@ pub trait SecretStore: Send + Sync {
     - 补全升级为 **Agent TUI 风格悬浮下拉选项框**（`TuiCompletionMenu.vue`），同时支持底部命令栏向上弹出与**终端内输入时光标实时跟随弹出**（`inlineTracker.ts`，密码提示行自动静默，`Tab` 补全不自动执行）。
     - 侧边栏新增 **服务器实时性能与后台服务监控**（`crates/ssh-core/src/telemetry/mod.rs` + `ServerMonitorPanel.vue`）：经独立 SSH `exec` 通道采集 CPU%、Load Avg、内存/Swap、磁盘、网络实时吞吐及 systemd / OpenRC / 后台进程服务列表，支持服务筛选与一键填状态/日志命令到命令栏。
   - **三端 CI 与自动化发布**：已添加 `.github/workflows/ci-desktop.yml`（Win/Mac/Linux 三端 clippy + 单元测试 + Linux Docker SSH/ProxyJump/SFTP 实时集成测试）与 `.github/workflows/release-desktop.yml`（自动产出 Windows NSIS/MSI、macOS Apple Silicon & Intel `.dmg`、Linux `.deb`/`.AppImage`），并补齐跨平台 `tests/docker/init-test-keys.sh` 与 `README.md`。
-  - **DoD 验证通过**：Vitest **70/70** 通过（含 64 个补全/词法/内联 TUI 边界用例）、`vue-tsc --noEmit && vite build` 通过、`cargo clippy --workspace --all-targets -- -D warnings` 零警告、`cargo test --workspace` **24/24** 通过（含 live Docker ProxyJump 与 live Telemetry 集成测试），产出 Windows 独立程序 `target/release/ssh-work.exe` 与 NSIS 安装包 `target/release/bundle/nsis/SSHWork_0.1.0_x64-setup.exe`。
+  - **DoD 验证通过**：Vitest **70/70** 通过（含 64 个补全/词法/内联 TUI 边界用例）、`vue-tsc --noEmit && vite build` 通过、`cargo clippy --workspace --all-targets -- -D warnings` 零警告、`cargo test --workspace` **24/24** 通过（含 live Docker ProxyJump 与 live Telemetry 集成测试），正式发布 `TermPulse v1.0.0` 三端安装包与云端更新站。
+- [x] **P4-4 `v1.0.1` 桌面安全加固与高频交互补齐**
+  - **安全加固**：
+    - `crates/ssh-core` 与 `src-tauri` 补齐多轮 RFC 4256 交互式 `keyboard-interactive` / 2FA（OTP/PAM/partial-success）认证闭环（`AuthPrompter` + `TerminalEvent::AuthPrompt` + `session_auth_reply` + `KbdInteractiveModal.vue`），凭据库新增 `keyboard_interactive` 类型；
+    - 升级 `HybridSecretStore` 为 OS Keyring 探测 + 用户主密码保护的 `ManagedVaultSecretStore`（不再使用固定路径密钥创建新回退保险库，支持 `VAULT_LOCKED` 拦截、锁定/解锁/修改主密码及旧版 `vault.enc` 迁移，`VaultUnlockModal.vue`）；
+    - 新增 `known_hosts` 指纹管理 API 与 `KnownHostsModal.vue`（检索、复制 SHA256 指纹、单条删除与清空）。
+  - **高频桌面体验**：
+    - 基于原生 Popover + `focusgroup` + CSS Anchor Positioning 打造通用 `ContextMenu.vue`，全面接入终端（复制/粘贴/全选/搜索/清屏/导出 `.log` 会话日志）与 SFTP 文件面板（编辑/下载/复制路径/填入命令栏/`chmod`/重命名/删除/新建/上传）；
+    - 新增 SFTP `sftp_chmod` 与 `ChmodModal.vue`（Owner/Group/Other `rwx` 矩阵与八进制双向同步）；
+    - 终端补齐 `Ctrl+Shift+C`/`V`、可选“选中自动复制”与“右键快捷复制/粘贴”偏好设置；
+    - `~/.ssh/config` 导入器升级支持 `ProxyJump` 自动关联 `jump_host_id` 与带防环路保护的 `Include` 通配符展开。
+
+### Phase 4.5：`v1.1.0` 桌面端生产力进阶（下一阶段主线）
+- [x] **P4.5-1 巨型组件拆分与重构**
+  - `crates/ssh-core/src/sftp/` 拆分为 `mod.rs`、`meta.rs`、`transfer.rs`、`editor.rs` 四个独立子模块；
+  - `FilePanel.vue` 拆出 `src/utils/sftpFormat.ts` 与 `src/components/sftp/TransferQueuePanel.vue`（减少 460+ 行）；
+  - `App.vue` 抽离 `src/composables/useSessionManager.ts` 与 `src/components/terminal/SplitWorkspace.vue`（减少 300+ 行）。
+- [x] **P4.5-2 终端分屏（Split Panes）与多窗格广播输入**
+  - 新增纯函数分屏二叉树布局引擎 `src/utils/paneTree.ts` + Vitest 单元测试；升级 `src/stores/sessions.ts` 支持 `WorkspaceGroup`（最多 8 窗格/工作区、拖拽与键盘可调分隔条、单窗格缩放、几何相邻焦点切换）；
+  - `SplitWorkspace.vue` 采用扁平挂载 `<TerminalView>` + 百分比几何定位，分屏/合屏/缩放全程零 xterm 滚动缓冲丢失，且仅对当前焦点窗格按需启用 WebGL；
+  - 支持多窗格 **广播输入（Broadcast Input）**，自动跳过断开窗格及处于全屏程序（`vim`/`top`/`htop`）的非当前焦点窗格；支持终端右键、工具栏、快捷键（`Ctrl/Cmd+Shift+D/E/B/Z`、`Alt+方向键`）以及左侧主机列表右键将不同服务器直接打开到分屏。
+- [x] **P4.5-3 SSH 端口转发可视化管理（`-L` / `-R` / `-D`）与 `proxy_json`（SOCKS5 / HTTP 代理）直连**
+  - **SOCKS5 / HTTP CONNECT 代理隧道（零新增依赖）**：新增 `crates/ssh-core/src/ssh/proxy.rs` 实现 RFC 1928/1929 SOCKS5（无鉴权 / 用户名密码，IPv4/IPv6/域名）与 HTTP/1.1 `CONNECT`（Basic 鉴权、逐字节读响应头防止吞掉 SSH Banner），同时支持直连目标主机与跳板机链首跳；代理密码独立加密存于 `SecretStore`（`proxy:{host_id}`），`hosts.proxy_json` 零明文落盘；
+  - **三模端口转发引擎与规则持久化**：新增 `crates/ssh-core/src/ssh/forward.rs`（`PortForwardManager` + `RemoteForwardRegistry` 接入 `SshClientHandler::server_channel_open_forwarded_tcpip`）完整支持 Local (`-L`)、Remote (`-R`) 与 Dynamic SOCKS5 (`-D`) 隧道、连接数/收发字节实时统计、会话断开自动清理零端口泄漏；新增 `migrations/0002_port_forwards.sql`（`port_forward_rules` 表级联删除 + 加密配置包导入导出 + 会话建立自动拉起 `auto_start` 规则）；
+  - **可视化 UI 工作台**：`HostEditorModal.vue` 集成 SOCKS5 / HTTP(S) 代理配置，`HostSidebar.vue` 新增 `代理` 徽章与主机右键「端口转发规则…」入口；新增 `PortForwardsModal.vue`（活动隧道实时监控、一键复制监听地址、保存规则 CRUD、临时启动/保存并启动/自动启动）并接入终端工具栏活动计数徽章与右键菜单。
+- [x] **P4.5-4 SFTP 大文件断点续传、批量操作与 CodeMirror 6 语法高亮编辑器**
+  - **SFTP 单文件断点续传（AC-07 零破坏）**：`crates/ssh-core/src/sftp/transfer.rs` 新增 `TransferSignal`、`upload_file_resumable` / `download_file_resumable` 与确定性指纹 `.part`（基于 `(direction, local_path, remote_path, total_bytes, source_mtime)` 哈希防源文件变更误续传）+ `AsyncSeek` 字节偏移续传；暂停或网络中断保留分片支持一键续传，显式取消严格清理 `.part`；`src-tauri` 暴露 `sftp_pause_transfer` 与 `sftp_discard_partial`；前端 `TransferQueuePanel.vue` 与 `transfers.ts` 支持暂停、续传、分片清理与续传增量速率计算。
+  - **SFTP 多选与批量操作**：`FilePanel.vue` 新增表头/行复选框、`Shift+点击` 区间选择、`Ctrl+A`/`Esc` 快捷键、上下文批量操作栏及多选右键菜单，支持一键批量下载到指定本地目录、批量修改权限（`ChmodModal.vue` 升级多目标批处理）与批量删除二次确认。
+  - **按需动态加载 CodeMirror 6 远程编辑器**：新增 `src/utils/editorLanguages.ts`（含单元测试，自动识别 Nginx / Dockerfile / systemd / `.env` / Shell / YAML / JSON / TOML / TS / Python / Rust / Go / SQL / HTML / CSS / Markdown / Diff 等 19 种模式）与 `CodeMirrorSurface.vue`（经 `defineAsyncComponent` + 语言包动态 `import()` 独立分包零主包膨胀），集成行号、代码折叠、括号匹配、`Ctrl+F` 查找替换、`Ctrl+S` 原子保存与明暗主题联动。
 
 ### Phase 5：移动端适配与内测发布（Android & iOS，预计 4–6 周）
 - [ ] **P5-1 移动端触屏界面与布局**

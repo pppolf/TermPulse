@@ -71,11 +71,17 @@ pub enum CoreError {
     #[error("file transfer cancelled")]
     TransferCancelled,
 
+    #[error("file transfer paused")]
+    TransferPaused,
+
     #[error("database error: {0}")]
     Database(String),
 
     #[error("secret store error: {0}")]
     SecretStore(String),
+
+    #[error("encrypted vault is locked; please unlock with your master passphrase")]
+    VaultLocked,
 
     #[error("crypto error: {0}")]
     Crypto(String),
@@ -114,8 +120,10 @@ impl From<&CoreError> for ErrorPayload {
             CoreError::SftpAtomicReplaceUnsupported { .. } => "SFTP_ATOMIC_REPLACE_UNSUPPORTED",
             CoreError::SftpFailed(_) => "SFTP_FAILED",
             CoreError::TransferCancelled => "TRANSFER_CANCELLED",
+            CoreError::TransferPaused => "TRANSFER_PAUSED",
             CoreError::Database(_) => "DATABASE_ERROR",
             CoreError::SecretStore(_) => "SECRET_STORE_ERROR",
+            CoreError::VaultLocked => "VAULT_LOCKED",
             CoreError::Crypto(_) => "CRYPTO_ERROR",
             CoreError::ConfigImport(_) => "CONFIG_IMPORT_ERROR",
             CoreError::Io(_) => "IO_ERROR",

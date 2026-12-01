@@ -32,10 +32,10 @@
 
 ## 核心特性
 
-### 1. 高性能多标签终端与现代桌面 UI
+### 1. 高性能多标签、分屏与广播终端
 - **原生级视觉体验**：支持 **深色 / 浅色 / 跟随系统** 外观一键切换，内置 `Inter Variable` 与 `JetBrains Mono Variable` 字体、`@lucide/vue` 线性图标与 5 套终端配色主题（Slate / Dracula / Nord / One Dark / Solarized Light）。
-- **流畅渲染**：基于 `@xterm/xterm 6` + `Fit` + `Unicode11` + 终端内搜索（`Ctrl/Cmd + F`）+ **按需 WebGL GPU 加速**（仅激活标签启用，隐藏或 GPU 丢失自动回退 DOM）。
-- **协议级防刷屏卡死**：Rust 侧 16ms/32KB 输出合并 + 256KB/64KB 高低水位背压流控与独立写队列，海量日志刷屏下 `Ctrl+C` 响应 `< 1s`。
+- **终端分屏（Split Panes）与安全广播输入**：支持递归二叉树左右/上下自由分屏（每工作区最多 8 窗格、可拖拽/键盘调节分隔条、单窗格缩放、几何方向焦点切换，分合屏全程零缓冲丢失）与 **多窗格广播输入**（自动保护跳过处于 `vim`/`top` 等全屏程序的非焦点窗格）；支持应用内终端右键快捷菜单、选中复制/右键粘贴偏好与 `.log` 会话日志导出。
+- **流畅渲染与协议级背压**：基于 `@xterm/xterm 6` + `Fit` + `Unicode11` + 终端内搜索（`Ctrl/Cmd + F`）+ **按需 WebGL GPU 加速**（仅焦点窗格启用，隐藏或 GPU 丢失自动回退 DOM）；Rust 侧 16ms/32KB 输出合并 + 256KB/64KB 高低水位背压与独立写队列，海量刷屏下 `Ctrl+C` 响应 `< 1s`。
 - **防误操作护栏**：多行粘贴安全确认弹窗、Alternate Screen（`vim` / `top` / `htop`）防误填锁定、屏蔽桌面 WebView 误触刷新与右键浏览器菜单。
 
 ### 2. Agent-TUI 风格智能补全（补全与执行严格解耦）
@@ -54,19 +54,20 @@
   - **核心指标**：CPU 使用率（`/proc/stat` 双采样差值精确计算）、Load Average、内存 / Swap、各挂载点磁盘占用、网卡实时 Rx/Tx 吞吐速率；
   - **后台运行服务**：自动识别 `systemd`（`systemctl`）→ Alpine OpenRC → 容器 `ps` 进程回退，支持关键字过滤并一键将 `systemctl status` / `journalctl` / `ps` 安全填入命令栏。
 
-### 4. 高速双通道 SFTP 与在线文件编辑器
-- **双通道隔离**：单条 SSH 连接内分离 `SFTP-Meta`（目录浏览与补全）与 `SFTP-Transfer`（256 KiB 分片、16 并发读写包），大文件传输不阻塞命令补全。
-- **并发目录传输**：支持原生文件/目录拖放与 **6 路并发递归上传/下载**，预扫描实时汇报总文件数、总字节数、当前文件与传输速率。
-- **原子覆盖保护**：覆盖已有文件先写入 `.termpulse.<uuid>.part` 临时文件并保留 POSIX 权限，完成后通过 `posix-rename@openssh.com` 原子替换；取消或断网自动清理临时文件，不破坏原文件。
+### 4. 高速双通道 SFTP、断点续传与 CodeMirror 6 在线编辑器
+- **双通道隔离与并发目录传输**：单条 SSH 连接内分离 `SFTP-Meta`（目录浏览与补全）与 `SFTP-Transfer`（256 KiB 分片、16 并发读写包），支持原生拖放与 **6 路并发递归上传/下载**，大文件传输不阻塞命令补全。
+- **大文件暂停/断点续传与原子覆盖保护**：单文件上传/下载支持暂停与断线续传（基于源文件大小+修改时间指纹生成确定性 `.part` 防错位续传），显式取消立即清理 `.part` 不破坏原文件；覆盖已有文件通过 `posix-rename@openssh.com` 原子替换并保留 POSIX 权限。
+- **多选批量操作与权限管理**：支持复选框多选（`Shift+点击` 区间选择、`Ctrl+A` 全选）、右键快捷菜单、**批量下载 / 批量 `chmod` / 批量删除**，以及可视化 `rwx` + 八进制双向权限编辑器。
 - **终端目录自动跟随**：被动 3 级路径感知（OSC 7 → OSC 0/2 标题 → Bash/Zsh/CentOS 提示符行），在终端执行 `cd` 后文件面板自动切换至对应目录。
-- **内置在线远程编辑器**：双击或点击编辑文本文件（2 MiB / 二进制安全护栏），支持行号槽、自动换行、字号调节、新建文件与 `Ctrl/Cmd + S` 原子保存上传。
+- **CodeMirror 6 语法高亮远程编辑器**：按需动态分包加载，自动识别 Shell / Nginx / Dockerfile / YAML / JSON / TOML / INI(`.env`/systemd) / TS / Python / Rust / Go / SQL / HTML / CSS / Markdown / Diff 等 19 种模式，支持 `Ctrl/Cmd + F` 查找替换、代码折叠、括号匹配、明暗主题同步与 `Ctrl/Cmd + S` 原子保存上传。
 - **可调布局**：上下拖拽分隔条自由调整文件面板高度（`180px` – `78%`），双击或点击按钮一键最大化工作区。
 
-### 5. 零明文安全模型与多级跳板机
-- **TOFU + 指纹变更硬阻断**：首次连接在发送任何凭据前展示服务端 SHA256 主机密钥指纹；服务端密钥变化立即阻断认证并高亮对比新旧指纹。
-- **零明文落盘**：密码、私钥 PEM、口令仅存于系统安全存储（Windows Credential Manager / macOS Keychain / Linux Secret Service，无桌面 Keyring 时自动回退 Argon2id + AES-256-GCM 加密保险库 `vault.enc`），内存敏感数据经 `Zeroizing` 擦除。
-- **全形态认证**：支持密码、Keyboard-Interactive、私钥（Ed25519 / ECDSA / RSA）、本机 SSH Agent、主机内联配置与连接时交互认证框；支持导入 `~/.ssh/config` 与加密配置包导入导出。
-- **多级链式 ProxyJump**：支持最多 5 跳链路跳转、循环依赖检测与逐跳主机密钥核验。
+### 5. 零明文安全模型、端口转发与多级代理
+- **TOFU + 指纹变更硬阻断 + `known_hosts` 管理**：首次连接在发送任何凭据前展示服务端 SHA256 主机密钥指纹；密钥变更立即硬阻断认证并对比新旧指纹；设置内提供 `known_hosts` 检索、复制与删除管理。
+- **零明文落盘与主密码保险库**：密码、私钥 PEM、口令与代理密码仅存于系统安全存储（Windows Credential Manager / macOS Keychain / Linux Secret Service）；无桌面 Keyring 时自动启用用户主密码保护的 Argon2id + AES-256-GCM 加密保险库（`vault.enc`），内存敏感数据经 `Zeroizing` 擦除。
+- **全形态认证（含交互式 2FA）**：支持密码、RFC 4256 多轮 `keyboard-interactive` / 2FA（OTP / PAM / partial-success）、私钥（Ed25519 / ECDSA / RSA）、本机 SSH Agent、主机内联配置与连接时交互认证框；支持 `~/.ssh/config`（含 `ProxyJump` 自动关联与递归 `Include` 展开）与加密配置包导入导出。
+- **SSH 端口转发工作台（`-L` / `-R` / `-D`）**：可视化管理本地转发、远程转发与动态 SOCKS5 代理隧道，实时展示连接数与收发字节、一键复制监听地址、支持主机规则持久化与连接自动启动，断线自动释放端口。
+- **多级 ProxyJump 与 SOCKS5 / HTTP 代理直连**：支持最多 5 跳链式跳板机（防环路、逐跳验指纹）与经 SOCKS5 / HTTP `CONNECT` 代理直连 SSH 或跳板机首跳。
 
 ---
 
@@ -98,6 +99,10 @@ TermPulse 内置基于 `tauri-plugin-updater` 的签名自动更新：
 | --- | --- | --- |
 | 打开 / 聚焦底部命令栏 | `Ctrl + /` | `Cmd + /` |
 | 终端内搜索 | `Ctrl + F` | `Cmd + F` |
+| 终端复制 / 粘贴 | `Ctrl + Shift + C` / `V` | `Cmd + C` / `V` |
+| 向右分屏 / 向下分屏 | `Ctrl + Shift + D` / `E` | `Cmd + Shift + D` / `E` |
+| 切换多窗格广播输入 / 缩放当前窗格 | `Ctrl + Shift + B` / `Z` | `Cmd + Shift + B` / `Z` |
+| 分屏窗格方向焦点切换 | `Alt + 方向键` | `Option + 方向键` |
 | 快速新建连接标签 | `Ctrl + Shift + T` | `Cmd + T` |
 | 关闭当前标签（不抢占 Shell `Ctrl+W`） | `Ctrl + Shift + W` | `Cmd + W` |
 | 切换第 1–9 个标签 | `Alt + 1..9` | `Cmd + 1..9` |
@@ -198,7 +203,7 @@ cargo test --workspace
 ## 路线图
 
 - [x] **v1.0.0 — 桌面三端正式版**（Windows / macOS / Linux、Agent-TUI 补全、实时监控、高速 SFTP & 在线编辑、ProxyJump、签名自动更新）
-- [ ] **v1.1+ — 桌面体验增强**（终端分屏 Split Panes、SSH 端口转发可视化管理、应用内右键快捷菜单、SFTP 断点续传）
+- [x] **v1.1.0 — 桌面端安全加固与生产力进阶**（交互式 2FA、主密码保险库、`known_hosts` 管理、应用内右键菜单、终端分屏与安全广播输入、SSH `-L`/`-R`/`-D` 端口转发与 SOCKS5/HTTP 代理直连、SFTP 断点续传/批量操作/`chmod` 与 CodeMirror 6 语法高亮编辑器）
 - [ ] **v2.0 — 移动端支持**（Android / iOS 触屏终端与快捷辅助键，规划见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)）
 
 ---

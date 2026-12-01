@@ -9,6 +9,7 @@ pub mod ssh;
 pub mod telemetry;
 
 pub const INIT_MIGRATION_SQL: &str = include_str!("../migrations/0001_init.sql");
+pub const PORT_FORWARDS_MIGRATION_SQL: &str = include_str!("../migrations/0002_port_forwards.sql");
 
 /// Returns the version of the platform-independent SSH core library.
 pub fn core_version() -> &'static str {
