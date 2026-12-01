@@ -1,7 +1,7 @@
 {
   "name": "termpulse",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Cross-platform SSH terminal, live server monitor, Agent-TUI command completion, and SFTP workspace built with Tauri 2, Vue 3, and Rust.",
   "license": "MIT",
   "repository": {

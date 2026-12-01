@@ -4,6 +4,14 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-01
+
+Android in-app APK auto-updater release.
+
+### Android Auto-Updater
+- **Native Android APK Updater (`mobile/android/AndroidUpdater.kt`)**: Fetches `downloads.json` from the cloud mirror (with `latest.json` release-note enrichment and GitHub Releases API fallback) on a background thread, streams the ARM64 APK over allowlisted HTTPS endpoints with live download progress, verifies **SHA-256** checksums before installation, requests `REQUEST_INSTALL_PACKAGES` permission cleanly (auto-resuming installation on return from Android settings), and launches Android's PackageInstaller via `FileProvider`.
+- **Cross-Platform Updater Store & UI (`updater.ts`, `UpdateModal.vue`, `SettingsModal.vue`, `MobileTopBar.vue`)**: Routes mobile update checks away from the desktop-only `tauri-plugin-updater` plugin (fixing `Command plugin:updater|check not allowed by ACL` on Android), adds mobile update badge in `MobileTopBar`, and displays APK size, SHA-256 verification status, permission guidance, re-launch installer action, and browser download fallback in `UpdateModal`.
+
 ## [1.1.1] - 2026-12-01
 
 Android mobile layout adaptation & native WebView edge-to-edge fix release (plus signed ARM64 APK bundled with full desktop builds).

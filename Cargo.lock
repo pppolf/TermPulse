@@ -5041,7 +5041,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -5703,7 +5703,7 @@ dependencies = [
 
 [[package]]
 name = "termpulse"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "serde",
  "serde_json",
