@@ -6,7 +6,7 @@
     <title>TermPulse — 跨平台开源 SSH 终端与实时服务器监控下载</title>
     <meta
       name="description"
-      content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与云端自动更新。"
+      content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、多窗格分屏与广播、SSH 端口转发、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与云端自动更新。"
     />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="stylesheet" href="./styles.css" />
@@ -98,7 +98,7 @@
           <article class="download-card" data-platform="windows">
             <div class="card-top">
               <span class="os-tile" aria-hidden="true">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M3 5.55 10.64 4.5v7.1H3V5.55Zm8.55-1.18L21 3v8.6h-9.45V4.37ZM3 12.45h7.64v7.1L3 18.5v-6.05Zm8.55 0H21V21l-9.45-1.35v-7.2Z" />
                 </svg>
               </span>
@@ -112,27 +112,31 @@
 
             <footer class="card-actions">
               <a class="dl-btn is-primary" data-asset="windows-nsis" href="#download" aria-disabled="true">
-                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span class="dl-label">下载 Windows 安装包</span>
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">下载 EXE 安装包</span>
+                </span>
                 <span class="dl-ver" data-ver-tag>v1.1.0</span>
               </a>
               <a class="dl-btn is-secondary" data-asset="windows-msi" href="#download" aria-disabled="true">
-                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span class="dl-label">下载 MSI 企业安装包</span>
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">MSI 企业安装包</span>
+                </span>
                 <span class="dl-ver" data-ver-tag>v1.1.0</span>
               </a>
             </footer>
 
             <p class="card-note">
-              推荐标准 NSIS 安装包（<span data-size="windows-nsis">约 8 MB</span>），支持应用内云端自动更新。
+              推荐标准 NSIS 安装包（<span data-size="windows-nsis">约 6 MB</span>），支持应用内云端自动更新。
             </p>
           </article>
 
@@ -140,7 +144,7 @@
           <article class="download-card" data-platform="macos">
             <div class="card-top">
               <span class="os-tile" aria-hidden="true">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M16.365 12.69c-.022-2.203 1.797-3.264 1.879-3.314-1.028-1.503-2.624-1.703-3.188-1.725-1.344-.137-2.642.801-3.326.801-.694 0-1.747-.783-2.88-.761-1.464.022-2.829.865-3.58 2.182-1.544 2.677-.393 6.622 1.092 8.786.736 1.057 1.602 2.24 2.737 2.198 1.106-.044 1.52-.706 2.854-.706 1.324 0 1.705.706 2.864.684 1.19-.021 1.937-1.07 2.656-2.132.852-1.236 1.197-2.444 1.215-2.507-.028-.011-2.304-.883-2.323-3.506ZM14.2 6.266c.604-.744 1.015-1.766.902-2.796-.872.036-1.954.593-2.578 1.32-.552.641-1.044 1.688-.916 2.69.974.075 1.976-.49 2.592-1.214Z" />
                 </svg>
               </span>
@@ -154,27 +158,31 @@
 
             <footer class="card-actions">
               <a class="dl-btn is-primary" data-asset="macos-arm64" href="#download" aria-disabled="true">
-                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span class="dl-label">下载 Apple 芯片版</span>
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">Apple 芯片版 (M1–M4)</span>
+                </span>
                 <span class="dl-ver" data-ver-tag>v1.1.0</span>
               </a>
-              <a class="dl-btn is-primary" data-asset="macos-x64" href="#download" aria-disabled="true">
-                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span class="dl-label">下载 Intel 芯片版</span>
+              <a class="dl-btn is-secondary" data-asset="macos-x64" href="#download" aria-disabled="true">
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">Intel 芯片版 (x64)</span>
+                </span>
                 <span class="dl-ver" data-ver-tag>v1.1.0</span>
               </a>
             </footer>
 
             <p class="card-note">
-              请按你的 Mac 芯片类型选择（M1–M4 选 Apple 芯片版，老款选 Intel 版）。
+              M1–M4 芯片选 Apple 版，老款机型选 Intel 版，均支持应用内自动更新。
             </p>
           </article>
 
@@ -182,7 +190,7 @@
           <article class="download-card" data-platform="linux">
             <div class="card-top">
               <span class="os-tile" aria-hidden="true">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="4" width="18" height="16" rx="3" />
                   <path d="m7 10 3 2.5L7 15" />
                   <line x1="13" y1="15" x2="17" y2="15" />
@@ -198,27 +206,31 @@
 
             <footer class="card-actions">
               <a class="dl-btn is-primary" data-asset="linux-appimage" href="#download" aria-disabled="true">
-                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span class="dl-label">下载 AppImage 通用版</span>
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">AppImage 通用版</span>
+                </span>
                 <span class="dl-ver" data-ver-tag>v1.1.0</span>
               </a>
               <a class="dl-btn is-secondary" data-asset="linux-deb" href="#download" aria-disabled="true">
-                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span class="dl-label">下载 DEB 安装包</span>
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">DEB 安装包</span>
+                </span>
                 <span class="dl-ver" data-ver-tag>v1.1.0</span>
               </a>
             </footer>
 
             <p class="card-note">
-              AppImage 赋予可执行权限即可运行，支持应用内云端自动更新。
+              AppImage 赋权即可运行并支持自动更新；Debian / Ubuntu 亦可选 DEB 包。
             </p>
           </article>
         </div>
@@ -226,7 +238,7 @@
         <ol class="steps-strip" aria-label="快速上手步骤">
           <li><span>01</span> 下载并安装客户端</li>
           <li><span>02</span> 添加主机或导入 <code>~/.ssh/config</code></li>
-          <li><span>03</span> 终端、实时监控与 SFTP 一站式管理</li>
+          <li><span>03</span> 终端分屏、端口转发与 SFTP 一站式管理</li>
         </ol>
 
         <p class="auto-update-tip">
@@ -247,27 +259,27 @@
 
         <div class="feature-grid">
           <article class="feature-card">
-            <h3>Agent-TUI 智能命令补全</h3>
+            <h3>多窗格分屏、广播与 Agent-TUI 智能补全</h3>
             <p>
-              终端光标处与底部命令栏双入口统一 TUI 下拉菜单，融合 22 个内置运维规则、脱敏历史、收藏片段与实时 SFTP 路径，补全与执行严格解耦，绝不误发回车。
+              支持最多 8 窗格自由分屏与安全广播输入（自动跳过 <code>vim</code>/<code>top</code> 全屏窗格），终端光标与底部命令栏双入口统一 TUI 补全，补全与执行严格解耦。
             </p>
           </article>
           <article class="feature-card">
-            <h3>侧边栏实时服务器脉搏</h3>
+            <h3>侧边栏实时服务器脉搏与端口转发</h3>
             <p>
-              通过独立 SSH <code>exec</code> 通道零干扰采集 CPU、负载、内存/Swap、各挂载点磁盘、网络吞吐与 <code>systemd</code>/容器后台服务列表，一键复制 IP。
+              经独立 SSH <code>exec</code> 通道零干扰采集 CPU、内存、磁盘、网络与 <code>systemd</code>/容器服务；内置 <code>-L</code> / <code>-R</code> / <code>-D</code> 端口转发工作台与 SOCKS5 / HTTP 代理直连。
             </p>
           </article>
           <article class="feature-card">
-            <h3>高速 SFTP 与在线文件编辑</h3>
+            <h3>高速 SFTP、断点续传与 CodeMirror 6 编辑器</h3>
             <p>
-              6 路并发递归上传/下载、终端 <code>cd</code> 自动同步目录、<code>.part</code> 原子覆盖防损坏；双击远程配置文件即可在线编辑并 <code>Ctrl/Cmd + S</code> 原子保存。
+              6 路并发传输、单文件暂停/断点续传、多选批量下载/改权/删除与 <code>cd</code> 自动同步目录；内置 CodeMirror 6 语法高亮编辑器（19 种运维与编程语言，<code>Ctrl/Cmd + S</code> 原子保存）。
             </p>
           </article>
           <article class="feature-card">
-            <h3>零明文安全与多级跳板机</h3>
+            <h3>零明文安全模型与多级跳板机</h3>
             <p>
-              严格 TOFU 与主机密钥变更硬阻断；凭据仅存系统安全存储或 Argon2id + AES-256-GCM 加密保险库，支持本机 SSH Agent 与最多 5 跳链式 ProxyJump。
+              严格 TOFU、密钥变更硬阻断与 <code>known_hosts</code> 管理；支持多轮 2FA（OTP/PAM）、本机 SSH Agent、主密码加密保险库与最多 5 跳链式 ProxyJump。
             </p>
           </article>
         </div>

@@ -211,10 +211,10 @@ function applyReleaseData(data) {
       btn.removeAttribute("aria-disabled");
       const sizeText = formatBytes(item.size);
       if (verEl) {
-        verEl.textContent = sizeText ? `${tag} · ${sizeText}` : tag;
+        verEl.textContent = sizeText || tag;
       }
       if (sizeText) {
-        btn.title = `${item.name} (${sizeText})`;
+        btn.title = `${item.name} (${tag} · ${sizeText})`;
       }
       readyCount += 1;
     } else {
@@ -224,7 +224,7 @@ function applyReleaseData(data) {
       btn.removeAttribute("download");
       btn.setAttribute("aria-disabled", "true");
       if (verEl) {
-        verEl.textContent = "构建同步中";
+        verEl.textContent = "构建中";
       }
       btn.title = "该平台安装包正在构建同步中，点击可前往 GitHub Releases 查看";
     }
