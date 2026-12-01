@@ -6,8 +6,10 @@ import {
   CircleCheck,
   CloudDownload,
   Download,
+  ExternalLink,
   LoaderCircle,
   RotateCw,
+  ShieldAlert,
   X,
 } from "@lucide/vue";
 import { useUpdaterStore } from "@/stores/updater";
@@ -43,13 +45,17 @@ function formatBytes(bytes: number): string {
 
 const progressText = computed(() => {
   if (updater.status === "downloading") {
+    const verb = updater.isMobileUpdater ? "正在下载安装包" : "正在下载并校验签名";
     if (updater.totalBytes && updater.progressPercent !== null) {
-      return `正在下载并校验签名 · ${updater.progressPercent}% (${formatBytes(updater.downloadedBytes)} / ${formatBytes(updater.totalBytes)})`;
+      return `${verb} · ${updater.progressPercent}% (${formatBytes(updater.downloadedBytes)} / ${formatBytes(updater.totalBytes)})`;
     }
     if (updater.downloadedBytes > 0) {
       return `正在下载更新包 · 已接收 ${formatBytes(updater.downloadedBytes)}…`;
     }
     return "正在连接云端更新源…";
+  }
+  if (updater.status === "verifying") {
+    return "下载完成，正在校验安装包 SHA-256…";
   }
   if (updater.status === "installing") {
     return "下载完成，正在校验签名并安装更新…";
@@ -58,6 +64,22 @@ const progressText = computed(() => {
     return "更新已安装完成，正在重启 TermPulse…";
   }
   return "";
+});
+
+const primaryButtonLabel = computed(() => {
+  if (updater.isMobileUpdater) {
+    if (!updater.hasNativeAndroidInstaller) {
+      return "前往浏览器下载";
+    }
+    if (updater.status === "verifying") {
+      return "正在校验…";
+    }
+    if (updater.isBusy) {
+      return "正在下载…";
+    }
+    return "立即下载并安装";
+  }
+  return updater.isBusy ? "正在更新…" : "立即更新并重启";
 });
 
 const statusAnnouncement = computed(() => {
@@ -120,7 +142,11 @@ function handleClose() {
       <div class="modal-heading">
         <h1 id="upd-title" class="modal-title">发现新版本</h1>
         <p class="modal-subtitle">
-          TermPulse 云端已发布更新，支持签名校验后一键自动安装
+          {{
+            updater.isMobileUpdater
+              ? "TermPulse 已发布新版 Android APK，支持应用内下载与 SHA-256 校验安装"
+              : "TermPulse 云端已发布更新，支持签名校验后一键自动安装"
+          }}
         </p>
       </div>
       <button
@@ -145,6 +171,16 @@ function handleClose() {
         <span v-if="formattedDate" class="ver-date">{{ formattedDate }}</span>
       </div>
 
+      <div v-if="updater.androidUpdate" class="apk-meta">
+        <span class="badge">Android ARM64 APK</span>
+        <span v-if="updater.androidUpdate.size" class="apk-meta-item mono">
+          {{ formatBytes(updater.androidUpdate.size) }}
+        </span>
+        <span class="apk-meta-item">
+          {{ updater.androidUpdate.sha256 ? "SHA-256 校验" : "GitHub 官方源" }}
+        </span>
+      </div>
+
       <div v-if="updater.releaseNotes" class="notes-box">
         <div class="section-title">更新内容</div>
         <pre class="notes-body">{{ updater.releaseNotes }}</pre>
@@ -153,6 +189,7 @@ function handleClose() {
       <div
         v-if="
           updater.status === 'downloading' ||
+          updater.status === 'verifying' ||
           updater.status === 'installing' ||
           updater.status === 'ready-to-restart'
         "
@@ -190,6 +227,24 @@ function handleClose() {
         {{ statusAnnouncement }}
       </p>
 
+      <p
+        v-if="updater.status === 'awaiting-permission' && updater.permissionMessage"
+        class="callout callout-warn"
+        role="status"
+      >
+        <ShieldAlert :size="15" aria-hidden="true" />
+        <span>{{ updater.permissionMessage }}</span>
+      </p>
+
+      <p
+        v-else-if="updater.status === 'installer-launched'"
+        class="callout callout-success"
+        role="status"
+      >
+        <CircleCheck :size="15" aria-hidden="true" />
+        <span>安装包已校验通过并调起系统安装器，请按系统提示完成更新；若不小心关闭了安装弹窗，可点下方按钮重新调起。</span>
+      </p>
+
       <p v-if="updater.errorMessage" class="err-msg" role="alert">
         <CircleAlert :size="14" aria-hidden="true" />
         <span>{{ updater.errorMessage }}</span>
@@ -206,6 +261,21 @@ function handleClose() {
         </button>
 
         <button
+          v-if="
+            updater.isMobileUpdater &&
+            updater.hasNativeAndroidInstaller &&
+            updater.status === 'error' &&
+            updater.androidUpdate
+          "
+          type="button"
+          class="btn"
+          @click="updater.openDownloadFallback()"
+        >
+          <ExternalLink :size="14" aria-hidden="true" />
+          浏览器下载
+        </button>
+
+        <button
           v-if="updater.status === 'ready-to-restart'"
           type="button"
           class="btn btn-primary"
@@ -214,6 +284,20 @@ function handleClose() {
         >
           <RotateCw :size="14" aria-hidden="true" />
           立即重启
+        </button>
+
+        <button
+          v-else-if="
+            updater.status === 'awaiting-permission' ||
+            updater.status === 'installer-launched'
+          "
+          type="button"
+          class="btn btn-primary"
+          autofocus
+          @click="updater.retryAndroidInstall()"
+        >
+          <Download :size="14" aria-hidden="true" />
+          重新调起安装
         </button>
 
         <button
@@ -230,8 +314,13 @@ function handleClose() {
             class="spin"
             aria-hidden="true"
           />
+          <ExternalLink
+            v-else-if="updater.isMobileUpdater && !updater.hasNativeAndroidInstaller"
+            :size="14"
+            aria-hidden="true"
+          />
           <Download v-else :size="14" aria-hidden="true" />
-          {{ updater.isBusy ? "正在更新…" : "立即更新并重启" }}
+          {{ primaryButtonLabel }}
         </button>
       </footer>
     </div>
@@ -263,6 +352,19 @@ function handleClose() {
   margin-left: auto;
   font-size: var(--fs-xs);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.apk-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.apk-meta-item {
   font-variant-numeric: tabular-nums;
 }
 

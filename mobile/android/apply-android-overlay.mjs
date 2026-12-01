@@ -48,12 +48,16 @@ function applyAndroidOverlay() {
 
   // 1b. Replace the template MainActivity with our edge-to-edge aware version
   //     (pads the WebView by system-bar / cutout / IME insets and exposes the
-  //     `TermPulseNative` JS bridge for bar colours and keyboard state).
+  //     `TermPulseNative` JS bridge for bar colours, keyboard state, and APK updates).
   fs.copyFileSync(
     path.join(__dirname, "MainActivity.kt"),
     path.join(kotlinDir, "MainActivity.kt"),
   );
-  console.log("[mobile-overlay] Installed MainActivity.kt (safe-area + keyboard insets)");
+  fs.copyFileSync(
+    path.join(__dirname, "AndroidUpdater.kt"),
+    path.join(kotlinDir, "AndroidUpdater.kt"),
+  );
+  console.log("[mobile-overlay] Installed MainActivity.kt and AndroidUpdater.kt");
 
   // 1c. Keep the @JavascriptInterface bridge methods through R8 in release builds
   const proguardPath = path.join(androidAppDir, "proguard-rules.pro");
@@ -80,6 +84,7 @@ function applyAndroidOverlay() {
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
     "android.permission.POST_NOTIFICATIONS",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.USE_BIOMETRIC",
   ];
   const missingPerms = permissions.filter((perm) => !manifest.includes(perm));

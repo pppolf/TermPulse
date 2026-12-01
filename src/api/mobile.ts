@@ -26,6 +26,16 @@ export interface TermPulseNativeBridge {
   setSystemBarTheme?(isDark: boolean, cssColor: string): void;
   getKeyboardState?(): string;
   handlesSafeArea?(): boolean;
+  supportsNativeUpdater?(): boolean;
+  checkForUpdate?(requestId: string, currentVersion: string): void;
+  downloadAndInstallUpdate?(
+    downloadUrl: string,
+    fileName: string,
+    expectedSha256: string,
+  ): void;
+  cancelUpdateDownload?(): void;
+  installPendingUpdate?(): boolean;
+  openExternalUrl?(url: string): boolean;
 }
 
 export interface NativeKeyboardState {
@@ -34,8 +44,144 @@ export interface NativeKeyboardState {
   height: number;
 }
 
+export interface AndroidUpdateMetadata {
+  downloadUrl: string;
+  fileName: string;
+  size: number | null;
+  sha256: string | null;
+  source: "mirror" | "github";
+}
+
+export type NativeUpdateEvent =
+  | {
+      type: "check_result";
+      requestId: string;
+      hasUpdate: boolean;
+      currentVersion: string;
+      version: string;
+      date: string | null;
+      notes: string | null;
+      downloadUrl: string;
+      fileName: string;
+      size: number | null;
+      sha256: string | null;
+      source: "mirror" | "github";
+    }
+  | {
+      type: "check_error";
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "download_started";
+      totalBytes: number | null;
+    }
+  | {
+      type: "download_progress";
+      downloadedBytes: number;
+      totalBytes: number | null;
+    }
+  | {
+      type: "verifying";
+    }
+  | {
+      type: "permission_required";
+      message: string;
+    }
+  | {
+      type: "installer_launched";
+    }
+  | {
+      type: "error";
+      error: string;
+    };
+
 /** Event dispatched on `window` by the Android host whenever the IME shows/hides. */
 export const NATIVE_KEYBOARD_EVENT = "termpulse:native-keyboard";
+
+/** Event dispatched on `window` by the Android host during in-app APK update steps. */
+export const NATIVE_UPDATE_EVENT = "termpulse:native-update";
+
+export const MOBILE_DOWNLOAD_PORTAL_URL = "https://yanghyy.com/termpulse/";
+export const MOBILE_CLOUD_MANIFEST_URL =
+  "https://yanghyy.com/termpulse/releases/downloads.json";
+export const MOBILE_GITHUB_LATEST_API =
+  "https://api.github.com/repos/pppolf/TermPulse/releases/latest";
+
+export function normalizeSemver(raw: string): string {
+  return raw.trim().replace(/^[vV]/, "");
+}
+
+/**
+ * Compares two semver strings (`remote > current`). Handles optional `v` prefix
+ * and considers a stable release newer than a pre-release with the same numeric core.
+ */
+export function isNewerSemver(remote: string, current: string): boolean {
+  const parseCore = (v: string): number[] => {
+    const core = normalizeSemver(v).split("-")[0]?.split("+")[0] ?? "";
+    if (!core) {
+      return [];
+    }
+    return core.split(".").map((seg) => {
+      const n = Number.parseInt(seg, 10);
+      return Number.isFinite(n) ? n : 0;
+    });
+  };
+  const rParts = parseCore(remote);
+  const cParts = parseCore(current);
+  const len = Math.max(rParts.length, cParts.length);
+  for (let i = 0; i < len; i++) {
+    const r = rParts[i] ?? 0;
+    const c = cParts[i] ?? 0;
+    if (r !== c) {
+      return r > c;
+    }
+  }
+  const rPre = normalizeSemver(remote).includes("-");
+  const cPre = normalizeSemver(current).includes("-");
+  return !rPre && cPre;
+}
+
+/** Resolves relative asset URLs from `downloads.json` against the TermPulse download site. */
+export function resolveAndroidManifestUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const cleaned = trimmed.replace(/^\.\//, "").replace(/^\/+/, "");
+  return `${MOBILE_DOWNLOAD_PORTAL_URL}${cleaned}`;
+}
+
+export function supportsAndroidNativeUpdater(): boolean {
+  const bridge = getNativeBridge();
+  try {
+    return Boolean(
+      bridge?.supportsNativeUpdater?.() &&
+        bridge.checkForUpdate &&
+        bridge.downloadAndInstallUpdate,
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function openMobileExternalUrl(url: string): boolean {
+  const bridge = getNativeBridge();
+  if (bridge?.openExternalUrl) {
+    try {
+      if (bridge.openExternalUrl(url)) {
+        return true;
+      }
+    } catch {
+      // fall through to window.open
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return true;
+  }
+  return false;
+}
 
 export function getNativeBridge(): TermPulseNativeBridge | null {
   if (typeof window === "undefined") {

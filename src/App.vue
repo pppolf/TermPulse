@@ -812,11 +812,14 @@ function openEditHostModal(host: HostConfig) {
       :active-forward-count="activeForwardCount"
       :show-vault-badge="showVaultBanner"
       :vault-legacy="Boolean(hostsStore.vault?.legacyKeyDetected)"
+      :has-update="updaterStore.hasUpdate"
+      :update-version="updaterStore.targetVersion"
       @open-session-sheet="mobileSessionSheetOpen = true"
       @quick-connect="quickConnectOpen = true"
       @reconnect="activeTab && void handleReconnectTab(activeTab)"
       @toggle-appearance="toggleAppearance"
       @open-vault="vaultOpen = true"
+      @open-update="updaterStore.openModal()"
       @open-settings="settingsOpen = true"
     />
 

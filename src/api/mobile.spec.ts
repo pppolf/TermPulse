@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { extractUploadFileName, parseNativeKeyboardState } from "./mobile";
+import {
+  extractUploadFileName,
+  isNewerSemver,
+  parseNativeKeyboardState,
+  resolveAndroidManifestUrl,
+} from "./mobile";
+
+describe("mobile updater version & manifest helpers", () => {
+  it("compares semver strings accurately with or without v prefix", () => {
+    expect(isNewerSemver("1.1.2", "1.1.1")).toBe(true);
+    expect(isNewerSemver("v1.2.0", "1.1.9")).toBe(true);
+    expect(isNewerSemver("v2.0.0", "v1.9.9")).toBe(true);
+    expect(isNewerSemver("1.1.1", "1.1.1")).toBe(false);
+    expect(isNewerSemver("1.1.0", "1.1.1")).toBe(false);
+    expect(isNewerSemver("1.2.0", "1.2.0-beta.1")).toBe(true);
+    expect(isNewerSemver("1.2.0-beta.1", "1.2.0")).toBe(false);
+  });
+
+  it("resolves relative downloads.json URLs against the download portal", () => {
+    expect(
+      resolveAndroidManifestUrl("./releases/v1.1.2/TermPulse_1.1.2_android_arm64.apk"),
+    ).toBe("https://yanghyy.com/termpulse/releases/v1.1.2/TermPulse_1.1.2_android_arm64.apk");
+    expect(
+      resolveAndroidManifestUrl("https://github.com/pppolf/TermPulse/releases/download/v1.1.2/app.apk"),
+    ).toBe("https://github.com/pppolf/TermPulse/releases/download/v1.1.2/app.apk");
+  });
+});
 
 describe("native keyboard state parsing", () => {
   it("accepts the JSON string returned by the Android bridge", () => {

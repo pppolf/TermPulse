@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import {
   ChevronDown,
+  CloudDownload,
   Lock,
   Moon,
   MoreHorizontal,
@@ -25,6 +26,8 @@ const props = defineProps<{
   activeForwardCount: number;
   showVaultBadge: boolean;
   vaultLegacy: boolean;
+  hasUpdate?: boolean;
+  updateVersion?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -33,6 +36,7 @@ const emit = defineEmits<{
   reconnect: [];
   toggleAppearance: [];
   openVault: [];
+  openUpdate: [];
   openSettings: [];
 }>();
 
@@ -121,6 +125,18 @@ const viewHeading = computed(() => {
 
     <!-- Right contextual actions -->
     <div class="mtop-actions">
+      <button
+        v-if="props.hasUpdate && props.activeView === 'hosts'"
+        type="button"
+        class="btn btn-sm mtop-update-btn"
+        :aria-label="`发现新版本 v${props.updateVersion || ''}，点击更新`"
+        :title="`发现新版本 v${props.updateVersion || ''}，点击更新`"
+        @click="emit('openUpdate')"
+      >
+        <CloudDownload aria-hidden="true" />
+        <span class="mtop-btn-label">更新</span>
+      </button>
+
       <button
         v-if="props.showVaultBadge"
         type="button"
@@ -325,6 +341,12 @@ const viewHeading = computed(() => {
   color: var(--warn);
 }
 
+.mtop-update-btn {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .mtop-reconnect {
   padding-inline: 10px;
 }
@@ -370,7 +392,8 @@ const viewHeading = computed(() => {
   }
 
   .offline-text,
-  .mtop-vault-btn .mtop-btn-label {
+  .mtop-vault-btn .mtop-btn-label,
+  .mtop-update-btn .mtop-btn-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -381,7 +404,8 @@ const viewHeading = computed(() => {
     white-space: nowrap;
   }
 
-  .mtop-vault-btn {
+  .mtop-vault-btn,
+  .mtop-update-btn {
     width: 34px;
     height: 34px;
     padding: 0;

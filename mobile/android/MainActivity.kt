@@ -35,6 +35,7 @@ class MainActivity : TauriActivity() {
   @Volatile private var imeHeightCss = 0
   private var contentView: View? = null
   private var webViewRef: WebView? = null
+  private val updater: AndroidUpdater by lazy { AndroidUpdater(this) { webViewRef } }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
@@ -76,6 +77,11 @@ class MainActivity : TauriActivity() {
     ViewCompat.requestApplyInsets(content)
 
     applyBarAppearance()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    updater.onActivityResume()
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -129,6 +135,36 @@ class MainActivity : TauriActivity() {
     /** Marker so the web layer knows the native container already handles safe-area insets. */
     @JavascriptInterface
     fun handlesSafeArea(): Boolean = true
+
+    /** Marker so the web layer knows native Android APK in-app updates are available. */
+    @JavascriptInterface
+    fun supportsNativeUpdater(): Boolean = true
+
+    /** Checks the cloud mirror (and GitHub fallback) for a newer Android ARM64 APK. */
+    @JavascriptInterface
+    fun checkForUpdate(requestId: String, currentVersion: String) {
+      updater.checkForUpdate(requestId, currentVersion)
+    }
+
+    /** Downloads the APK with progress + SHA-256 verification and launches PackageInstaller. */
+    @JavascriptInterface
+    fun downloadAndInstallUpdate(downloadUrl: String, fileName: String, expectedSha256: String) {
+      updater.downloadAndInstall(downloadUrl, fileName, expectedSha256)
+    }
+
+    /** Cancels an active APK download if one is running. */
+    @JavascriptInterface
+    fun cancelUpdateDownload() {
+      updater.cancelDownload()
+    }
+
+    /** Re-launches Android PackageInstaller for the already-downloaded APK. */
+    @JavascriptInterface
+    fun installPendingUpdate(): Boolean = updater.installPendingUpdate()
+
+    /** Opens an external https:// URL in the system browser (download fallback). */
+    @JavascriptInterface
+    fun openExternalUrl(url: String): Boolean = updater.openExternalUrl(url)
   }
 
   companion object {

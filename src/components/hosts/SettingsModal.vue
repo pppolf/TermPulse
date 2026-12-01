@@ -408,7 +408,11 @@ async function handleSave() {
               <strong class="mono">v{{ appStore.health?.coreVersion ?? "1.0.0" }}</strong>
             </span>
             <p class="field-hint">
-              自动检查云端更新源（主源：云端镜像，备用：GitHub Releases），安装前自动校验 Minisign 签名。
+              {{
+                updaterStore.isMobileUpdater
+                  ? "自动检查云端最新 Android APK（主源：云端镜像，备用：GitHub Releases），支持应用内下载、SHA-256 校验并调起系统安装。"
+                  : "自动检查云端更新源（主源：云端镜像，备用：GitHub Releases），安装前自动校验 Minisign 签名。"
+              }}
             </p>
           </div>
           <div class="update-actions">
