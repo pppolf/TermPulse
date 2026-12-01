@@ -104,16 +104,24 @@ jobs:
       - name: Wait for OpenSSH targets
         run: |
           for port in 2221 2222 2223; do
-            for i in $(seq 1 30); do
-              if nc -z 127.0.0.1 "${port}"; then
+            ready=0
+            for i in $(seq 1 40); do
+              if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/${port} && head -n1 <&3 | grep -q '^SSH-'" 2>/dev/null; then
+                echo "Port ${port} SSH banner ready"
+                ready=1
                 break
               fi
               sleep 1
             done
+            if [ "${ready}" != "1" ]; then
+              echo "Port ${port} did not become ready in time"
+              docker compose -f tests/docker/docker-compose.yml logs
+              exit 1
+            fi
           done
 
       - name: Run live SSH, ProxyJump & SFTP integration tests
-        run: cargo test -p ssh-core --tests
+        run: cargo test -p ssh-core --tests -- --nocapture
 
       - name: Tear down Docker targets
         if: always()

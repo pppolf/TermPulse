@@ -196,16 +196,23 @@ function applyReleaseData(data) {
   }
 
   const assetsMap = data.assets || {};
+  const allButtons = Array.from(document.querySelectorAll("a[data-asset]"));
   let readyCount = 0;
 
-  for (const btn of document.querySelectorAll("a[data-asset]")) {
+  for (const btn of allButtons) {
     const key = btn.dataset.asset;
     const item = key ? assetsMap[key] : null;
+    const verEl = btn.querySelector("[data-ver-tag]");
     if (item && item.url) {
       btn.href = item.url;
+      btn.removeAttribute("target");
+      btn.removeAttribute("rel");
       btn.setAttribute("download", item.name || "");
       btn.removeAttribute("aria-disabled");
       const sizeText = formatBytes(item.size);
+      if (verEl) {
+        verEl.textContent = sizeText ? `${tag} · ${sizeText}` : tag;
+      }
       if (sizeText) {
         btn.title = `${item.name} (${sizeText})`;
       }
@@ -216,6 +223,10 @@ function applyReleaseData(data) {
       btn.rel = "noopener noreferrer";
       btn.removeAttribute("download");
       btn.setAttribute("aria-disabled", "true");
+      if (verEl) {
+        verEl.textContent = "构建同步中";
+      }
+      btn.title = "该平台安装包正在构建同步中，点击可前往 GitHub Releases 查看";
     }
   }
 
@@ -255,7 +266,7 @@ function applyReleaseData(data) {
       banner.replaceChildren();
       banner.append(
         document.createTextNode(
-          `${tag} 三端安装包正在云端自动编译打包中，完成后将自动开放本站高速直链下载（无需刷新代码）。你也可以 `,
+          `${tag} 三端安装包正在云端自动编译打包中，完成后将自动开放本站高速直链下载。你也可以 `,
         ),
       );
       const link = document.createElement("a");
@@ -263,6 +274,20 @@ function applyReleaseData(data) {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = "查看实时构建进度 ↗";
+      banner.append(link);
+    } else if (readyCount < allButtons.length) {
+      banner.hidden = false;
+      banner.replaceChildren();
+      banner.append(
+        document.createTextNode(
+          `${tag} 已有 ${readyCount} 个安装包开放本站高速直链下载，其余平台正在自动构建同步中 · `,
+        ),
+      );
+      const link = document.createElement("a");
+      link.href = GITHUB_ACTIONS_PAGE;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "查看构建状态 ↗";
       banner.append(link);
     } else {
       banner.hidden = true;
