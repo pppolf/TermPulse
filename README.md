@@ -88,7 +88,32 @@
 | **Linux (x64)** | `TermPulse_*_amd64.AppImage` / `.deb` | ✅（AppImage） |
 | **Android (ARM64)** | `TermPulse_*_android_arm64.apk`（Android 10+） | ✅（应用内 APK + SHA-256 校验） |
 
-> **macOS 提示**：首次打开未公证的开源构建版本时，若系统提示“无法验证开发者”，可执行 `xattr -cr /Applications/TermPulse.app` 或在「系统设置 → 隐私与安全性」中允许打开。
+### macOS 首次启动教程
+
+开源社区版暂未购买 Apple 付费公证证书，下载打开时 macOS Gatekeeper 隔离机制会提示 **“APP 已被修改 / 已损坏，无法打开”** 或 **“无法验证开发者”**（并非安装包损坏）。按以下 3 步操作一次即可正常运行：
+
+1. **拖入「应用程序」文件夹**：双击打开 `.dmg` 后，将 `TermPulse.app` 拖进 `/Applications`（**请勿**直接在 `.dmg` 窗口内双击运行）。
+2. **打开终端解除隔离属性**：按 `⌘ Command + 空格` 搜索打开「终端（Terminal）」，执行以下命令（无报错输出即成功）：
+   ```bash
+   xattr -cr /Applications/TermPulse.app
+   ```
+3. **启动 TermPulse**：回到「应用程序」双击打开（或在终端运行 `open /Applications/TermPulse.app`），仅首次安装需执行一次。
+
+<details>
+<summary>执行后仍打不开？常见排查方案</summary>
+
+- **提示 `Permission denied`**：在命令前加 `sudo` 执行（输入 Mac 开机密码后回车，输入过程不会显示字符）：
+  ```bash
+  sudo xattr -cr /Applications/TermPulse.app
+  ```
+- **仍提示“已被修改 / 签名无效”**：执行一次本地临时重签后再打开：
+  ```bash
+  codesign --force --deep --sign - /Applications/TermPulse.app
+  ```
+- **提示“无法验证开发者”**：打开「系统设置 → 隐私与安全性」，在底部「安全性」一栏点击「仍要打开」。
+- **双击闪退或架构不兼容**：Apple 芯片（M1–M4）请下载 `aarch64.dmg`，Intel 老款机型请下载 `x64.dmg`。
+
+</details>
 
 ### 自动更新机制
 TermPulse 内置桌面端与 Android 双轨签名/校验自动更新：

@@ -106,9 +106,19 @@ jobs:
 
             ### 安装包说明
             - **Windows (x64)**: 下载 `*_x64-setup.exe`（推荐，支持自动更新）或 `*.msi`
-            - **macOS (Apple Silicon / Intel)**: 下载对应架构的 `.dmg`
+            - **macOS (Apple Silicon / Intel)**: 下载对应架构的 `.dmg`（M1–M4 选 `aarch64.dmg`，Intel 选 `x64.dmg`）
             - **Linux (x64)**: 下载 `.AppImage`（支持自动更新）或 `.deb`
             - **Android (ARM64)**: 下载 `*_android_arm64.apk`（Android 10+ 手机/平板直装）
+
+            ### macOS 首次启动教程
+            开源构建版暂未购买 Apple 付费公证证书，首次打开若提示 **“APP 已被修改 / 已损坏，无法打开”** 或 **“无法验证开发者”**（并非安装包异常），按以下 3 步操作一次即可：
+            1. 打开 `.dmg` 后将 `TermPulse.app` 拖入「应用程序（`/Applications`）」文件夹（请勿直接在 `.dmg` 内双击运行）；
+            2. 打开「终端（Terminal）」，复制运行以下命令解除下载隔离属性：
+               ```bash
+               xattr -cr /Applications/TermPulse.app
+               ```
+               > 若提示 `Permission denied` 请改用 `sudo xattr -cr /Applications/TermPulse.app`；若仍提示签名无效，补执行 `codesign --force --deep --sign - /Applications/TermPulse.app`。
+            3. 回到「应用程序」双击打开 `TermPulse` 即可。
 
             > 已安装桌面端 TermPulse 的用户将在应用内自动收到更新提示并支持一键升级安装。完整变更记录请查看 [CHANGELOG.md](https://github.com/pppolf/TermPulse/blob/main/CHANGELOG.md)。
           releaseDraft: true

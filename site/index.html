@@ -183,7 +183,7 @@
             </footer>
 
             <p class="card-note">
-              M1–M4 芯片选 Apple 版，老款机型选 Intel 版，均支持应用内自动更新。
+              M1–M4 选 Apple 版，老款选 Intel 版。首次打开提示“已损坏 / 已被修改”？<a class="card-note-link" href="#macos-guide">查看 3 步启动教程 ↓</a>
             </p>
           </article>
 
@@ -333,16 +333,160 @@
         </div>
 
         <div class="guide-grid">
-          <article class="guide-card">
-            <h3>macOS 首次打开提示“无法验证开发者”</h3>
-            <p>开源社区版暂未付费购买 Apple 公证证书，拖入「应用程序」后在终端执行一次即可正常打开：</p>
-            <pre><code>xattr -cr /Applications/TermPulse.app</code></pre>
+          <article class="guide-card guide-card-macos" id="macos-guide">
+            <div class="guide-card-head">
+              <span class="guide-pill">macOS 首次启动必看</span>
+              <h3>提示“APP 已被修改 / 已损坏”或“无法验证开发者”怎么办？</h3>
+              <p>
+                TermPulse 为免费开源软件，暂未购买 Apple 付费公证证书。macOS 下载隔离机制（Gatekeeper）会将首次打开的未公证应用误报为“已损坏”或“已被修改”，<strong>并非安装包异常</strong>。按下面 3 步操作一次即可正常运行：
+              </p>
+            </div>
+
+            <div class="macos-guide-body">
+              <ol class="guide-steps" role="list">
+                <li>
+                  <span class="step-num" aria-hidden="true">1</span>
+                  <div>
+                    <strong>拖入「应用程序」文件夹</strong>
+                    <p>双击打开下载的 <code>.dmg</code>，把 <code>TermPulse</code> 拖进 <code>应用程序（Applications）</code>，请勿直接在 <code>.dmg</code> 窗口里双击运行。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num" aria-hidden="true">2</span>
+                  <div>
+                    <strong>打开「终端」执行解锁命令</strong>
+                    <p>按 <kbd>⌘ Command</kbd> + <kbd>空格</kbd> 搜索打开「终端（Terminal）」，复制粘贴右侧命令并按回车（无报错输出即成功）。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="step-num" aria-hidden="true">3</span>
+                  <div>
+                    <strong>双击打开 TermPulse</strong>
+                    <p>回到「应用程序」或启动台双击图标即可正常启动，仅首次安装需要执行一次。</p>
+                  </div>
+                </li>
+              </ol>
+
+              <div class="macos-guide-cmd-panel">
+                <div class="cmd-block">
+                  <div class="cmd-header">
+                    <span class="cmd-label">macOS 终端解锁命令</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="cmd-macos-xattr"
+                      >
+                        <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                        <span>复制命令</span>
+                        <span class="visually-hidden">：xattr -cr /Applications/TermPulse.app</span>
+                      </button>
+                      <span class="copy-tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre tabindex="0"><code id="cmd-macos-xattr">xattr -cr /Applications/TermPulse.app</code></pre>
+                </div>
+
+                <details class="guide-troubleshoot">
+                  <summary>执行后仍打不开？查看常见排查方案</summary>
+                  <div class="guide-troubleshoot-body">
+                    <ul>
+                      <li>
+                        <strong>提示 <code>Permission denied</code>：</strong>改用管理员权限执行（输入开机密码后回车，输入时不会显示字符）：
+                        <div class="cmd-inline">
+                          <pre tabindex="0"><code id="cmd-macos-sudo">sudo xattr -cr /Applications/TermPulse.app</code></pre>
+                          <span class="copy">
+                            <button
+                              type="button"
+                              class="copy-button is-compact"
+                              command="--copy"
+                              commandfor="cmd-macos-sudo"
+                              aria-label="复制 sudo 解锁命令"
+                            >
+                              <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                              </svg>
+                              <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            </button>
+                            <span class="copy-tip" role="status"></span>
+                          </span>
+                        </div>
+                      </li>
+                      <li>
+                        <strong>仍提示“已被修改 / 签名无效”：</strong>在终端补执行一次本地临时重签后再打开：
+                        <div class="cmd-inline">
+                          <pre tabindex="0"><code id="cmd-macos-codesign">codesign --force --deep --sign - /Applications/TermPulse.app</code></pre>
+                          <span class="copy">
+                            <button
+                              type="button"
+                              class="copy-button is-compact"
+                              command="--copy"
+                              commandfor="cmd-macos-codesign"
+                              aria-label="复制本地重签命令"
+                            >
+                              <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                              </svg>
+                              <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            </button>
+                            <span class="copy-tip" role="status"></span>
+                          </span>
+                        </div>
+                      </li>
+                      <li>
+                        <strong>提示“无法验证开发者”：</strong>打开「系统设置 → 隐私与安全性」，滑到底部「安全性」一栏点击「仍要打开」。
+                      </li>
+                      <li>
+                        <strong>双击闪退或提示架构不兼容：</strong>Apple 芯片（M1–M4）请确认下载 <code>aarch64.dmg</code>，Intel 老款机型请下载 <code>x64.dmg</code>。
+                      </li>
+                    </ul>
+                  </div>
+                </details>
+              </div>
+            </div>
           </article>
 
           <article class="guide-card">
             <h3>Linux AppImage 运行方式</h3>
             <p>下载完成后赋予可执行权限即可直接启动（也可用 <code>sudo dpkg -i *.deb</code> 安装 Debian/Ubuntu 包）：</p>
-            <pre><code>chmod +x TermPulse_*.AppImage &amp;&amp; ./TermPulse_*.AppImage</code></pre>
+            <div class="cmd-block cmd-block-compact">
+              <div class="cmd-header">
+                <span class="cmd-label">Linux 启动命令</span>
+                <span class="copy">
+                  <button
+                    type="button"
+                    class="copy-button"
+                    command="--copy"
+                    commandfor="cmd-linux-appimage"
+                  >
+                    <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>复制命令</span>
+                    <span class="visually-hidden">：Linux AppImage 启动命令</span>
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+              </div>
+              <pre tabindex="0"><code id="cmd-linux-appimage">chmod +x TermPulse_*.AppImage &amp;&amp; ./TermPulse_*.AppImage</code></pre>
+            </div>
           </article>
 
           <article class="guide-card">
