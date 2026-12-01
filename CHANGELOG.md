@@ -4,6 +4,17 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
+Android mobile layout adaptation & native WebView edge-to-edge fix release (plus signed ARM64 APK bundled with full desktop builds).
+
+### Android & Mobile Fixes
+- **Native Safe-Area, IME Keyboard & Text-Zoom Handling (`mobile/android/MainActivity.kt`)**: Overlaid custom `MainActivity` that pads the WebView container by real Android `WindowInsetsCompat` (status bar, gesture/navigation bar, display cutouts, and soft keyboard IME), pins WebView `textZoom = 100` to prevent system font-size scaling from clipping fixed controls, syncs system bar appearance/background with Dark/Light themes, and exposes `TermPulseNative` keyboard events to `useMobileViewport.ts` (with R8 keep rules via `apply-android-overlay.mjs`).
+- **Phone Landscape Mode Support**: Updated mobile viewport detection and global modal/navigation styles with `(pointer: coarse) and (max-height: 540px)` so Android phones rotated to landscape stay in compact mobile layout instead of collapsing into the desktop multi-pane layout.
+- **Global CSS Cascade & Responsive Primitives (`components.css`)**: Reordered mobile modal and coarse-pointer `@media` overrides after base rules so phone padding/wrapping and 44px touch menu targets take effect; prevented `.segmented` radio groups and `.callout`/`.err-msg` long paths from overflowing dialogs.
+- **SFTP, Remote Code Editor & Server Monitor**: Converted `RemoteFileEditorModal` into a full-screen mobile sheet with a 2-row header and compact touch-friendly CodeMirror search bar; compacted `FilePanel` toolbar/rows, auto-scrolled deep breadcrumbs, and fixed long-filename inline form overflow; aligned `TransferQueuePanel` badges and buttons cleanly on narrow phones; moved `ServerMonitorPanel` touch service actions inline so they no longer cover service names/PIDs; enabled full wrapping in `HostSidebar`.
+- **Mobile Bars, Terminal & All Modals**: Hardened `MobileTopBar` against 320px badge/button crowding, enabled auto-growing draft input in `CommandBar`, refined `TuiCompletionMenu` and `TerminalView` search/toast/paste confirmation on narrow phones, and fixed narrow-screen grids/wrapping/sticky footers across `QuickConnectModal`, `CredentialsModal`, `HostEditorModal`, `PortForwardsModal`, `HostKeyModal`, `ImportExportModal`, `KnownHostsModal`, `SnippetsHistoryModal`, `SettingsModal`, `AuthPromptModal`, `KbdInteractiveModal`, `ChmodModal`, `ConflictModal`, `VaultUnlockModal`, `UpdateModal`, and `ContextMenu`.
+
 ## [1.1.0] - 2026-12-01
 
 Major desktop productivity & security release for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.
