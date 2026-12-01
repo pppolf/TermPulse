@@ -20,6 +20,7 @@ import {
 } from "@lucide/vue";
 import { isTauriRuntime } from "@/api/health";
 import {
+  getPortForwardErrorHint,
   portForwardListActive,
   portForwardRuleDelete,
   portForwardRuleList,
@@ -54,6 +55,7 @@ const savedRules = ref<PortForwardRule[]>([]);
 const loading = ref(false);
 const busyKey = ref<string | null>(null);
 const errorText = ref<string | null>(null);
+const errorHint = ref<string | null>(null);
 
 // Form state (create / edit rule or start ad-hoc tunnel)
 const editingRuleId = ref<string | null>(null);
@@ -294,13 +296,26 @@ async function refreshActiveOnly() {
   }
 }
 
-async function refreshAll() {
+function setError(message: string | null, hint: string | null = null) {
+  errorText.value = message;
+  errorHint.value = message ? hint : null;
+}
+
+function setIpcError(err: unknown, kind?: PortForwardKind, prefix?: string) {
+  const detail = formatIpcError(err);
+  errorText.value = prefix ? `${prefix}${detail}` : detail;
+  errorHint.value = getPortForwardErrorHint(detail, kind);
+}
+
+async function refreshAll(options?: { preserveError?: boolean }) {
   if (!isTauriRuntime()) {
     return;
   }
   const seq = ++refreshSeq;
   loading.value = true;
-  errorText.value = null;
+  if (!options?.preserveError) {
+    setError(null);
+  }
   try {
     const tasks: Promise<void>[] = [];
     if (props.sessionId && props.isConnected) {
@@ -333,8 +348,8 @@ async function refreshAll() {
 
     await Promise.all(tasks);
   } catch (err) {
-    if (seq === refreshSeq) {
-      errorText.value = formatIpcError(err);
+    if (seq === refreshSeq && !options?.preserveError) {
+      setIpcError(err);
     }
   } finally {
     if (seq === refreshSeq) {
@@ -355,7 +370,7 @@ function resetForm() {
 }
 
 function startEditRule(rule: PortForwardRule) {
-  errorText.value = null;
+  setError(null);
   editingRuleId.value = rule.id;
   formKind.value = rule.kind;
   formName.value = rule.name;
@@ -386,10 +401,10 @@ function validateForm(): {
   targetHost: string;
   targetPort: number;
 } | null {
-  errorText.value = null;
+  setError(null);
   const bindPort = parseAllowZeroPort(formBindPort.value);
   if (bindPort === null) {
-    errorText.value = "监听端口必须是 0 到 65535 之间的整数（0 表示自动分配可用端口）。";
+    setError("监听端口必须是 0 到 65535 之间的整数（0 表示自动分配可用端口）。");
     return null;
   }
   const bindHost = formBindHost.value.trim() || "127.0.0.1";
@@ -400,11 +415,11 @@ function validateForm(): {
     targetHost = formTargetHost.value.trim();
     const parsedTargetPort = parseAllowZeroPort(formTargetPort.value);
     if (!targetHost) {
-      errorText.value = "目标地址不能为空。";
+      setError("目标地址不能为空。");
       return null;
     }
     if (parsedTargetPort === null || parsedTargetPort < 1) {
-      errorText.value = "目标端口必须是 1 到 65535 之间的整数。";
+      setError("目标端口必须是 1 到 65535 之间的整数。");
       return null;
     }
     targetPort = parsedTargetPort;
@@ -434,6 +449,7 @@ async function handleSaveRule(andStart: boolean) {
     return;
   }
   busyKey.value = "form";
+  let savedRule: PortForwardRule | null = null;
   try {
     const saved = await portForwardRuleUpsert({
       id: editingRuleId.value,
@@ -446,6 +462,8 @@ async function handleSaveRule(andStart: boolean) {
       targetPort: validated.targetPort,
       autoStart: formAutoStart.value,
     });
+    savedRule = saved;
+    editingRuleId.value = saved.id;
 
     if (andStart && props.sessionId && props.isConnected) {
       // Avoid duplicate running instance for the same rule
@@ -467,7 +485,12 @@ async function handleSaveRule(andStart: boolean) {
     resetForm();
     await refreshAll();
   } catch (err) {
-    errorText.value = formatIpcError(err);
+    if (savedRule) {
+      setIpcError(err, validated.kind, "规则已保存，但启动隧道失败：");
+      await refreshAll({ preserveError: true });
+    } else {
+      setIpcError(err, validated.kind);
+    }
   } finally {
     busyKey.value = null;
   }
@@ -475,7 +498,7 @@ async function handleSaveRule(andStart: boolean) {
 
 async function handleStartTemporary() {
   if (!props.sessionId || !props.isConnected) {
-    errorText.value = "当前没有活动 SSH 会话，无法启动临时隧道。";
+    setError("当前没有活动 SSH 会话，无法启动临时隧道。");
     return;
   }
   const validated = validateForm();
@@ -496,7 +519,7 @@ async function handleStartTemporary() {
     resetForm();
     await refreshAll();
   } catch (err) {
-    errorText.value = formatIpcError(err);
+    setIpcError(err, validated.kind);
   } finally {
     busyKey.value = null;
   }
@@ -506,7 +529,7 @@ async function handleStartSavedRule(rule: PortForwardRule) {
   if (!props.sessionId || !props.isConnected) {
     return;
   }
-  errorText.value = null;
+  setError(null);
   busyKey.value = `rule:${rule.id}`;
   try {
     await portForwardStart(props.sessionId, {
@@ -520,7 +543,7 @@ async function handleStartSavedRule(rule: PortForwardRule) {
     });
     await refreshActiveOnly();
   } catch (err) {
-    errorText.value = formatIpcError(err);
+    setIpcError(err, rule.kind);
   } finally {
     busyKey.value = null;
   }
@@ -530,20 +553,20 @@ async function handleStopForward(forwardId: string) {
   if (!props.sessionId) {
     return;
   }
-  errorText.value = null;
+  setError(null);
   busyKey.value = `stop:${forwardId}`;
   try {
     await portForwardStop(props.sessionId, forwardId);
     await refreshActiveOnly();
   } catch (err) {
-    errorText.value = formatIpcError(err);
+    setIpcError(err);
   } finally {
     busyKey.value = null;
   }
 }
 
 async function handleDeleteRule(rule: PortForwardRule) {
-  errorText.value = null;
+  setError(null);
   busyKey.value = `del:${rule.id}`;
   try {
     const running = activeByRuleId.value.get(rule.id);
@@ -556,7 +579,7 @@ async function handleDeleteRule(rule: PortForwardRule) {
     }
     await refreshAll();
   } catch (err) {
-    errorText.value = formatIpcError(err);
+    setIpcError(err);
   } finally {
     busyKey.value = null;
   }
@@ -570,7 +593,7 @@ watch(
       return;
     }
     if (isOpen) {
-      errorText.value = null;
+      setError(null);
       resetForm();
       await nextTick();
       if (!dialog.open) {
@@ -645,10 +668,13 @@ function handleDialogClose() {
     </header>
 
     <div class="modal-body pf-body">
-      <p v-if="errorText" class="err-msg" role="alert">
+      <div v-if="errorText" class="err-msg pf-alert" role="alert">
         <CircleAlert aria-hidden="true" />
-        <span>{{ errorText }}</span>
-      </p>
+        <div class="pf-alert-copy">
+          <p class="pf-alert-main">{{ errorText }}</p>
+          <p v-if="errorHint" class="pf-alert-hint">{{ errorHint }}</p>
+        </div>
+      </div>
 
       <!-- Section 1: Active live tunnels -->
       <section v-if="canControlLive" class="pf-section" aria-labelledby="pf-sec-active">
@@ -662,7 +688,12 @@ function handleDialogClose() {
         </div>
 
         <ul v-else class="pf-list">
-          <li v-for="fwd in activeForwards" :key="fwd.forwardId" class="pf-card is-active">
+          <li
+            v-for="fwd in activeForwards"
+            :key="fwd.forwardId"
+            class="pf-card is-active"
+            :class="{ 'has-error': Boolean(fwd.lastError) }"
+          >
             <div class="pf-card-main">
               <div class="pf-card-title-row">
                 <span class="badge badge-pill" :class="kindBadgeClass(fwd.kind)">
@@ -714,10 +745,29 @@ function handleDialogClose() {
                 <span>活动连接 <strong>{{ fwd.activeConnections }}</strong></span>
                 <span class="pf-dot" aria-hidden="true">·</span>
                 <span>累计 <strong>{{ fwd.totalConnections }}</strong> 次</span>
+                <template v-if="fwd.failedConnections > 0">
+                  <span class="pf-dot" aria-hidden="true">·</span>
+                  <span class="pf-stat-failed">
+                    失败 <strong>{{ fwd.failedConnections }}</strong> 次
+                  </span>
+                </template>
                 <span class="pf-dot" aria-hidden="true">·</span>
                 <span>发送 <strong>{{ formatBytes(fwd.bytesTx) }}</strong></span>
                 <span class="pf-dot" aria-hidden="true">·</span>
                 <span>接收 <strong>{{ formatBytes(fwd.bytesRx) }}</strong></span>
+              </div>
+
+              <div v-if="fwd.lastError" class="pf-last-error" aria-live="polite">
+                <CircleAlert aria-hidden="true" />
+                <div class="pf-last-error-copy">
+                  <p class="pf-last-error-main">最近连接失败：{{ fwd.lastError }}</p>
+                  <p
+                    v-if="getPortForwardErrorHint(fwd.lastError, fwd.kind)"
+                    class="pf-last-error-hint"
+                  >
+                    {{ getPortForwardErrorHint(fwd.lastError, fwd.kind) }}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -993,7 +1043,13 @@ function handleDialogClose() {
                 :disabled="busyKey === 'form'"
               >
                 <Save />
-                {{ canControlLive ? "保存并重启隧道" : "保存修改" }}
+                {{
+                  canControlLive
+                    ? activeByRuleId.has(editingRuleId)
+                      ? "保存并重启隧道"
+                      : "保存并启动"
+                    : "保存修改"
+                }}
               </button>
               <button
                 v-if="canControlLive"
@@ -1149,8 +1205,45 @@ function handleDialogClose() {
   background: var(--bg-elevated);
 }
 
+.pf-alert {
+  padding: 10px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+}
+
+.pf-alert > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.pf-alert-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pf-alert-main,
+.pf-alert-hint {
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pf-alert-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
 .pf-card.is-active {
   border-color: color-mix(in oklab, var(--success) 38%, var(--border-color));
+}
+
+.pf-card.is-active.has-error {
+  border-color: color-mix(in oklab, var(--danger) 48%, var(--border-color));
 }
 
 .pf-card.is-editing {
@@ -1251,6 +1344,53 @@ function handleDialogClose() {
 
 .pf-dot {
   color: var(--text-faint);
+}
+
+.pf-stat-failed,
+.pf-stat-failed strong {
+  color: var(--danger);
+}
+
+.pf-last-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.pf-last-error > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.pf-last-error-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf-last-error-main,
+.pf-last-error-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pf-last-error-main {
+  font-family: var(--font-mono);
+}
+
+.pf-last-error-hint {
+  color: var(--text-secondary);
 }
 
 .pf-card-actions {

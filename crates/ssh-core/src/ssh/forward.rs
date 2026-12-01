@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use russh::client::{ChannelOpenHandle, Handle};
 use russh::Channel;
@@ -69,16 +69,46 @@ pub struct ActivePortForwardInfo {
     pub target_port: u16,
     pub active_connections: usize,
     pub total_connections: u64,
+    pub failed_connections: u64,
     pub bytes_tx: u64,
     pub bytes_rx: u64,
+    pub last_error: Option<String>,
 }
 
 #[derive(Default)]
 pub struct ForwardMetrics {
     pub active_connections: AtomicUsize,
     pub total_connections: AtomicU64,
+    pub failed_connections: AtomicU64,
     pub bytes_tx: AtomicU64,
     pub bytes_rx: AtomicU64,
+    last_error: Mutex<Option<String>>,
+}
+
+impl ForwardMetrics {
+    pub fn record_error(&self, message: impl Into<String>) {
+        self.failed_connections.fetch_add(1, Ordering::Relaxed);
+        let mut guard = self
+            .last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(message.into());
+    }
+
+    pub fn clear_error(&self) {
+        let mut guard = self
+            .last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = None;
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
 }
 
 #[derive(Clone)]
@@ -159,13 +189,24 @@ impl RemoteForwardRegistry {
         reply.accept().await;
 
         tokio::spawn(async move {
-            let Ok(mut local_stream) = TcpStream::connect(&target_addr).await else {
-                tracing::debug!(
-                    host = %target_addr.0,
-                    port = target_addr.1,
-                    "remote forward local target connection failed"
-                );
-                return;
+            let mut local_stream = match TcpStream::connect(&target_addr).await {
+                Ok(stream) => {
+                    metrics.clear_error();
+                    stream
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        host = %target_addr.0,
+                        port = target_addr.1,
+                        error = %err,
+                        "remote forward local target connection failed"
+                    );
+                    metrics.record_error(format!(
+                        "local target {}:{} unreachable: {err}",
+                        target_addr.0, target_addr.1
+                    ));
+                    return;
+                }
             };
             let _ = local_stream.set_nodelay(true);
             let mut ssh_stream = channel.into_stream();
@@ -210,8 +251,10 @@ impl PortForwardManager {
                 let mut info = f.info_static.clone();
                 info.active_connections = f.metrics.active_connections.load(Ordering::Relaxed);
                 info.total_connections = f.metrics.total_connections.load(Ordering::Relaxed);
+                info.failed_connections = f.metrics.failed_connections.load(Ordering::Relaxed);
                 info.bytes_tx = f.metrics.bytes_tx.load(Ordering::Relaxed);
                 info.bytes_rx = f.metrics.bytes_rx.load(Ordering::Relaxed);
+                info.last_error = f.metrics.last_error();
                 info
             })
             .collect();
@@ -281,19 +324,37 @@ impl PortForwardManager {
                                 let th = dst_host.clone();
                                 let m = Arc::clone(&loop_metrics);
                                 tokio::spawn(async move {
-                                    let Ok(channel) = h
+                                    match h
                                         .channel_open_direct_tcpip(
-                                            th,
+                                            th.clone(),
                                             u32::from(dst_port),
                                             peer.ip().to_string(),
                                             u32::from(peer.port()),
                                         )
                                         .await
-                                    else {
-                                        return;
-                                    };
-                                    let mut ssh_stream = channel.into_stream();
-                                    pump_bidirectional(&mut local_stream, &mut ssh_stream, m).await;
+                                    {
+                                        Ok(channel) => {
+                                            m.clear_error();
+                                            let mut ssh_stream = channel.into_stream();
+                                            pump_bidirectional(
+                                                &mut local_stream,
+                                                &mut ssh_stream,
+                                                m,
+                                            )
+                                            .await;
+                                        }
+                                        Err(err) => {
+                                            tracing::warn!(
+                                                target_host = %th,
+                                                target_port = dst_port,
+                                                error = %err,
+                                                "local port forward direct-tcpip channel open failed"
+                                            );
+                                            m.record_error(format!(
+                                                "direct-tcpip {th}:{dst_port} failed: {err}"
+                                            ));
+                                        }
+                                    }
                                 });
                             }
                         }
@@ -315,8 +376,10 @@ impl PortForwardManager {
                     target_port: spec.target_port,
                     active_connections: 0,
                     total_connections: 0,
+                    failed_connections: 0,
                     bytes_tx: 0,
                     bytes_rx: 0,
+                    last_error: None,
                 };
 
                 self.active.write().await.insert(
@@ -370,7 +433,7 @@ impl PortForwardManager {
                                     };
                                     match h
                                         .channel_open_direct_tcpip(
-                                            dst_host,
+                                            dst_host.clone(),
                                             u32::from(dst_port),
                                             peer.ip().to_string(),
                                             u32::from(peer.port()),
@@ -378,6 +441,7 @@ impl PortForwardManager {
                                         .await
                                     {
                                         Ok(channel) => {
+                                            m.clear_error();
                                             if client_stream
                                                 .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
                                                 .await
@@ -389,7 +453,16 @@ impl PortForwardManager {
                                             pump_bidirectional(&mut client_stream, &mut ssh_stream, m)
                                                 .await;
                                         }
-                                        Err(_) => {
+                                        Err(err) => {
+                                            tracing::warn!(
+                                                target_host = %dst_host,
+                                                target_port = dst_port,
+                                                error = %err,
+                                                "dynamic SOCKS5 direct-tcpip channel open failed"
+                                            );
+                                            m.record_error(format!(
+                                                "SOCKS5 {dst_host}:{dst_port} failed: {err}"
+                                            ));
                                             let _ = client_stream
                                                 .write_all(&[0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
                                                 .await;
@@ -416,8 +489,10 @@ impl PortForwardManager {
                     target_port: 0,
                     active_connections: 0,
                     total_connections: 0,
+                    failed_connections: 0,
                     bytes_tx: 0,
                     bytes_rx: 0,
+                    last_error: None,
                 };
 
                 self.active.write().await.insert(
@@ -476,8 +551,10 @@ impl PortForwardManager {
                     target_port: spec.target_port,
                     active_connections: 0,
                     total_connections: 0,
+                    failed_connections: 0,
                     bytes_tx: 0,
                     bytes_rx: 0,
+                    last_error: None,
                 };
 
                 self.active.write().await.insert(
@@ -550,4 +627,58 @@ where
         metrics.bytes_rx.fetch_add(rx, Ordering::Relaxed);
     }
     metrics.active_connections.fetch_sub(1, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forward_metrics_tracks_and_clears_last_error() {
+        let metrics = ForwardMetrics::default();
+        assert_eq!(metrics.failed_connections.load(Ordering::Relaxed), 0);
+        assert_eq!(metrics.last_error(), None);
+
+        metrics.record_error("direct-tcpip 127.0.0.1:3004 failed: channel open failure");
+        assert_eq!(metrics.failed_connections.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            metrics.last_error().as_deref(),
+            Some("direct-tcpip 127.0.0.1:3004 failed: channel open failure")
+        );
+
+        metrics.record_error("second failure");
+        assert_eq!(metrics.failed_connections.load(Ordering::Relaxed), 2);
+        assert_eq!(metrics.last_error().as_deref(), Some("second failure"));
+
+        metrics.clear_error();
+        assert_eq!(metrics.failed_connections.load(Ordering::Relaxed), 2);
+        assert_eq!(metrics.last_error(), None);
+    }
+
+    #[test]
+    fn active_forward_info_serializes_error_fields_camel_case() {
+        let info = ActivePortForwardInfo {
+            forward_id: "fwd-1".into(),
+            rule_id: Some("rule-1".into()),
+            name: "Local test".into(),
+            kind: PortForwardKind::Local,
+            bind_host: "127.0.0.1".into(),
+            bind_port: 9999,
+            target_host: "127.0.0.1".into(),
+            target_port: 3004,
+            active_connections: 0,
+            total_connections: 1,
+            failed_connections: 2,
+            bytes_tx: 128,
+            bytes_rx: 256,
+            last_error: Some("direct-tcpip 127.0.0.1:3004 failed: rejected".into()),
+        };
+
+        let value = serde_json::to_value(&info).expect("serialize ActivePortForwardInfo");
+        assert_eq!(value["failedConnections"], 2);
+        assert_eq!(
+            value["lastError"],
+            "direct-tcpip 127.0.0.1:3004 failed: rejected"
+        );
+    }
 }

@@ -67,8 +67,10 @@ export interface ActivePortForwardInfo {
   targetPort: number;
   activeConnections: number;
   totalConnections: number;
+  failedConnections: number;
   bytesTx: number;
   bytesRx: number;
+  lastError: string | null;
 }
 
 export type HostEnvColor = "" | "prod" | "staging" | "dev" | "test";

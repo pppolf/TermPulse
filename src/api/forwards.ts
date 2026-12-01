@@ -79,3 +79,35 @@ export async function portForwardStop(
 ): Promise<boolean> {
   return invoke<boolean>("port_forward_stop", { sessionId, forwardId });
 }
+
+export function getPortForwardErrorHint(
+  errorMessage: string,
+  kind?: PortForwardKind,
+): string | null {
+  const lower = errorMessage.toLowerCase();
+  if (
+    lower.includes("remote server rejected port forward") ||
+    lower.includes("request was rejected by the other party")
+  ) {
+    return "远端端口可能已被占用，或服务端 sshd 禁用了远程转发（AllowTcpForwarding / PermitListen）。若想在本机访问远端端口，请改用「本地转发 (-L)」。";
+  }
+  if (
+    lower.includes("failed to bind local port") ||
+    lower.includes("failed to bind socks5 listener")
+  ) {
+    return "本机监听端口已被其他进程占用，或无权限绑定该地址；可更换本机端口，或填 0 自动分配可用端口。";
+  }
+  if (
+    lower.includes("administratively prohibited") ||
+    lower.includes("administrativelyprohibited")
+  ) {
+    if (kind === "remote") {
+      return "远端 SSH 服务端策略拒绝了远程转发，请检查 sshd 的 AllowTcpForwarding / PermitListen 配置。";
+    }
+    return "远端 SSH 服务端策略拒绝了该转发目标，请检查 sshd 的 AllowTcpForwarding 与 PermitOpen 白名单（注意 127.0.0.1 与 localhost 区分）。";
+  }
+  if (lower.includes("connectfailed") || lower.includes("connect failed")) {
+    return "远端 SSH 服务端无法连到目标地址与端口，请确认远端目标服务已启动且监听在对应地址上。";
+  }
+  return null;
+}

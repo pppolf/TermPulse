@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseProxyConfig } from "./forwards";
+import { getPortForwardErrorHint, parseProxyConfig } from "./forwards";
 
 describe("parseProxyConfig", () => {
   it("parses valid SOCKS5 and HTTP proxy JSON", () => {
@@ -46,5 +46,50 @@ describe("parseProxyConfig", () => {
     expect(parseProxyConfig(JSON.stringify({ kind: "socks5", host: "  ", port: 1080 }))).toBeNull();
     expect(parseProxyConfig(JSON.stringify({ kind: "socks5", host: "127.0.0.1", port: 0 }))).toBeNull();
     expect(parseProxyConfig(JSON.stringify({ kind: "http", host: "127.0.0.1", port: 70000 }))).toBeNull();
+  });
+});
+
+describe("getPortForwardErrorHint", () => {
+  it("explains remote port forward rejection and suggests -L", () => {
+    const hint = getPortForwardErrorHint(
+      "[CHANNEL_FAILED] channel error: remote server rejected port forward 127.0.0.1:3004: The request was rejected by the other party",
+      "remote",
+    );
+    expect(hint).toContain("本地转发 (-L)");
+    expect(hint).toContain("AllowTcpForwarding");
+  });
+
+  it("explains local bind conflict", () => {
+    const hint = getPortForwardErrorHint(
+      "[CONNECTION_FAILED] failed to bind local port 127.0.0.1:9999: address in use",
+      "local",
+    );
+    expect(hint).toContain("已被其他进程占用");
+  });
+
+  it("explains administratively prohibited direct-tcpip errors", () => {
+    const enumHint = getPortForwardErrorHint(
+      "direct-tcpip 127.0.0.1:3004 failed: AdministrativelyProhibited",
+      "local",
+    );
+    expect(enumHint).toContain("PermitOpen");
+
+    const spacedHint = getPortForwardErrorHint(
+      "direct-tcpip localhost:3004 failed: administratively prohibited",
+      "local",
+    );
+    expect(spacedHint).toContain("PermitOpen");
+  });
+
+  it("explains ConnectFailed target errors", () => {
+    const hint = getPortForwardErrorHint(
+      "direct-tcpip 127.0.0.1:3004 failed: ConnectFailed",
+      "local",
+    );
+    expect(hint).toContain("无法连到目标地址与端口");
+  });
+
+  it("returns null for unrecognized errors", () => {
+    expect(getPortForwardErrorHint("some unknown error")).toBeNull();
   });
 });
