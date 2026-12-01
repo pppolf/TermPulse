@@ -168,6 +168,61 @@ jobs:
             rm -f "${ASSETS_DIR}/latest.json"
           fi
 
+          # Generate downloads.json (with SHA-256 & sizes) for the TermPulse download website
+          python3 - "${ASSETS_DIR}" "${WORK_DIR}/downloads.json" "${RELEASE_TAG}" <<'PY'
+          import datetime, hashlib, json, os, sys
+
+          assets_dir, dst, tag = sys.argv[1], sys.argv[2], sys.argv[3]
+          version = tag.lstrip("v")
+
+          def classify(name: str):
+              low = name.lower()
+              if low.endswith((".sig", ".json", ".tar.gz")):
+                  return None
+              if low.endswith("-setup.exe") or low.endswith(".exe"):
+                  return "windows-nsis"
+              if low.endswith(".msi"):
+                  return "windows-msi"
+              if low.endswith(".dmg"):
+                  if "aarch64" in low or "arm64" in low:
+                      return "macos-arm64"
+                  return "macos-x64"
+              if low.endswith(".appimage"):
+                  return "linux-appimage"
+              if low.endswith(".deb"):
+                  return "linux-deb"
+              return None
+
+          assets = {}
+          for fname in sorted(os.listdir(assets_dir)):
+              fpath = os.path.join(assets_dir, fname)
+              if not os.path.isfile(fpath):
+                  continue
+              key = classify(fname)
+              if not key or key in assets:
+                  continue
+              h = hashlib.sha256()
+              with open(fpath, "rb") as fp:
+                  for chunk in iter(lambda: fp.read(1024 * 1024), b""):
+                      h.update(chunk)
+              assets[key] = {
+                  "name": fname,
+                  "size": os.path.getsize(fpath),
+                  "sha256": h.hexdigest(),
+                  "url": f"./releases/{tag}/{fname}",
+              }
+
+          payload = {
+              "tag": tag,
+              "version": version,
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "assets": assets,
+          }
+          with open(dst, "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+
           mkdir -p ~/.ssh
           printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -180,4 +235,9 @@ jobs:
           if [[ -f "${WORK_DIR}/latest.json" ]]; then
             scp ${SSH_OPTS} "${WORK_DIR}/latest.json" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/latest.json.tmp"
             ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "chmod 644 '${REMOTE_DIR}/latest.json.tmp' && mv -f '${REMOTE_DIR}/latest.json.tmp' '${REMOTE_DIR}/latest.json'"
+          fi
+
+          if [[ -f "${WORK_DIR}/downloads.json" ]]; then
+            scp ${SSH_OPTS} "${WORK_DIR}/downloads.json" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/downloads.json.tmp"
+            ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "chmod 644 '${REMOTE_DIR}/downloads.json.tmp' && mv -f '${REMOTE_DIR}/downloads.json.tmp' '${REMOTE_DIR}/downloads.json'"
           fi

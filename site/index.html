@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TermPulse — 跨平台开源 SSH 终端与实时服务器监控下载</title>
+    <meta
+      name="description"
+      content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与云端自动更新。"
+    />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header" id="site-header">
+      <div class="header-inner" id="header-inner">
+        <a class="brand" href="#download">
+          <img class="brand-logo" src="./logo.png" alt="" width="34" height="34" />
+          <span class="brand-text">
+            <strong>TermPulse</strong>
+            <small>开源 SSH 终端与服务器工作台</small>
+          </span>
+        </a>
+
+        <nav class="site-nav" aria-label="主导航">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
+            <span>菜单</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="#download" data-nav="download" aria-current="page">下载</a></li>
+            <li><a href="#features" data-nav="features">特性</a></li>
+            <li><a href="#guide" data-nav="guide">指南</a></li>
+          </ul>
+        </nav>
+
+        <div class="header-actions">
+          <a
+            class="repo-link"
+            href="https://github.com/pppolf/TermPulse"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>GitHub 开源仓库</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17 17 7" />
+              <path d="M7 7h10v10" />
+            </svg>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero-stage" id="download" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="hero-pill">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span>TermPulse · 官方云端直链下载 · <strong id="pill-version">v1.0.0</strong></span>
+          </p>
+
+          <h1 id="hero-title" class="hero-title">
+            连接每一台服务器，<br />
+            <span class="hero-accent">从此顺手又安心。</span>
+          </h1>
+
+          <p class="hero-sub">
+            <a class="hero-sublink" href="#guide">
+              <span>查看安装与自动更新说明</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+            </a>
+            <span class="hero-dot" aria-hidden="true">·</span>
+            <span id="release-meta">免费开源（MIT）· Windows / macOS / Linux 三端原生客户端</span>
+          </p>
+
+          <p id="status-banner" class="status-banner" role="status" hidden></p>
+        </div>
+
+        <div class="cards-grid" aria-label="各平台安装包下载">
+          <!-- Windows Card -->
+          <article class="download-card" data-platform="windows">
+            <div class="card-top">
+              <span class="os-tile" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 5.55 10.64 4.5v7.1H3V5.55Zm8.55-1.18L21 3v8.6h-9.45V4.37ZM3 12.45h7.64v7.1L3 18.5v-6.05Zm8.55 0H21V21l-9.45-1.35v-7.2Z" />
+                </svg>
+              </span>
+              <span class="rec-badge" data-rec="windows" hidden>推荐 · 当前系统</span>
+            </div>
+
+            <hgroup class="card-heading">
+              <h2>Windows 版</h2>
+              <p>适用于 Windows 10 / 11 (x64)</p>
+            </hgroup>
+
+            <footer class="card-actions">
+              <a class="dl-btn is-primary" data-asset="windows-nsis" href="#download" aria-disabled="true">
+                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span class="dl-label">下载 Windows 安装包</span>
+                <span class="dl-ver" data-ver-tag>v1.0.0</span>
+              </a>
+              <a class="dl-btn is-secondary" data-asset="windows-msi" href="#download" aria-disabled="true">
+                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span class="dl-label">下载 MSI 企业安装包</span>
+                <span class="dl-ver" data-ver-tag>v1.0.0</span>
+              </a>
+            </footer>
+
+            <p class="card-note">
+              推荐标准 NSIS 安装包（<span data-size="windows-nsis">约 8 MB</span>），支持应用内云端自动更新。
+            </p>
+          </article>
+
+          <!-- macOS Card -->
+          <article class="download-card" data-platform="macos">
+            <div class="card-top">
+              <span class="os-tile" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M16.365 12.69c-.022-2.203 1.797-3.264 1.879-3.314-1.028-1.503-2.624-1.703-3.188-1.725-1.344-.137-2.642.801-3.326.801-.694 0-1.747-.783-2.88-.761-1.464.022-2.829.865-3.58 2.182-1.544 2.677-.393 6.622 1.092 8.786.736 1.057 1.602 2.24 2.737 2.198 1.106-.044 1.52-.706 2.854-.706 1.324 0 1.705.706 2.864.684 1.19-.021 1.937-1.07 2.656-2.132.852-1.236 1.197-2.444 1.215-2.507-.028-.011-2.304-.883-2.323-3.506ZM14.2 6.266c.604-.744 1.015-1.766.902-2.796-.872.036-1.954.593-2.578 1.32-.552.641-1.044 1.688-.916 2.69.974.075 1.976-.49 2.592-1.214Z" />
+                </svg>
+              </span>
+              <span class="rec-badge" data-rec="macos" hidden>推荐 · 当前系统</span>
+            </div>
+
+            <hgroup class="card-heading">
+              <h2>Mac 版</h2>
+              <p>适用于 macOS 13 及以上系统</p>
+            </hgroup>
+
+            <footer class="card-actions">
+              <a class="dl-btn is-primary" data-asset="macos-arm64" href="#download" aria-disabled="true">
+                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span class="dl-label">下载 Apple 芯片版</span>
+                <span class="dl-ver" data-ver-tag>v1.0.0</span>
+              </a>
+              <a class="dl-btn is-primary" data-asset="macos-x64" href="#download" aria-disabled="true">
+                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span class="dl-label">下载 Intel 芯片版</span>
+                <span class="dl-ver" data-ver-tag>v1.0.0</span>
+              </a>
+            </footer>
+
+            <p class="card-note">
+              请按你的 Mac 芯片类型选择（M1–M4 选 Apple 芯片版，老款选 Intel 版）。
+            </p>
+          </article>
+
+          <!-- Linux Card -->
+          <article class="download-card" data-platform="linux">
+            <div class="card-top">
+              <span class="os-tile" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="3" />
+                  <path d="m7 10 3 2.5L7 15" />
+                  <line x1="13" y1="15" x2="17" y2="15" />
+                </svg>
+              </span>
+              <span class="rec-badge" data-rec="linux" hidden>推荐 · 当前系统</span>
+            </div>
+
+            <hgroup class="card-heading">
+              <h2>Linux 版</h2>
+              <p>适用于 Ubuntu / Debian / 主流发行版</p>
+            </hgroup>
+
+            <footer class="card-actions">
+              <a class="dl-btn is-primary" data-asset="linux-appimage" href="#download" aria-disabled="true">
+                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span class="dl-label">下载 AppImage 通用版</span>
+                <span class="dl-ver" data-ver-tag>v1.0.0</span>
+              </a>
+              <a class="dl-btn is-secondary" data-asset="linux-deb" href="#download" aria-disabled="true">
+                <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span class="dl-label">下载 DEB 安装包</span>
+                <span class="dl-ver" data-ver-tag>v1.0.0</span>
+              </a>
+            </footer>
+
+            <p class="card-note">
+              AppImage 赋予可执行权限即可运行，支持应用内云端自动更新。
+            </p>
+          </article>
+        </div>
+
+        <ol class="steps-strip" aria-label="快速上手步骤">
+          <li><span>01</span> 下载并安装客户端</li>
+          <li><span>02</span> 添加主机或导入 <code>~/.ssh/config</code></li>
+          <li><span>03</span> 终端、实时监控与 SFTP 一站式管理</li>
+        </ol>
+
+        <p class="auto-update-tip">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2" />
+            <line x1="8" y1="21" x2="16" y2="21" />
+            <line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+          <span>内置 Minisign 签名验证与应用内自动更新，后续新版本无需回网页重下，打开客户端即可一键升级。</span>
+        </p>
+      </section>
+
+      <section class="content-section" id="features" aria-labelledby="features-title">
+        <div class="section-head">
+          <p class="section-eyebrow">核心能力</p>
+          <h2 id="features-title">把终端、监控与文件管理放进同一个顺手的窗口</h2>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <h3>Agent-TUI 智能命令补全</h3>
+            <p>
+              终端光标处与底部命令栏双入口统一 TUI 下拉菜单，融合 22 个内置运维规则、脱敏历史、收藏片段与实时 SFTP 路径，补全与执行严格解耦，绝不误发回车。
+            </p>
+          </article>
+          <article class="feature-card">
+            <h3>侧边栏实时服务器脉搏</h3>
+            <p>
+              通过独立 SSH <code>exec</code> 通道零干扰采集 CPU、负载、内存/Swap、各挂载点磁盘、网络吞吐与 <code>systemd</code>/容器后台服务列表，一键复制 IP。
+            </p>
+          </article>
+          <article class="feature-card">
+            <h3>高速 SFTP 与在线文件编辑</h3>
+            <p>
+              6 路并发递归上传/下载、终端 <code>cd</code> 自动同步目录、<code>.part</code> 原子覆盖防损坏；双击远程配置文件即可在线编辑并 <code>Ctrl/Cmd + S</code> 原子保存。
+            </p>
+          </article>
+          <article class="feature-card">
+            <h3>零明文安全与多级跳板机</h3>
+            <p>
+              严格 TOFU 与主机密钥变更硬阻断；凭据仅存系统安全存储或 Argon2id + AES-256-GCM 加密保险库，支持本机 SSH Agent 与最多 5 跳链式 ProxyJump。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="content-section" id="guide" aria-labelledby="guide-title">
+        <div class="section-head">
+          <p class="section-eyebrow">安装与校验指南</p>
+          <h2 id="guide-title">三端首次运行说明与 SHA-256 校验值</h2>
+        </div>
+
+        <div class="guide-grid">
+          <article class="guide-card">
+            <h3>macOS 首次打开提示“无法验证开发者”</h3>
+            <p>开源社区版暂未付费购买 Apple 公证证书，拖入「应用程序」后在终端执行一次即可正常打开：</p>
+            <pre><code>xattr -cr /Applications/TermPulse.app</code></pre>
+          </article>
+
+          <article class="guide-card">
+            <h3>Linux AppImage 运行方式</h3>
+            <p>下载完成后赋予可执行权限即可直接启动（也可用 <code>sudo dpkg -i *.deb</code> 安装 Debian/Ubuntu 包）：</p>
+            <pre><code>chmod +x TermPulse_*.AppImage &amp;&amp; ./TermPulse_*.AppImage</code></pre>
+          </article>
+        </div>
+
+        <div class="checksum-box" id="checksum-box" hidden>
+          <div class="checksum-head">
+            <h3>当前版本安装包校验（SHA-256）</h3>
+            <span id="checksum-ver" class="mono-badge">v1.0.0</span>
+          </div>
+          <div class="checksum-table-wrap">
+            <table class="checksum-table">
+              <thead>
+                <tr>
+                  <th>文件名</th>
+                  <th>大小</th>
+                  <th>SHA-256</th>
+                </tr>
+              </thead>
+              <tbody id="checksum-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <span>TermPulse · MIT 开源协议 · by pppolf</span>
+        <span class="footer-links">
+          <a href="https://github.com/pppolf/TermPulse" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/pppolf/TermPulse/releases" target="_blank" rel="noopener noreferrer">历史版本</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/pppolf/TermPulse/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
+        </span>
+      </div>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

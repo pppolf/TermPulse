@@ -72,7 +72,9 @@
 
 ## 安装与下载
 
-前往 [GitHub Releases](https://github.com/pppolf/TermPulse/releases/latest) 下载对应平台安装包：
+推荐直接访问 **TermPulse 官方云端下载站**（免去 GitHub 限速）：
+- **专属下载页**：[https://termpulse.yanghyy.com](https://termpulse.yanghyy.com)（备用入口：[https://yanghyy.com/termpulse/](https://yanghyy.com/termpulse/)）
+- **GitHub Releases**：[https://github.com/pppolf/TermPulse/releases/latest](https://github.com/pppolf/TermPulse/releases/latest)
 
 | 平台 | 推荐安装包 | 支持应用内自动更新 |
 | --- | --- | --- |
