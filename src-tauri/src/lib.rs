@@ -1,0 +1,115 @@
+mod commands;
+mod state;
+
+use serde::Serialize;
+use tauri::Manager;
+
+use crate::commands::completion::{
+    completion_clear_history, completion_delete_history, completion_list_history,
+    completion_list_path, completion_query_history, completion_record_history, snippet_delete,
+    snippet_list, snippet_upsert,
+};
+use crate::commands::host::{
+    credential_delete, credential_upsert, export_encrypted_bundle, host_delete, host_group_delete,
+    host_group_upsert, host_list_tree, host_upsert, import_encrypted_bundle,
+    import_ssh_config_preview, import_ssh_hosts_commit, read_local_key_file, settings_get,
+    settings_set,
+};
+use crate::commands::session::{
+    session_ack, session_connect, session_disconnect, session_hostkey_decision, session_input,
+    session_resize, session_telemetry,
+};
+use crate::commands::sftp::{
+    sftp_cancel_transfer, sftp_delete, sftp_download, sftp_home_dir, sftp_list_dir, sftp_mkdir,
+    sftp_read_text_file, sftp_rename, sftp_stat_local_is_dir, sftp_upload, sftp_write_text_file,
+};
+use crate::state::AppState;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthStatus {
+    pub app_name: &'static str,
+    pub core_version: &'static str,
+    pub status: &'static str,
+}
+
+#[tauri::command]
+fn ping() -> HealthStatus {
+    HealthStatus {
+        app_name: "TermPulse",
+        core_version: ssh_core::core_version(),
+        status: "ok",
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("termpulse-data"));
+            let state = AppState::initialize(&data_dir)
+                .map_err(|e| std::io::Error::other(format!("init AppState failed: {e}")))?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            ping,
+            // Host, Group, Credential, Import/Export, Settings
+            host_list_tree,
+            host_group_upsert,
+            host_group_delete,
+            host_upsert,
+            host_delete,
+            credential_upsert,
+            credential_delete,
+            import_ssh_config_preview,
+            import_ssh_hosts_commit,
+            export_encrypted_bundle,
+            import_encrypted_bundle,
+            read_local_key_file,
+            settings_get,
+            settings_set,
+            // SSH Session
+            session_connect,
+            session_hostkey_decision,
+            session_input,
+            session_resize,
+            session_ack,
+            session_disconnect,
+            session_telemetry,
+            // Completion, History, Snippets
+            completion_list_path,
+            completion_query_history,
+            completion_record_history,
+            completion_list_history,
+            completion_delete_history,
+            completion_clear_history,
+            snippet_list,
+            snippet_upsert,
+            snippet_delete,
+            // SFTP File Manager
+            sftp_home_dir,
+            sftp_list_dir,
+            sftp_mkdir,
+            sftp_rename,
+            sftp_delete,
+            sftp_upload,
+            sftp_download,
+            sftp_stat_local_is_dir,
+            sftp_cancel_transfer,
+            sftp_read_text_file,
+            sftp_write_text_file,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

@@ -1,0 +1,1154 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { Terminal, type IDisposable, type ITheme } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebglAddon } from "@xterm/addon-webgl";
+import "@xterm/xterm/css/xterm.css";
+import { ChevronDown, ChevronUp, ClipboardPaste, Search as SearchIcon, TextWrap, TriangleAlert, X } from "@lucide/vue";
+import { completionListPath, completionQueryHistory } from "@/api/completion";
+import { isTauriRuntime } from "@/api/health";
+import { extractCursorContext, type CompletionCandidate } from "@/completion/draft";
+import {
+  computeTerminalPatch,
+  isSensitiveTerminalPrompt,
+  updateInlineBuffer,
+} from "@/completion/inlineTracker";
+import {
+  mergeCandidates,
+  type HistoryCandidateDto,
+  type MergedCandidate,
+} from "@/completion/merger";
+import {
+  parseOsc7Cwd,
+  parsePromptLineCwd,
+  parseTitleCwd,
+} from "@/completion/cwdDetector";
+import { parseRemotePathQuery } from "@/completion/prototypeRules";
+import { getRuleCandidates } from "@/completion/specs";
+import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
+import { useHostsStore } from "@/stores/hosts";
+import type { TerminalThemeId } from "@/types/host";
+
+interface TerminalPalette {
+  scheme: "dark" | "light";
+  theme: ITheme;
+}
+
+const TERMINAL_THEMES: Record<TerminalThemeId, TerminalPalette> = {
+  slate: {
+    scheme: "dark",
+    theme: {
+      background: "#0b0c10",
+      foreground: "#d6dae2",
+      cursor: "#8d98ff",
+      cursorAccent: "#0b0c10",
+      selectionBackground: "rgba(110, 124, 255, 0.3)",
+      black: "#1c1f27",
+      red: "#f2757e",
+      green: "#7dd3a0",
+      yellow: "#e6c27a",
+      blue: "#7aa2f7",
+      magenta: "#bb9af7",
+      cyan: "#6cd0dc",
+      white: "#c5cad3",
+      brightBlack: "#5c6372",
+      brightRed: "#ff9199",
+      brightGreen: "#9be6b8",
+      brightYellow: "#f2d699",
+      brightBlue: "#9dbcff",
+      brightMagenta: "#d2b8ff",
+      brightCyan: "#93e2ec",
+      brightWhite: "#eef0f4",
+    },
+  },
+  dracula: {
+    scheme: "dark",
+    theme: {
+      background: "#282a36",
+      foreground: "#f8f8f2",
+      cursor: "#ff79c6",
+      selectionBackground: "rgba(68, 71, 90, 0.72)",
+      black: "#21222c",
+      red: "#ff5555",
+      green: "#50fa7b",
+      yellow: "#f1fa8c",
+      blue: "#bd93f9",
+      magenta: "#ff79c6",
+      cyan: "#8be9fd",
+      white: "#f8f8f2",
+    },
+  },
+  nord: {
+    scheme: "dark",
+    theme: {
+      background: "#2e3440",
+      foreground: "#d8dee9",
+      cursor: "#88c0d0",
+      selectionBackground: "rgba(136, 192, 208, 0.3)",
+      black: "#3b4252",
+      red: "#bf616a",
+      green: "#a3be8c",
+      yellow: "#ebcb8b",
+      blue: "#81a1c1",
+      magenta: "#b48ead",
+      cyan: "#88c0d0",
+      white: "#e5e9f0",
+    },
+  },
+  onedark: {
+    scheme: "dark",
+    theme: {
+      background: "#1e222a",
+      foreground: "#abb2bf",
+      cursor: "#61afef",
+      selectionBackground: "rgba(97, 175, 239, 0.28)",
+      black: "#282c34",
+      red: "#e06c75",
+      green: "#98c379",
+      yellow: "#e5c07b",
+      blue: "#61afef",
+      magenta: "#c678dd",
+      cyan: "#56b6c2",
+      white: "#dcdfe4",
+    },
+  },
+  "solarized-light": {
+    scheme: "light",
+    theme: {
+      background: "#fdf6e3",
+      foreground: "#586e75",
+      cursor: "#268bd2",
+      selectionBackground: "rgba(38, 139, 210, 0.22)",
+      black: "#073642",
+      red: "#dc322f",
+      green: "#859900",
+      yellow: "#b58900",
+      blue: "#268bd2",
+      magenta: "#d33682",
+      cyan: "#2aa198",
+      white: "#eee8d5",
+    },
+  },
+};
+
+const props = withDefaults(
+  defineProps<{
+    visible?: boolean;
+    fontSize?: number;
+    scrollback?: number;
+    themeId?: TerminalThemeId;
+    enableWebgl?: boolean;
+    sessionId?: string | null;
+    hostId?: string | null;
+    username?: string | null;
+    targetLabel?: string;
+    isConnected?: boolean;
+    homeDir?: string | null;
+    remoteCwd?: string | null;
+    enableInlinePopup?: boolean;
+  }>(),
+  {
+    visible: true,
+    fontSize: 14,
+    scrollback: 10000,
+    themeId: "slate",
+    enableWebgl: false,
+    sessionId: null,
+    hostId: null,
+    username: null,
+    targetLabel: "",
+    isConnected: false,
+    homeDir: null,
+    remoteCwd: null,
+    enableInlinePopup: true,
+  },
+);
+
+const emit = defineEmits<{
+  data: [text: string];
+  resize: [size: { cols: number; rows: number }];
+  alternateScreenChange: [isAlternate: boolean];
+  cwdChange: [cwd: string];
+}>();
+
+const hostsStore = useHostsStore();
+
+const activePalette = computed(
+  () => TERMINAL_THEMES[props.themeId] ?? TERMINAL_THEMES.slate,
+);
+
+const stageRef = ref<HTMLElement | null>(null);
+const containerRef = ref<HTMLDivElement | null>(null);
+const searchInputRef = ref<HTMLInputElement | null>(null);
+const pasteDialogRef = ref<HTMLDialogElement | null>(null);
+
+const showSearch = ref(false);
+const searchTerm = ref("");
+const pendingMultilinePaste = ref<string | null>(null);
+// Presentational: line count badge in the multiline paste guard dialog
+const pendingPasteLineCount = computed(() =>
+  pendingMultilinePaste.value ? pendingMultilinePaste.value.split(/\r\n|\r|\n/).length : 0,
+);
+
+// Cursor-anchored Agent-TUI inline completion state
+const isAlternateBuffer = ref(false);
+const inlineDraft = ref("");
+const inlineDismissed = ref(false);
+const inlineSelectedIndex = ref(0);
+const inlineUserMoved = ref(false);
+const inlineHistoryCandidates = ref<HistoryCandidateDto[]>([]);
+const inlineRemoteCandidates = ref<CompletionCandidate[]>([]);
+const inlineRemoteLoading = ref(false);
+const popupAnchor = ref<{ left: number; top: number; bottom: number; openAbove: boolean }>({
+  left: 12,
+  top: 32,
+  bottom: 32,
+  openAbove: false,
+});
+
+const INLINE_LISTBOX_ID = `term-inline-tui-${Math.random().toString(36).slice(2, 8)}`;
+let inlinePathReqSeq = 0;
+let inlineHistReqSeq = 0;
+let inlinePathTimer: ReturnType<typeof setTimeout> | null = null;
+let inlineHistTimer: ReturnType<typeof setTimeout> | null = null;
+let promptCwdTimer: ReturnType<typeof setTimeout> | null = null;
+let titleDisposable: IDisposable | null = null;
+let hasNativeOsc7 = false;
+let lastEmittedCwd: string | null = null;
+let lastRawTitle = "";
+
+function emitCwdIfChanged(cwd: string | null) {
+  if (cwd && cwd !== lastEmittedCwd) {
+    lastEmittedCwd = cwd;
+    emit("cwdChange", cwd);
+  }
+}
+
+function schedulePromptCwdCheck() {
+  if (hasNativeOsc7 || isAlternateBuffer.value || !terminal || !props.isConnected) {
+    return;
+  }
+  if (promptCwdTimer) {
+    clearTimeout(promptCwdTimer);
+  }
+  promptCwdTimer = setTimeout(() => {
+    promptCwdTimer = null;
+    if (!terminal || isAlternateBuffer.value || hasNativeOsc7) {
+      return;
+    }
+    const buf = terminal.buffer.active;
+    const line = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    const detected = parsePromptLineCwd(line, props.homeDir);
+    if (detected) {
+      emitCwdIfChanged(detected);
+    }
+  }, 60);
+}
+
+const inlineMergedCandidates = computed<MergedCandidate[]>(() => {
+  const draft = inlineDraft.value;
+  if (
+    !draft.trim() ||
+    !props.isConnected ||
+    !props.enableInlinePopup ||
+    isAlternateBuffer.value
+  ) {
+    return [];
+  }
+  const rules = getRuleCandidates(draft, draft.length, hostsStore.customSpecs);
+  const merged = mergeCandidates(
+    rules,
+    inlineHistoryCandidates.value,
+    inlineRemoteCandidates.value,
+    draft,
+  );
+  // Hide menu cleanly if the only candidate is already identically typed
+  if (merged.length === 1 && !merged[0].replaceWholeDraft) {
+    const ctx = extractCursorContext(draft, draft.length);
+    if (merged[0].value === ctx.currentPrefix) {
+      return [];
+    }
+  }
+  return merged;
+});
+
+const inlineMenuOpen = computed(
+  () =>
+    props.visible &&
+    props.isConnected &&
+    props.enableInlinePopup &&
+    !isAlternateBuffer.value &&
+    !inlineDismissed.value &&
+    inlineDraft.value.trim().length > 0 &&
+    (inlineMergedCandidates.value.length > 0 || inlineRemoteLoading.value),
+);
+
+function updateCursorAnchor() {
+  const stage = stageRef.value;
+  const container = containerRef.value;
+  if (!stage || !container || !terminal) {
+    return;
+  }
+  const screen = container.querySelector<HTMLElement>(".xterm-screen") ?? container;
+  const stageRect = stage.getBoundingClientRect();
+  const screenRect = screen.getBoundingClientRect();
+  if (stageRect.width <= 0 || stageRect.height <= 0 || terminal.cols <= 0 || terminal.rows <= 0) {
+    return;
+  }
+  const cellW = screenRect.width / terminal.cols;
+  const cellH = screenRect.height / terminal.rows;
+  const cursorX = terminal.buffer.active.cursorX;
+  const cursorY = terminal.buffer.active.cursorY;
+
+  const rawLeft = screenRect.left - stageRect.left + cursorX * cellW;
+  const cursorTop = screenRect.top - stageRect.top + cursorY * cellH;
+  const menuW = Math.min(490, Math.max(220, stageRect.width - 16));
+  const left = Math.max(8, Math.min(rawLeft, stageRect.width - menuW - 8));
+  const spaceBelow = stageRect.height - (cursorTop + cellH);
+  const openAbove = spaceBelow < 236 && cursorTop > 180;
+
+  popupAnchor.value = {
+    left: Math.round(left),
+    top: Math.round(cursorTop + cellH + 6),
+    bottom: Math.round(stageRect.height - cursorTop + 6),
+    openAbove,
+  };
+}
+
+function acceptInlineCandidate(cand: MergedCandidate) {
+  const patch = computeTerminalPatch(inlineDraft.value, cand);
+  if (!patch) {
+    return;
+  }
+  if (patch.ptyPayload.length > 0) {
+    emit("data", patch.ptyPayload);
+  }
+  inlineDraft.value = patch.nextBuffer;
+  inlineSelectedIndex.value = 0;
+  inlineUserMoved.value = false;
+  if (!cand.isDir) {
+    inlineDismissed.value = false;
+  }
+  requestAnimationFrame(() => updateCursorAnchor());
+  terminal?.focus();
+}
+
+watch(
+  () => [props.sessionId, props.isConnected, props.enableInlinePopup] as const,
+  ([sid, connected], [prevSid]) => {
+    inlineDraft.value = "";
+    inlineDismissed.value = false;
+    inlineHistoryCandidates.value = [];
+    inlineRemoteCandidates.value = [];
+    inlineRemoteLoading.value = false;
+    inlinePathReqSeq += 1;
+    inlineHistReqSeq += 1;
+    if (sid !== prevSid || !connected) {
+      hasNativeOsc7 = false;
+      lastEmittedCwd = null;
+      lastRawTitle = "";
+    }
+  },
+);
+
+watch(
+  () => props.homeDir,
+  (nextHome) => {
+    if (nextHome && !hasNativeOsc7 && !lastEmittedCwd) {
+      const fromTitle = lastRawTitle ? parseTitleCwd(lastRawTitle, nextHome) : null;
+      if (fromTitle) {
+        emitCwdIfChanged(fromTitle);
+      } else {
+        schedulePromptCwdCheck();
+      }
+    }
+  },
+);
+
+watch(
+  () => [inlineDraft.value, props.hostId, props.username, props.isConnected] as const,
+  ([draft, hid, user, connected]) => {
+    if (inlineHistTimer) {
+      clearTimeout(inlineHistTimer);
+      inlineHistTimer = null;
+    }
+    if (
+      !draft.trim() ||
+      !connected ||
+      !props.enableInlinePopup ||
+      isAlternateBuffer.value ||
+      !isTauriRuntime()
+    ) {
+      inlineHistReqSeq += 1;
+      inlineHistoryCandidates.value = [];
+      return;
+    }
+    const seq = ++inlineHistReqSeq;
+    inlineHistTimer = setTimeout(async () => {
+      try {
+        const hits = await completionQueryHistory(draft, hid ?? null, user ?? null, 5);
+        if (seq === inlineHistReqSeq) {
+          inlineHistoryCandidates.value = hits;
+        }
+      } catch {
+        if (seq === inlineHistReqSeq) {
+          inlineHistoryCandidates.value = [];
+        }
+      }
+    }, 80);
+  },
+);
+
+watch(
+  () => [inlineDraft.value, props.sessionId, props.isConnected, props.remoteCwd] as const,
+  ([draft, sid, connected, cwd]) => {
+    if (inlinePathTimer) {
+      clearTimeout(inlinePathTimer);
+      inlinePathTimer = null;
+    }
+    if (
+      !draft.trim() ||
+      !sid ||
+      !connected ||
+      !props.enableInlinePopup ||
+      isAlternateBuffer.value ||
+      !isTauriRuntime()
+    ) {
+      inlinePathReqSeq += 1;
+      inlineRemoteCandidates.value = [];
+      inlineRemoteLoading.value = false;
+      return;
+    }
+    const pathQuery = parseRemotePathQuery(draft, draft.length, cwd);
+    if (!pathQuery) {
+      inlinePathReqSeq += 1;
+      inlineRemoteCandidates.value = [];
+      inlineRemoteLoading.value = false;
+      return;
+    }
+    const reqSeq = ++inlinePathReqSeq;
+    inlineRemoteLoading.value = true;
+    inlinePathTimer = setTimeout(async () => {
+      try {
+        const res = await completionListPath(sid, reqSeq, pathQuery.dirPath, 150);
+        if (res.sessionId !== props.sessionId || res.requestSeq !== inlinePathReqSeq) {
+          return;
+        }
+        const prefixLower = pathQuery.entryPrefix.toLowerCase();
+        const isAbs = pathQuery.valuePrefix.startsWith("/");
+        inlineRemoteCandidates.value = res.entries
+          .filter((e) => e.name.toLowerCase().startsWith(prefixLower))
+          .slice(0, 8)
+          .map<CompletionCandidate>((e) => {
+            const rawVal = isAbs ? e.fullPath : `${pathQuery.valuePrefix}${e.name}`;
+            return {
+              value: e.isDir ? `${rawVal}/` : rawVal,
+              label: e.isDir ? `${e.name}/` : e.name,
+              kind: "path",
+              description: e.isDir ? "目录" : "文件",
+              sourceHost: props.targetLabel || undefined,
+              isDir: e.isDir,
+              isPath: true,
+            };
+          });
+        if (!inlineUserMoved.value) {
+          inlineSelectedIndex.value = 0;
+        }
+      } catch {
+        if (reqSeq === inlinePathReqSeq) {
+          inlineRemoteCandidates.value = [];
+        }
+      } finally {
+        if (reqSeq === inlinePathReqSeq) {
+          inlineRemoteLoading.value = false;
+        }
+      }
+    }, 120);
+  },
+);
+
+let terminal: Terminal | null = null;
+let fitAddon: FitAddon | null = null;
+let searchAddon: SearchAddon | null = null;
+let webglAddon: WebglAddon | null = null;
+let osc7Disposable: IDisposable | null = null;
+let resizeObserver: ResizeObserver | null = null;
+let lastCols = 80;
+let lastRows = 24;
+
+function disposeWebglAddon() {
+  if (!webglAddon) {
+    return;
+  }
+  const old = webglAddon;
+  webglAddon = null;
+  try {
+    old.dispose();
+  } catch {
+    // ignore WebGL cleanup failures on lost contexts
+  }
+}
+
+function syncWebglAddon() {
+  if (!terminal) {
+    return;
+  }
+  const shouldUseWebgl = Boolean(props.visible && props.enableWebgl);
+  if (!shouldUseWebgl) {
+    disposeWebglAddon();
+    return;
+  }
+  if (webglAddon) {
+    return;
+  }
+  try {
+    const addon = new WebglAddon();
+    addon.onContextLoss(() => {
+      if (webglAddon === addon) {
+        disposeWebglAddon();
+      }
+    });
+    terminal.loadAddon(addon);
+    webglAddon = addon;
+  } catch {
+    // Gracefully fall back to xterm DOM renderer on unsupported GPUs / VMs
+    webglAddon = null;
+  }
+}
+
+function emitFitResize() {
+  if (!terminal || !fitAddon || !props.visible) {
+    return;
+  }
+  fitAddon.fit();
+  const cols = Math.max(1, terminal.cols);
+  const rows = Math.max(1, terminal.rows);
+  if (cols !== lastCols || rows !== lastRows) {
+    lastCols = cols;
+    lastRows = rows;
+    emit("resize", { cols, rows });
+  }
+}
+
+function handleContainerPaste(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData("text/plain") ?? "";
+  if (text.includes("\n") || text.includes("\r")) {
+    // Intercept multiline paste directly into terminal to prevent accidental paste-jacking
+    event.preventDefault();
+    event.stopPropagation();
+    pendingMultilinePaste.value = text;
+    void nextTick(() => {
+      const dialog = pasteDialogRef.value;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+      }
+    });
+  }
+}
+
+function handlePasteDialogClose() {
+  const dialog = pasteDialogRef.value;
+  if (!dialog) {
+    return;
+  }
+  const choice = dialog.returnValue;
+  dialog.returnValue = "";
+  const payload = pendingMultilinePaste.value;
+  pendingMultilinePaste.value = null;
+
+  if (!payload) {
+    return;
+  }
+  if (choice === "paste_raw") {
+    emit("data", payload);
+  } else if (choice === "paste_single_line") {
+    emit("data", payload.replace(/\r\n|\r|\n/g, " ").trim());
+  }
+  terminal?.focus();
+}
+
+function openSearch() {
+  showSearch.value = true;
+  void nextTick(() => {
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+  });
+}
+
+function closeSearch() {
+  showSearch.value = false;
+  searchAddon?.clearDecorations();
+  terminal?.focus();
+}
+
+function findNext() {
+  if (searchTerm.value) {
+    searchAddon?.findNext(searchTerm.value, { decorations: SEARCH_DECORATIONS });
+  }
+}
+
+function findPrev() {
+  if (searchTerm.value) {
+    searchAddon?.findPrevious(searchTerm.value, { decorations: SEARCH_DECORATIONS });
+  }
+}
+
+// Presentational: match counter shown in the search popover.
+// Fed by SearchAddon.onDidChangeResults (only fires when decorations are enabled).
+const SEARCH_DECORATIONS = {
+  matchBorder: "#5c6597",
+  matchOverviewRuler: "#8d98ff",
+  activeMatchBorder: "#8d98ff",
+  activeMatchColorOverviewRuler: "#c3c9ff",
+};
+const searchResult = ref<{ index: number; count: number } | null>(null);
+const searchCountLabel = computed(() => {
+  const res = searchResult.value;
+  if (!searchTerm.value || !res) {
+    return "";
+  }
+  if (res.count === 0) {
+    return "无结果";
+  }
+  return res.index >= 0 ? `${res.index + 1}/${res.count}` : `${res.count}`;
+});
+
+watch([searchTerm, showSearch], () => {
+  searchResult.value = null;
+});
+
+watch(
+  () => props.visible,
+  async (isVis) => {
+    syncWebglAddon();
+    if (isVis) {
+      await nextTick();
+      emitFitResize();
+    }
+  },
+);
+
+watch(
+  () => props.enableWebgl,
+  () => {
+    syncWebglAddon();
+  },
+);
+
+watch(
+  () => props.themeId,
+  () => {
+    if (terminal) {
+      terminal.options.theme = activePalette.value.theme;
+    }
+  },
+);
+
+watch(
+  () => props.fontSize,
+  (size) => {
+    if (terminal && size) {
+      terminal.options.fontSize = size;
+      emitFitResize();
+    }
+  },
+);
+
+watch(
+  () => props.scrollback,
+  (lines) => {
+    if (terminal && lines) {
+      terminal.options.scrollback = lines;
+    }
+  },
+);
+
+onMounted(() => {
+  const el = containerRef.value;
+  if (!el) {
+    return;
+  }
+
+  terminal = new Terminal({
+    allowProposedApi: true,
+    cursorBlink: true,
+    scrollback: props.scrollback,
+    fontSize: props.fontSize,
+    lineHeight: 1.25,
+    fontFamily:
+      '"JetBrains Mono Variable", "Cascadia Mono", "SF Mono", "JetBrains Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", "Noto Sans Mono CJK SC", monospace',
+    theme: activePalette.value.theme,
+  });
+
+  fitAddon = new FitAddon();
+  searchAddon = new SearchAddon();
+  searchAddon.onDidChangeResults((e) => {
+    searchResult.value = { index: e.resultIndex, count: e.resultCount };
+  });
+  const unicode11 = new Unicode11Addon();
+  terminal.loadAddon(fitAddon);
+  terminal.loadAddon(searchAddon);
+  terminal.loadAddon(unicode11);
+  terminal.unicode.activeVersion = "11";
+
+  osc7Disposable = terminal.parser.registerOscHandler(7, (data) => {
+    const cwd = parseOsc7Cwd(data);
+    if (cwd) {
+      hasNativeOsc7 = true;
+      emitCwdIfChanged(cwd);
+    }
+    return true;
+  });
+
+  titleDisposable = terminal.onTitleChange((title) => {
+    lastRawTitle = title;
+    if (hasNativeOsc7 || isAlternateBuffer.value || !props.isConnected) {
+      return;
+    }
+    const cwd = parseTitleCwd(title, props.homeDir);
+    if (cwd) {
+      emitCwdIfChanged(cwd);
+    }
+  });
+
+  terminal.open(el);
+  syncWebglAddon();
+
+  if (props.visible) {
+    fitAddon.fit();
+    lastCols = Math.max(1, terminal.cols);
+    lastRows = Math.max(1, terminal.rows);
+  }
+
+  terminal.attachCustomKeyEventHandler((ev) => {
+    const key = ev.key.toLowerCase();
+
+    // Handle keyboard navigation when inline Agent-TUI completion dropdown is visible
+    if (inlineMenuOpen.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (ev.key === "ArrowDown" && inlineMergedCandidates.value.length > 0) {
+        if (ev.type === "keydown") {
+          ev.preventDefault();
+          inlineUserMoved.value = true;
+          inlineSelectedIndex.value =
+            (inlineSelectedIndex.value + 1) % inlineMergedCandidates.value.length;
+        }
+        return false;
+      }
+      if (ev.key === "ArrowUp" && inlineMergedCandidates.value.length > 0) {
+        if (ev.type === "keydown") {
+          ev.preventDefault();
+          inlineUserMoved.value = true;
+          inlineSelectedIndex.value =
+            (inlineSelectedIndex.value - 1 + inlineMergedCandidates.value.length) %
+            inlineMergedCandidates.value.length;
+        }
+        return false;
+      }
+      if (ev.key === "Tab" && inlineMergedCandidates.value.length > 0) {
+        if (ev.type === "keydown") {
+          ev.preventDefault();
+          const idx = Math.min(
+            inlineSelectedIndex.value,
+            inlineMergedCandidates.value.length - 1,
+          );
+          acceptInlineCandidate(inlineMergedCandidates.value[idx]);
+        }
+        return false;
+      }
+      if (ev.key === "Escape") {
+        if (ev.type === "keydown") {
+          ev.preventDefault();
+          inlineDismissed.value = true;
+        }
+        return false;
+      }
+    }
+
+    if ((ev.ctrlKey || ev.metaKey) && key === "f") {
+      if (ev.type === "keydown") {
+        openSearch();
+      }
+      return false;
+    }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === "/") {
+      // Let global CommandBar toggle handle Ctrl+/ or Cmd+/
+      return false;
+    }
+    // Let macOS Cmd+T/W/1..9 and Win/Linux Ctrl+Shift+T/W/[/] & Alt+1..9 bubble to tab manager
+    // without stealing Ctrl+W (bash word erase) or Ctrl+T (bash transpose / fzf) from PTY.
+    if (ev.metaKey && !ev.ctrlKey && (key === "t" || key === "w" || /^[1-9]$/.test(key))) {
+      return false;
+    }
+    if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && (key === "t" || key === "w" || ev.key === "[" || ev.key === "]" || ev.key === "{" || ev.key === "}")) {
+      return false;
+    }
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && /^[1-9]$/.test(key)) {
+      return false;
+    }
+    return true;
+  });
+
+  terminal.onData((text) => {
+    emit("data", text);
+    if (!props.isConnected || !props.enableInlinePopup || isAlternateBuffer.value) {
+      inlineDraft.value = "";
+      return;
+    }
+    const buf = terminal?.buffer.active;
+    const activeLine = buf
+      ? (buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "")
+      : "";
+    if (isSensitiveTerminalPrompt(activeLine)) {
+      inlineDraft.value = "";
+      return;
+    }
+    inlineDraft.value = updateInlineBuffer(inlineDraft.value, text);
+    inlineDismissed.value = false;
+    inlineUserMoved.value = false;
+    inlineSelectedIndex.value = 0;
+    if (inlineDraft.value.trim().length > 0) {
+      requestAnimationFrame(() => updateCursorAnchor());
+    }
+  });
+
+  terminal.buffer.onBufferChange(() => {
+    if (!terminal) {
+      return;
+    }
+    const isAlt = terminal.buffer.active.type === "alternate";
+    isAlternateBuffer.value = isAlt;
+    if (isAlt) {
+      inlineDraft.value = "";
+    }
+    emit("alternateScreenChange", isAlt);
+  });
+
+  el.addEventListener("paste", handleContainerPaste, true);
+
+  resizeObserver = new ResizeObserver(() => {
+    emitFitResize();
+  });
+  resizeObserver.observe(el);
+});
+
+onBeforeUnmount(() => {
+  if (inlinePathTimer) {
+    clearTimeout(inlinePathTimer);
+  }
+  if (inlineHistTimer) {
+    clearTimeout(inlineHistTimer);
+  }
+  if (promptCwdTimer) {
+    clearTimeout(promptCwdTimer);
+  }
+  containerRef.value?.removeEventListener("paste", handleContainerPaste, true);
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  osc7Disposable?.dispose();
+  osc7Disposable = null;
+  titleDisposable?.dispose();
+  titleDisposable = null;
+  disposeWebglAddon();
+  terminal?.dispose();
+  terminal = null;
+  fitAddon = null;
+  searchAddon = null;
+});
+
+function writeChunk(data: Uint8Array, onWritten?: () => void) {
+  if (!terminal) {
+    onWritten?.();
+    return;
+  }
+  terminal.write(data, () => {
+    onWritten?.();
+    schedulePromptCwdCheck();
+  });
+}
+
+function writeSystemLine(line: string) {
+  terminal?.writeln(`\x1b[90m${line}\x1b[0m`);
+}
+
+function clear() {
+  terminal?.clear();
+}
+
+function focus() {
+  terminal?.focus();
+}
+
+function getSize(): { cols: number; rows: number } {
+  if (terminal && fitAddon && props.visible) {
+    fitAddon.fit();
+    lastCols = Math.max(1, terminal.cols);
+    lastRows = Math.max(1, terminal.rows);
+  }
+  return { cols: lastCols, rows: lastRows };
+}
+
+defineExpose({
+  writeChunk,
+  writeSystemLine,
+  clear,
+  focus,
+  getSize,
+  openSearch,
+});
+</script>
+
+<template>
+  <section
+    ref="stageRef"
+    class="terminal-stage"
+    aria-label="SSH 交互式终端"
+    :style="{
+      background: activePalette.theme.background,
+      colorScheme: activePalette.scheme,
+    }"
+  >
+    <search v-if="showSearch" class="term-search-bar surface-popover">
+      <label for="term-search-input" class="visually-hidden">搜索终端输出</label>
+      <div class="input-icon-wrap term-search-field">
+        <SearchIcon aria-hidden="true" />
+        <input
+          id="term-search-input"
+          ref="searchInputRef"
+          v-model="searchTerm"
+          type="search"
+          class="term-search-input"
+          placeholder="搜索终端缓冲…"
+          @keydown.enter.prevent="findNext"
+          @keydown.esc.prevent="closeSearch"
+        />
+      </div>
+      <span class="term-search-count" aria-live="polite">{{ searchCountLabel }}</span>
+      <span class="term-search-sep" aria-hidden="true" />
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon btn-sm"
+        title="上一个匹配"
+        aria-label="上一个匹配"
+        @click="findPrev"
+      >
+        <ChevronUp />
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon btn-sm"
+        title="下一个匹配（Enter）"
+        aria-label="下一个匹配"
+        @click="findNext"
+      >
+        <ChevronDown />
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon btn-sm"
+        title="关闭搜索（Esc）"
+        aria-label="关闭搜索"
+        @click="closeSearch"
+      >
+        <X />
+      </button>
+    </search>
+
+    <div ref="containerRef" class="terminal-canvas" />
+
+    <!-- Cursor-anchored Agent-TUI completion dropdown while typing in terminal -->
+    <div
+      v-if="inlineMenuOpen"
+      class="inline-tui-float"
+      :style="
+        popupAnchor.openAbove
+          ? { left: `${popupAnchor.left}px`, bottom: `${popupAnchor.bottom}px` }
+          : { left: `${popupAnchor.left}px`, top: `${popupAnchor.top}px` }
+      "
+    >
+      <TuiCompletionMenu
+        :open="inlineMenuOpen"
+        :listbox-id="INLINE_LISTBOX_ID"
+        :candidates="inlineMergedCandidates"
+        :selected-index="inlineSelectedIndex"
+        :loading="inlineRemoteLoading"
+        :title="`终端提示 · ${inlineDraft.trim()}`"
+        footer-hint="↑↓ 选择 · Tab 补全（不自动执行）· Esc 关闭"
+        compact
+        @select="acceptInlineCandidate"
+        @hover="(idx) => { inlineUserMoved = true; inlineSelectedIndex = idx; }"
+      />
+    </div>
+
+    <dialog
+      ref="pasteDialogRef"
+      class="modal-dialog paste-dialog"
+      aria-labelledby="paste-guard-title"
+      @close="handlePasteDialogClose"
+    >
+      <header class="modal-header">
+        <div class="modal-header-icon is-warn">
+          <ClipboardPaste aria-hidden="true" />
+        </div>
+        <div class="modal-heading">
+          <h1 id="paste-guard-title" class="modal-title">多行粘贴安全确认</h1>
+          <p class="modal-subtitle">剪贴板内容包含换行符，直接粘贴到终端可能会立即执行多条命令</p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon btn-sm modal-close"
+          title="取消粘贴"
+          aria-label="取消粘贴"
+          @click="pasteDialogRef?.close('cancel')"
+        >
+          <X />
+        </button>
+      </header>
+
+      <div class="modal-body">
+        <p class="callout callout-warn">
+          <TriangleAlert aria-hidden="true" />
+          <span>请确认内容无误后再继续。“转为单行”会把所有换行替换为空格。</span>
+        </p>
+        <div class="paste-preview-wrap">
+          <div class="paste-preview-head">
+            <span class="section-title">剪贴板内容</span>
+            <span class="badge paste-lines">{{ pendingPasteLineCount }} 行</span>
+          </div>
+          <pre class="paste-preview">{{ pendingMultilinePaste }}</pre>
+        </div>
+      </div>
+
+      <form method="dialog" class="modal-actions">
+        <button type="submit" value="cancel" class="btn" autofocus>
+          取消粘贴
+        </button>
+        <button type="submit" value="paste_single_line" class="btn btn-primary">
+          <TextWrap aria-hidden="true" />
+          转为单行粘贴
+        </button>
+        <button type="submit" value="paste_raw" class="btn btn-danger">
+          仍按原样粘贴
+        </button>
+      </form>
+    </dialog>
+  </section>
+</template>
+
+<style scoped>
+.terminal-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  /* Inner gutter so glyphs never touch the edges; painted with the palette bg (inline style). */
+  padding: 10px 6px 8px 14px;
+  background: var(--bg-terminal);
+  color-scheme: dark;
+  accent-color: var(--accent-solid);
+}
+
+.terminal-canvas {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inline-tui-float {
+  position: absolute;
+  z-index: 25;
+  max-width: calc(100% - 16px);
+}
+
+/* ---------- Floating search popover ---------- */
+.term-search-bar {
+  position: absolute;
+  top: 10px;
+  right: 18px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  color: var(--text-primary);
+}
+
+.term-search-field {
+  width: 220px;
+  margin-inline-end: 2px;
+}
+
+.term-search-field > svg {
+  inset-inline-start: 8px;
+  width: 14px;
+  height: 14px;
+}
+
+.term-search-input {
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding-block: 0;
+  padding-inline-start: 28px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.term-search-count {
+  min-width: 44px;
+  padding: 0 4px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.term-search-count:empty {
+  display: none;
+}
+
+.term-search-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border-color);
+}
+
+/* ---------- Multiline paste guard ---------- */
+.paste-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.paste-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.paste-lines {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.paste-preview {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>

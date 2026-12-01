@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>TermPulse</title>
+    <script>
+      // Apply the saved appearance before first paint to avoid a theme flash.
+      (function () {
+        try {
+          var mode = localStorage.getItem("termpulse.appearance") || "dark";
+          if (mode === "dark" || mode === "light") {
+            document.documentElement.setAttribute("data-theme", mode);
+          }
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

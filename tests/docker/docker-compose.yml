@@ -1,0 +1,39 @@
+services:
+  ssh-modern:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: termpulse-test-modern
+    environment:
+      DISABLE_SFTP: "0"
+    ports:
+      - "127.0.0.1:2221:22"
+    volumes:
+      - ./.runtime:/test-keys:ro
+    restart: unless-stopped
+
+  ssh-nosftp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: termpulse-test-nosftp
+    environment:
+      DISABLE_SFTP: "1"
+    ports:
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ./.runtime:/test-keys:ro
+    restart: unless-stopped
+
+  ssh-mitm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: termpulse-test-mitm
+    environment:
+      DISABLE_SFTP: "0"
+    ports:
+      - "127.0.0.1:2223:22"
+    volumes:
+      - ./.runtime:/test-keys:ro
+    restart: unless-stopped

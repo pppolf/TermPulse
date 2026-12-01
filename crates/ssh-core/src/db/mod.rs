@@ -1,0 +1,867 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::crypto::{decrypt_with_passphrase, encrypt_with_passphrase, EncryptedEnvelope};
+use crate::error::CoreError;
+use crate::ssh::{HostKeyRecord, KnownHostsStore};
+use crate::INIT_MIGRATION_SQL;
+
+pub fn now_unix_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostGroup {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub sort_order: i32,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialMeta {
+    pub id: String,
+    pub name: String,
+    pub auth_type: String,
+    pub secret_ref: Option<String>,
+    pub key_fingerprint: Option<String>,
+    pub has_passphrase: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostConfig {
+    pub id: String,
+    pub group_id: Option<String>,
+    pub name: String,
+    pub hostname: String,
+    pub port: u16,
+    pub username: String,
+    pub credential_id: Option<String>,
+    pub jump_host_id: Option<String>,
+    pub proxy_json: Option<String>,
+    pub keepalive_sec: u32,
+    pub history_enabled: bool,
+    pub tags: Vec<String>,
+    pub notes: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Snippet {
+    pub id: String,
+    pub title: String,
+    pub command: String,
+    pub scope_type: String,
+    pub scope_id: Option<String>,
+    pub tags: Vec<String>,
+    pub use_count: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub id: String,
+    pub host_id: String,
+    pub username: String,
+    pub command: String,
+    pub command_head: String,
+    pub use_count: i64,
+    pub last_used_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostTreeSnapshot {
+    pub groups: Vec<HostGroup>,
+    pub hosts: Vec<HostConfig>,
+    pub credentials: Vec<CredentialMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedCredentialSecret {
+    pub credential_id: String,
+    pub secret_utf8: String,
+    pub passphrase_utf8: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportBundlePayload {
+    pub version: u32,
+    pub exported_at: i64,
+    pub groups: Vec<HostGroup>,
+    pub credentials: Vec<CredentialMeta>,
+    pub hosts: Vec<HostConfig>,
+    pub snippets: Vec<Snippet>,
+    pub secrets: Vec<ExportedCredentialSecret>,
+}
+
+/// Thread-safe SQLite repository backing host trees, credentials metadata, known_hosts,
+/// snippets, command history, and app settings.
+#[derive(Clone)]
+pub struct Database {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl Database {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, CoreError> {
+        if let Some(parent) = path.as_ref().parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let conn = Connection::open(path).map_err(|e| CoreError::Database(e.to_string()))?;
+        Self::init_connection(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self, CoreError> {
+        let conn = Connection::open_in_memory().map_err(|e| CoreError::Database(e.to_string()))?;
+        Self::init_connection(conn)
+    }
+
+    fn init_connection(conn: Connection) -> Result<Self, CoreError> {
+        conn.execute_batch(INIT_MIGRATION_SQL)
+            .map_err(|e| CoreError::Database(format!("migration failed: {e}")))?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, CoreError> {
+        self.conn
+            .lock()
+            .map_err(|_| CoreError::Database("database mutex poisoned".into()))
+    }
+
+    // ---- Host Groups ----
+
+    pub fn list_groups(&self) -> Result<Vec<HostGroup>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, parent_id, name, sort_order, created_at, updated_at
+                 FROM host_groups ORDER BY sort_order ASC, name ASC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(HostGroup {
+                    id: r.get(0)?,
+                    parent_id: r.get(1)?,
+                    name: r.get(2)?,
+                    sort_order: r.get(3)?,
+                    created_at: r.get(4)?,
+                    updated_at: r.get(5)?,
+                })
+            })
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_group(
+        &self,
+        id: Option<String>,
+        parent_id: Option<String>,
+        name: String,
+        sort_order: i32,
+    ) -> Result<HostGroup, CoreError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::InvalidArgument("group name cannot be empty".into()));
+        }
+        let now = now_unix_secs();
+        let group_id = id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO host_groups (id, parent_id, name, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT(id) DO UPDATE SET
+               parent_id = excluded.parent_id,
+               name = excluded.name,
+               sort_order = excluded.sort_order,
+               updated_at = excluded.updated_at",
+            params![group_id, parent_id, trimmed, sort_order, now],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        Ok(HostGroup {
+            id: group_id,
+            parent_id,
+            name: trimmed.to_string(),
+            sort_order,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn delete_group(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM host_groups WHERE id = ?1", params![id])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    // ---- Credentials Metadata ----
+
+    pub fn list_credentials(&self) -> Result<Vec<CredentialMeta>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, auth_type, secret_ref, key_fingerprint, has_passphrase, created_at, updated_at
+                 FROM credentials ORDER BY updated_at DESC, name ASC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(CredentialMeta {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    auth_type: r.get(2)?,
+                    secret_ref: r.get(3)?,
+                    key_fingerprint: r.get(4)?,
+                    has_passphrase: r.get::<_, i64>(5)? != 0,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            })
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_credential(&self, id: &str) -> Result<Option<CredentialMeta>, CoreError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, name, auth_type, secret_ref, key_fingerprint, has_passphrase, created_at, updated_at
+             FROM credentials WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(CredentialMeta {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    auth_type: r.get(2)?,
+                    secret_ref: r.get(3)?,
+                    key_fingerprint: r.get(4)?,
+                    has_passphrase: r.get::<_, i64>(5)? != 0,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn upsert_credential(&self, cred: CredentialMeta) -> Result<CredentialMeta, CoreError> {
+        let now = now_unix_secs();
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO credentials (id, name, auth_type, secret_ref, key_fingerprint, has_passphrase, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               auth_type = excluded.auth_type,
+               secret_ref = excluded.secret_ref,
+               key_fingerprint = excluded.key_fingerprint,
+               has_passphrase = excluded.has_passphrase,
+               updated_at = excluded.updated_at",
+            params![
+                cred.id,
+                cred.name.trim(),
+                cred.auth_type,
+                cred.secret_ref,
+                cred.key_fingerprint,
+                i64::from(cred.has_passphrase),
+                if cred.created_at > 0 { cred.created_at } else { now },
+                now,
+            ],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        Ok(CredentialMeta {
+            updated_at: now,
+            ..cred
+        })
+    }
+
+    pub fn delete_credential(&self, id: &str) -> Result<Option<String>, CoreError> {
+        let existing = self.get_credential(id)?;
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM credentials WHERE id = ?1", params![id])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(existing.and_then(|c| c.secret_ref))
+    }
+
+    // ---- Hosts ----
+
+    pub fn list_hosts(&self) -> Result<Vec<HostConfig>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, group_id, name, hostname, port, username, credential_id,
+                        jump_host_id, proxy_json, keepalive_sec, history_enabled,
+                        tags_json, notes, created_at, updated_at
+                 FROM hosts ORDER BY name ASC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], map_host_row)
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_host(&self, id: &str) -> Result<Option<HostConfig>, CoreError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, group_id, name, hostname, port, username, credential_id,
+                    jump_host_id, proxy_json, keepalive_sec, history_enabled,
+                    tags_json, notes, created_at, updated_at
+             FROM hosts WHERE id = ?1",
+            params![id],
+            map_host_row,
+        )
+        .optional()
+        .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn upsert_host(&self, mut host: HostConfig) -> Result<HostConfig, CoreError> {
+        if host.name.trim().is_empty() || host.hostname.trim().is_empty() || host.username.trim().is_empty() {
+            return Err(CoreError::InvalidArgument(
+                "host name, hostname, and username are required".into(),
+            ));
+        }
+        if host.port == 0 {
+            return Err(CoreError::InvalidArgument("port must be 1..=65535".into()));
+        }
+        let now = now_unix_secs();
+        if host.id.trim().is_empty() {
+            host.id = Uuid::new_v4().to_string();
+        }
+        if host.created_at <= 0 {
+            host.created_at = now;
+        }
+        host.updated_at = now;
+
+        let tags_json = serde_json::to_string(&host.tags)
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO hosts (
+                id, group_id, name, hostname, port, username, credential_id,
+                jump_host_id, proxy_json, keepalive_sec, history_enabled,
+                tags_json, notes, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+             ON CONFLICT(id) DO UPDATE SET
+                group_id = excluded.group_id,
+                name = excluded.name,
+                hostname = excluded.hostname,
+                port = excluded.port,
+                username = excluded.username,
+                credential_id = excluded.credential_id,
+                jump_host_id = excluded.jump_host_id,
+                proxy_json = excluded.proxy_json,
+                keepalive_sec = excluded.keepalive_sec,
+                history_enabled = excluded.history_enabled,
+                tags_json = excluded.tags_json,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at",
+            params![
+                host.id,
+                host.group_id,
+                host.name.trim(),
+                host.hostname.trim(),
+                i64::from(host.port),
+                host.username.trim(),
+                host.credential_id,
+                host.jump_host_id,
+                host.proxy_json,
+                i64::from(host.keepalive_sec),
+                i64::from(host.history_enabled),
+                tags_json,
+                host.notes,
+                host.created_at,
+                host.updated_at,
+            ],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        Ok(host)
+    }
+
+    pub fn delete_host(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM hosts WHERE id = ?1", params![id])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn load_host_tree(&self) -> Result<HostTreeSnapshot, CoreError> {
+        Ok(HostTreeSnapshot {
+            groups: self.list_groups()?,
+            hosts: self.list_hosts()?,
+            credentials: self.list_credentials()?,
+        })
+    }
+
+    // ---- Known Hosts ----
+
+    pub fn lookup_known_host(
+        &self,
+        hostname: &str,
+        port: u16,
+        key_type: &str,
+    ) -> Result<Option<HostKeyRecord>, CoreError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT hostname, port, key_type, fingerprint_sha256, public_key_b64
+             FROM known_hosts WHERE hostname = ?1 AND port = ?2 AND key_type = ?3",
+            params![hostname, i64::from(port), key_type],
+            |r| {
+                Ok(HostKeyRecord {
+                    hostname: r.get(0)?,
+                    port: r.get::<_, i64>(1)? as u16,
+                    key_type: r.get(2)?,
+                    fingerprint_sha256: r.get(3)?,
+                    public_key_openssh: r.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn upsert_known_host(&self, record: &HostKeyRecord) -> Result<(), CoreError> {
+        let now = now_unix_secs();
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO known_hosts (hostname, port, key_type, fingerprint_sha256, public_key_b64, first_seen_at, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+             ON CONFLICT(hostname, port, key_type) DO UPDATE SET
+               fingerprint_sha256 = excluded.fingerprint_sha256,
+               public_key_b64 = excluded.public_key_b64,
+               last_seen_at = excluded.last_seen_at",
+            params![
+                record.hostname,
+                i64::from(record.port),
+                record.key_type,
+                record.fingerprint_sha256,
+                record.public_key_openssh,
+                now,
+            ],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    // ---- Snippets ----
+
+    pub fn list_snippets(&self) -> Result<Vec<Snippet>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, command, scope_type, scope_id, tags_json, use_count, created_at, updated_at
+                 FROM snippets ORDER BY use_count DESC, updated_at DESC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |r| {
+                let tags_raw: String = r.get(5)?;
+                let tags = serde_json::from_str(&tags_raw).unwrap_or_default();
+                Ok(Snippet {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    command: r.get(2)?,
+                    scope_type: r.get(3)?,
+                    scope_id: r.get(4)?,
+                    tags,
+                    use_count: r.get(6)?,
+                    created_at: r.get(7)?,
+                    updated_at: r.get(8)?,
+                })
+            })
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_snippet(&self, mut snippet: Snippet) -> Result<Snippet, CoreError> {
+        if snippet.title.trim().is_empty() || snippet.command.trim().is_empty() {
+            return Err(CoreError::InvalidArgument(
+                "snippet title and command cannot be empty".into(),
+            ));
+        }
+        let now = now_unix_secs();
+        if snippet.id.trim().is_empty() {
+            snippet.id = Uuid::new_v4().to_string();
+        }
+        if snippet.created_at <= 0 {
+            snippet.created_at = now;
+        }
+        snippet.updated_at = now;
+        let tags_json = serde_json::to_string(&snippet.tags)
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO snippets (id, title, command, scope_type, scope_id, tags_json, use_count, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               command = excluded.command,
+               scope_type = excluded.scope_type,
+               scope_id = excluded.scope_id,
+               tags_json = excluded.tags_json,
+               use_count = excluded.use_count,
+               updated_at = excluded.updated_at",
+            params![
+                snippet.id,
+                snippet.title.trim(),
+                snippet.command.trim(),
+                snippet.scope_type,
+                snippet.scope_id,
+                tags_json,
+                snippet.use_count,
+                snippet.created_at,
+                snippet.updated_at,
+            ],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(snippet)
+    }
+
+    pub fn delete_snippet(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM snippets WHERE id = ?1", params![id])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    // ---- Command History ----
+
+    pub fn record_history(
+        &self,
+        host_id: &str,
+        username: &str,
+        command: &str,
+    ) -> Result<HistoryEntry, CoreError> {
+        let now = now_unix_secs();
+        let command_head = command
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let id = Uuid::new_v4().to_string();
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO command_history (id, host_id, username, command, command_head, use_count, last_used_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)
+             ON CONFLICT(host_id, username, command) DO UPDATE SET
+               use_count = command_history.use_count + 1,
+               last_used_at = excluded.last_used_at",
+            params![id, host_id, username, command, command_head, now],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let entry = conn
+            .query_row(
+                "SELECT id, host_id, username, command, command_head, use_count, last_used_at
+                 FROM command_history WHERE host_id = ?1 AND username = ?2 AND command = ?3",
+                params![host_id, username, command],
+                |r| {
+                    Ok(HistoryEntry {
+                        id: r.get(0)?,
+                        host_id: r.get(1)?,
+                        username: r.get(2)?,
+                        command: r.get(3)?,
+                        command_head: r.get(4)?,
+                        use_count: r.get(5)?,
+                        last_used_at: r.get(6)?,
+                    })
+                },
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        Ok(entry)
+    }
+
+    pub fn list_all_history(&self) -> Result<Vec<HistoryEntry>, CoreError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, host_id, username, command, command_head, use_count, last_used_at
+                 FROM command_history ORDER BY last_used_at DESC",
+            )
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(HistoryEntry {
+                    id: r.get(0)?,
+                    host_id: r.get(1)?,
+                    username: r.get(2)?,
+                    command: r.get(3)?,
+                    command_head: r.get(4)?,
+                    use_count: r.get(5)?,
+                    last_used_at: r.get(6)?,
+                })
+            })
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Database(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    pub fn delete_history_entry(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM command_history WHERE id = ?1", params![id])
+            .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn clear_history(&self, host_id: Option<&str>) -> Result<(), CoreError> {
+        let conn = self.lock()?;
+        match host_id {
+            Some(hid) => conn.execute("DELETE FROM command_history WHERE host_id = ?1", params![hid]),
+            None => conn.execute("DELETE FROM command_history", []),
+        }
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    // ---- Settings ----
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, CoreError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT value_json FROM app_settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CoreError::Database(e.to_string()))
+    }
+
+    pub fn set_setting(&self, key: &str, value_json: &str) -> Result<(), CoreError> {
+        let now = now_unix_secs();
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO app_settings (key, value_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET
+               value_json = excluded.value_json,
+               updated_at = excluded.updated_at",
+            params![key, value_json, now],
+        )
+        .map_err(|e| CoreError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    // ---- Encrypted Bundle Export / Import ----
+
+    pub fn export_encrypted_bundle(
+        &self,
+        passphrase: &str,
+        secrets: Vec<ExportedCredentialSecret>,
+    ) -> Result<EncryptedEnvelope, CoreError> {
+        let payload = ExportBundlePayload {
+            version: 1,
+            exported_at: now_unix_secs(),
+            groups: self.list_groups()?,
+            credentials: self.list_credentials()?,
+            hosts: self.list_hosts()?,
+            snippets: self.list_snippets()?,
+            secrets,
+        };
+        let bytes = serde_json::to_vec(&payload)
+            .map_err(|e| CoreError::Crypto(format!("serialize bundle failed: {e}")))?;
+        encrypt_with_passphrase(&bytes, passphrase)
+    }
+
+    pub fn decrypt_bundle(
+        envelope: &EncryptedEnvelope,
+        passphrase: &str,
+    ) -> Result<ExportBundlePayload, CoreError> {
+        let plain = decrypt_with_passphrase(envelope, passphrase)?;
+        serde_json::from_slice(&plain)
+            .map_err(|e| CoreError::Crypto(format!("invalid bundle payload: {e}")))
+    }
+}
+
+fn map_host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostConfig> {
+    let tags_raw: String = r.get(11)?;
+    let tags = serde_json::from_str(&tags_raw).unwrap_or_default();
+    Ok(HostConfig {
+        id: r.get(0)?,
+        group_id: r.get(1)?,
+        name: r.get(2)?,
+        hostname: r.get(3)?,
+        port: r.get::<_, i64>(4)? as u16,
+        username: r.get(5)?,
+        credential_id: r.get(6)?,
+        jump_host_id: r.get(7)?,
+        proxy_json: r.get(8)?,
+        keepalive_sec: r.get::<_, i64>(9)? as u32,
+        history_enabled: r.get::<_, i64>(10)? != 0,
+        tags,
+        notes: r.get(12)?,
+        created_at: r.get(13)?,
+        updated_at: r.get(14)?,
+    })
+}
+
+/// SQLite-backed persistent implementation of `KnownHostsStore`.
+pub struct SqliteKnownHostsStore {
+    db: Database,
+}
+
+impl SqliteKnownHostsStore {
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+}
+
+impl KnownHostsStore for SqliteKnownHostsStore {
+    fn lookup(&self, hostname: &str, port: u16, key_type: &str) -> Option<HostKeyRecord> {
+        self.db.lookup_known_host(hostname, port, key_type).ok().flatten()
+    }
+
+    fn upsert(&self, record: HostKeyRecord) {
+        let _ = self.db.upsert_known_host(&record);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_crud_cascades_known_hosts_and_bundle_roundtrip() {
+        let db = Database::open_in_memory().expect("in-memory db");
+
+        let grp = db.upsert_group(None, None, "开发环境".into(), 1).unwrap();
+        let cred = db
+            .upsert_credential(CredentialMeta {
+                id: "cred-ed".into(),
+                name: "Dev Ed25519".into(),
+                auth_type: "private_key".into(),
+                secret_ref: Some("secret:cred-ed".into()),
+                key_fingerprint: Some("SHA256:abc".into()),
+                has_passphrase: false,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
+
+        let host = db
+            .upsert_host(HostConfig {
+                id: "host-1".into(),
+                group_id: Some(grp.id.clone()),
+                name: "dev-01".into(),
+                hostname: "127.0.0.1".into(),
+                port: 2221,
+                username: "testuser".into(),
+                credential_id: Some(cred.id.clone()),
+                jump_host_id: None,
+                proxy_json: None,
+                keepalive_sec: 30,
+                history_enabled: true,
+                tags: vec!["dev".into()],
+                notes: "local test".into(),
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
+
+        // KnownHosts persistent store
+        let kh = SqliteKnownHostsStore::new(db.clone());
+        kh.upsert(HostKeyRecord {
+            hostname: "127.0.0.1".into(),
+            port: 2221,
+            key_type: "ssh-ed25519".into(),
+            fingerprint_sha256: "SHA256:testfp".into(),
+            public_key_openssh: "ssh-ed25519 AAAA".into(),
+        });
+        assert_eq!(
+            kh.lookup("127.0.0.1", 2221, "ssh-ed25519")
+                .unwrap()
+                .fingerprint_sha256,
+            "SHA256:testfp"
+        );
+
+        // History upsert increments use_count
+        let h1 = db.record_history(&host.id, "testuser", "git status").unwrap();
+        assert_eq!(h1.use_count, 1);
+        let h2 = db.record_history(&host.id, "testuser", "git status").unwrap();
+        assert_eq!(h2.use_count, 2);
+
+        // Snippet + encrypted bundle export/decrypt
+        db.upsert_snippet(Snippet {
+            id: "snip-1".into(),
+            title: "查看容器日志".into(),
+            command: "docker logs -f {{container}}".into(),
+            scope_type: "global".into(),
+            scope_id: None,
+            tags: vec!["docker".into()],
+            use_count: 3,
+            created_at: 0,
+            updated_at: 0,
+        })
+        .unwrap();
+
+        let env = db.export_encrypted_bundle("bundle-pw", vec![]).unwrap();
+        let decoded = Database::decrypt_bundle(&env, "bundle-pw").unwrap();
+        assert_eq!(decoded.groups.len(), 1);
+        assert_eq!(decoded.hosts.len(), 1);
+        assert_eq!(decoded.snippets.len(), 1);
+
+        // Deleting host cascades to command_history
+        db.delete_host(&host.id).unwrap();
+        assert!(db.list_all_history().unwrap().is_empty());
+    }
+}

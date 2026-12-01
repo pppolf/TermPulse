@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local runtime & secrets
+.env
+.env.*
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+vault.enc
+
+# Docker test ephemeral keys
+tests/docker/.runtime/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

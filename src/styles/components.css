@@ -1,0 +1,936 @@
+/*
+ * TermPulse global UI primitives
+ * ---------------------------------------------------------------
+ * Shared, unscoped component classes. Components should compose these
+ * instead of re-declaring button / input / modal styles in scoped CSS.
+ *
+ *  Buttons   .btn  + .btn-primary | .btn-secondary | .btn-ghost | .btn-danger | .btn-danger-ghost
+ *            size: .btn-sm | .btn-lg     shape: .btn-icon (square)   .btn-block (full width)
+ *  Inputs    native input / select / textarea are styled globally
+ *            (opt out with .bare). .input-icon-wrap for leading icons.
+ *  Fields    .field > label + control (+ .field-hint)   .field-row (grid)
+ *  Choice    .segmented (radio group)   .check-row (checkbox + label)
+ *  Display   .badge(-accent|-success|-warn|-danger)  .kbd  .status-dot[data-state]
+ *            .callout(-info|-warn|-danger|-success)   .empty-state   .section-title
+ *  Modal     dialog.modal-dialog > .modal-header(.modal-title,.modal-subtitle,.modal-close)
+ *            + .modal-body | .modal-form   + .modal-actions
+ */
+
+/* ================= Buttons ================= */
+.btn {
+  --btn-bg: var(--bg-elevated);
+  --btn-bg-hover: color-mix(in srgb, var(--text-primary) 7%, var(--bg-elevated));
+  --btn-fg: var(--text-primary);
+  --btn-border: var(--border-color);
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--btn-border);
+  border-radius: var(--radius-md);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: var(--shadow-xs), var(--shadow-inset-hi);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--btn-bg-hover);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.btn-primary {
+  --btn-bg: var(--accent-solid);
+  --btn-bg-hover: var(--accent-solid-hover);
+  --btn-fg: var(--accent-contrast);
+  --btn-border: transparent;
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.18),
+    inset 0 1px 0 rgb(255 255 255 / 0.16);
+}
+
+.btn-secondary {
+  /* default look; explicit alias */
+}
+
+.btn-ghost {
+  --btn-bg: transparent;
+  --btn-bg-hover: var(--bg-hover);
+  --btn-fg: var(--text-muted);
+  --btn-border: transparent;
+  box-shadow: none;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.btn-ghost[aria-pressed="true"],
+.btn-ghost[aria-expanded="true"].is-toggle,
+.btn-ghost.is-active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.btn-danger {
+  --btn-bg: var(--danger-solid);
+  --btn-bg-hover: color-mix(in srgb, var(--danger-solid) 88%, black);
+  --btn-fg: #ffffff;
+  --btn-border: transparent;
+  font-weight: 600;
+}
+
+.btn-danger-ghost {
+  --btn-bg: transparent;
+  --btn-bg-hover: var(--danger-bg);
+  --btn-fg: var(--danger);
+  --btn-border: transparent;
+  box-shadow: none;
+}
+
+.btn-sm {
+  height: var(--control-h-sm);
+  padding: 0 9px;
+  gap: 5px;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-sm);
+}
+
+.btn-sm > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.btn-lg {
+  height: var(--control-h-lg);
+  padding: 0 16px;
+  font-size: var(--fs-lg);
+  border-radius: var(--radius-md);
+}
+
+.btn-icon {
+  width: var(--control-h);
+  padding: 0;
+}
+
+.btn-icon.btn-sm {
+  width: var(--control-h-sm);
+}
+
+.btn-icon.btn-lg {
+  width: var(--control-h-lg);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* Inline text-style link button */
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ================= Form controls ================= */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], .bare), select:not(.bare), textarea:not(.bare)) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 5px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+:where(textarea:not(.bare)) {
+  padding-block: 8px;
+  resize: vertical;
+}
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], .bare), select:not(.bare), textarea:not(.bare)):hover:not(:disabled, :focus) {
+  border-color: var(--border-strong);
+}
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], .bare), select:not(.bare), textarea:not(.bare)):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], .bare), select:not(.bare), textarea:not(.bare)):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+:where(select:not(.bare)) {
+  appearance: none;
+  padding-inline-end: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b93a2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px;
+  cursor: pointer;
+}
+
+/* Some Chromium builds still paint the native picker glyph next to our chevron.
+   Kept in its own rule: unsupported pseudo-elements only drop this rule. */
+select:not(.bare)::picker-icon {
+  display: none;
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+:where(input[type="search"])::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.mono,
+:where(textarea.mono, input.mono) {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+/* Input with leading icon */
+.input-icon-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-icon-wrap > svg {
+  position: absolute;
+  inset-inline-start: 9px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.input-icon-wrap > input {
+  padding-inline-start: 31px;
+}
+
+/* Input + trailing button group */
+.input-group {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.input-group > input,
+.input-group > select {
+  flex: 1 1 auto;
+}
+
+/* ================= Fields ================= */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > label,
+.field-label,
+fieldset > legend {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.field-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  line-height: 1.45;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset > legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+/* Checkbox / radio row */
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: var(--fs-md);
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.check-row > input {
+  margin-top: 2px;
+}
+
+.check-row > label {
+  cursor: pointer;
+}
+
+.check-row small,
+.check-row .check-hint {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+/* Segmented radio control: <div class="segmented"><input type=radio id><label for>…</div> */
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+}
+
+.segmented > input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.segmented > label,
+.segmented > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.segmented > label:hover,
+.segmented > button:hover {
+  color: var(--text-primary);
+}
+
+.segmented > input:checked + label,
+.segmented > button[aria-selected="true"],
+.segmented > button[aria-pressed="true"] {
+  background: var(--bg-overlay);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-color);
+}
+
+.segmented > input:focus-visible + label {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.segmented > label > svg,
+.segmented > button > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.segmented.segmented-block {
+  display: flex;
+}
+
+.segmented.segmented-block > label,
+.segmented.segmented-block > button {
+  flex: 1 1 0;
+}
+
+/* ================= Display ================= */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex: none;
+}
+
+.badge > svg {
+  width: 11px;
+  height: 11px;
+}
+
+.badge-pill {
+  border-radius: var(--radius-full);
+  padding: 0 8px;
+}
+
+.badge-accent {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge-success {
+  border-color: transparent;
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.badge-warn {
+  border-color: transparent;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.badge-danger {
+  border-color: transparent;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--border-color);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-dot {
+  --dot: var(--text-faint);
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--dot);
+}
+
+.status-dot[data-state="connected"] {
+  --dot: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 20%, transparent);
+}
+
+.status-dot[data-state="connecting"],
+.status-dot[data-state="verifying_host_key"],
+.status-dot[data-state="authenticating"] {
+  --dot: var(--warn);
+  animation: status-pulse 1.2s var(--ease-in-out) infinite;
+}
+
+.status-dot[data-state="disconnected"] {
+  --dot: var(--text-faint);
+}
+
+.status-dot[data-state="error"] {
+  --dot: var(--danger);
+}
+
+@keyframes status-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dot) 45%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--dot) 0%, transparent);
+  }
+}
+
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.callout > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+}
+
+.callout-info {
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--accent-soft);
+}
+
+.callout-info > svg {
+  color: var(--accent);
+}
+
+.callout-warn {
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  background: var(--warn-bg);
+}
+
+.callout-warn > svg {
+  color: var(--warn);
+}
+
+.callout-danger {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.callout-success {
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+  background: var(--success-bg);
+}
+
+.callout-success > svg {
+  color: var(--success);
+}
+
+.err-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+.section-title {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+
+.empty-state > .empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--text-faint);
+}
+
+.empty-state > .empty-icon > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.empty-state p {
+  margin: 0;
+}
+
+.divider {
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--border-subtle);
+}
+
+/* Generic list rows (credentials, snippets …) */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.list > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.list > li:first-child {
+  border-top: 0;
+}
+
+.list > li:hover {
+  background: var(--bg-hover);
+}
+
+/* ================= Modal dialog ================= */
+dialog.modal-dialog {
+  /* Layout lives on the base rule so it survives the exit transition
+     (display stays "flex" until the discrete transition ends). */
+  flex-direction: column;
+  width: min(540px, calc(100vw - 48px));
+  max-height: min(860px, calc(100vh - 48px));
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-overlay);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--dur);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+dialog.modal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: none;
+
+    @starting-style {
+      transform: translateY(6px) scale(0.98);
+    }
+  }
+}
+
+dialog.modal-dialog::backdrop {
+  background-color: transparent;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: var(--dur);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+dialog.modal-dialog[open]::backdrop {
+  background-color: var(--backdrop);
+  backdrop-filter: blur(2px);
+
+  @starting-style {
+    background-color: transparent;
+    backdrop-filter: blur(0);
+  }
+}
+
+dialog.modal-dialog.modal-sm {
+  width: min(420px, calc(100vw - 48px));
+}
+
+dialog.modal-dialog.modal-lg {
+  width: min(720px, calc(100vw - 48px));
+}
+
+dialog.modal-dialog.modal-xl {
+  width: min(960px, calc(100vw - 48px));
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex: none;
+}
+
+.modal-header-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.modal-header-icon > svg {
+  width: 17px;
+  height: 17px;
+}
+
+.modal-header-icon.is-accent {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.modal-header-icon.is-danger {
+  border-color: transparent;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.modal-header-icon.is-warn {
+  border-color: transparent;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.modal-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.modal-header h1,
+.modal-header h2,
+.modal-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.modal-subtitle {
+  margin: 2px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.modal-close {
+  margin: -4px -6px 0 auto;
+}
+
+.modal-body,
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px 18px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+form.modal-form {
+  flex: 1 1 auto;
+}
+
+.modal-actions,
+.modal-form > footer.actions,
+.modal-body > footer.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+}
+
+/* Standalone footer bar (outside the scroll body) */
+.modal-actions {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-sunken) 55%, var(--bg-overlay));
+}
+
+/* Footer living inside .modal-form: bleed to the edges and stick to the bottom */
+.modal-form:has(> footer.actions),
+.modal-body:has(> footer.actions) {
+  padding-bottom: 0;
+}
+
+.modal-form > footer.actions,
+.modal-body > footer.actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 4px -20px 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-sunken) 55%, var(--bg-overlay));
+}
+
+.modal-actions .spacer,
+footer.actions .spacer {
+  flex: 1 1 auto;
+}
+
+/* ================= Popover-ish surface ================= */
+.surface-popover {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-md);
+}
+
+/* ================= Progress / meter ================= */
+.meter {
+  --value: 0%;
+  --meter-color: var(--accent-solid);
+  position: relative;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.meter::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--value);
+  border-radius: inherit;
+  background: var(--meter-color);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+
+.meter[data-level="warn"] {
+  --meter-color: var(--warn);
+}
+
+.meter[data-level="danger"] {
+  --meter-color: var(--danger-solid);
+}
+
+/* ================= Spinner ================= */
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

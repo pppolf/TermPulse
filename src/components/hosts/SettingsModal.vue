@@ -1,0 +1,402 @@
+<script setup lang="ts">
+import { nextTick, ref, watch } from "vue";
+import {
+  CircleAlert,
+  CircleCheck,
+  CloudDownload,
+  LoaderCircle,
+  Monitor,
+  Moon,
+  Settings,
+  Sun,
+  X,
+} from "@lucide/vue";
+import { parseCustomCommandSpecs } from "@/completion/specs";
+import { useAppStore } from "@/stores/app";
+import { useHostsStore } from "@/stores/hosts";
+import { useUpdaterStore } from "@/stores/updater";
+import type { TerminalThemeId } from "@/types/host";
+
+const props = defineProps<{
+  open: boolean;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+}>();
+
+const hostsStore = useHostsStore();
+// Appearance applies immediately via the app store (not part of the Save form).
+const appStore = useAppStore();
+const updaterStore = useUpdaterStore();
+const dialogRef = ref<HTMLDialogElement | null>(null);
+
+const fontSize = ref(14);
+const scrollback = ref(10000);
+const terminalTheme = ref<TerminalThemeId>("slate");
+const enableWebgl = ref(false);
+const enableInlinePopup = ref(true);
+const ctrlEnterDirectRun = ref(false);
+const defaultHistoryEnabled = ref(false);
+const customSpecsJson = ref("");
+const errorText = ref<string | null>(null);
+
+watch(
+  () => props.open,
+  async (isOpen) => {
+    const dialog = dialogRef.value;
+    if (!dialog) {
+      return;
+    }
+    if (isOpen) {
+      errorText.value = null;
+      const cur = hostsStore.settings;
+      fontSize.value = cur.fontSize;
+      scrollback.value = cur.scrollback;
+      terminalTheme.value = cur.terminalTheme;
+      enableWebgl.value = cur.enableWebgl;
+      enableInlinePopup.value = cur.enableInlinePopup;
+      ctrlEnterDirectRun.value = cur.ctrlEnterDirectRun;
+      defaultHistoryEnabled.value = cur.defaultHistoryEnabled;
+      customSpecsJson.value = cur.customSpecsJson;
+      await nextTick();
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close("");
+    }
+  },
+);
+
+function handleClose() {
+  if (dialogRef.value) {
+    dialogRef.value.returnValue = "";
+  }
+  emit("close");
+}
+
+async function handleSave() {
+  errorText.value = null;
+  try {
+    parseCustomCommandSpecs(customSpecsJson.value);
+  } catch (err) {
+    errorText.value = `自定义补全规则 JSON 校验失败：${err instanceof Error ? err.message : String(err)}`;
+    return;
+  }
+
+  await hostsStore.saveSettings({
+    fontSize: Math.min(24, Math.max(11, Number(fontSize.value) || 14)),
+    scrollback: Math.min(50000, Math.max(1000, Number(scrollback.value) || 10000)),
+    terminalTheme: terminalTheme.value,
+    enableWebgl: enableWebgl.value,
+    enableInlinePopup: enableInlinePopup.value,
+    ctrlEnterDirectRun: ctrlEnterDirectRun.value,
+    defaultHistoryEnabled: defaultHistoryEnabled.value,
+    customSpecsJson: customSpecsJson.value.trim(),
+  });
+  emit("close");
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialogRef"
+    class="modal-dialog"
+    aria-labelledby="set-title"
+    @close="handleClose"
+  >
+    <header class="modal-header">
+      <div class="modal-header-icon" aria-hidden="true">
+        <Settings />
+      </div>
+      <div class="modal-heading">
+        <h1 id="set-title" class="modal-title">终端与补全设置</h1>
+        <p class="modal-subtitle">界面外观、终端显示与命令补全偏好</p>
+      </div>
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon btn-sm modal-close"
+        title="关闭"
+        aria-label="关闭"
+        @click="emit('close')"
+      >
+        <X />
+      </button>
+    </header>
+
+    <form class="modal-form" @submit.prevent="handleSave">
+      <section class="settings-section" aria-labelledby="set-sec-appearance">
+        <h2 id="set-sec-appearance" class="section-title">界面外观</h2>
+        <div class="field">
+          <span id="set-appearance-label" class="field-label">主题模式</span>
+          <div
+            class="segmented segmented-block"
+            role="radiogroup"
+            aria-labelledby="set-appearance-label"
+          >
+            <input
+              id="set-appearance-dark"
+              v-model="appStore.appearance"
+              type="radio"
+              name="appearance"
+              value="dark"
+            /><label for="set-appearance-dark"><Moon aria-hidden="true" /> 深色</label>
+            <input
+              id="set-appearance-light"
+              v-model="appStore.appearance"
+              type="radio"
+              name="appearance"
+              value="light"
+            /><label for="set-appearance-light"><Sun aria-hidden="true" /> 浅色</label>
+            <input
+              id="set-appearance-system"
+              v-model="appStore.appearance"
+              type="radio"
+              name="appearance"
+              value="system"
+            /><label for="set-appearance-system"><Monitor aria-hidden="true" /> 跟随系统</label>
+          </div>
+          <p class="field-hint">外观切换立即生效并自动记住，无需点击“保存设置”。</p>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-terminal">
+        <h2 id="set-sec-terminal" class="section-title">终端</h2>
+        <div class="grid-two">
+          <div class="field">
+            <label for="set-font">终端字号</label>
+            <input
+              id="set-font"
+              v-model.number="fontSize"
+              class="num"
+              type="number"
+              min="11"
+              max="24"
+            />
+            <p class="field-hint">11–24 px</p>
+          </div>
+          <div class="field">
+            <label for="set-scroll">回滚缓冲行数</label>
+            <input
+              id="set-scroll"
+              v-model.number="scrollback"
+              class="num"
+              type="number"
+              min="1000"
+              max="50000"
+              step="1000"
+            />
+            <p class="field-hint">1000–50000 行</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="set-theme">终端配色主题</label>
+          <select id="set-theme" v-model="terminalTheme" name="terminal_theme">
+            <option value="slate">Slate 深蓝（默认）</option>
+            <option value="dracula">Dracula 紫夜</option>
+            <option value="nord">Nord 北欧冷灰</option>
+            <option value="onedark">One Dark 经典深色</option>
+            <option value="solarized-light">Solarized Light 浅色护眼</option>
+          </select>
+        </div>
+
+        <div class="check-row">
+          <input id="set-webgl" v-model="enableWebgl" type="checkbox" />
+          <label for="set-webgl">
+            启用按需 WebGL GPU 渲染加速
+            <small>仅激活标签启用，隐藏或 GPU 丢失时自动回退 DOM 渲染</small>
+          </label>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-completion">
+        <h2 id="set-sec-completion" class="section-title">补全与命令栏</h2>
+
+        <div class="check-row">
+          <input id="set-inline-popup" v-model="enableInlinePopup" type="checkbox" />
+          <label for="set-inline-popup">
+            终端内联补全菜单
+            <small>在终端直接输入命令时自动弹出光标跟随的 Agent TUI 补全菜单（密码提示行自动静默）</small>
+          </label>
+        </div>
+
+        <div class="check-row">
+          <input id="set-ctrl-enter" v-model="ctrlEnterDirectRun" type="checkbox" />
+          <label for="set-ctrl-enter">
+            允许 <kbd class="kbd">Ctrl/Cmd</kbd> + <kbd class="kbd">Enter</kbd> 直接执行
+            <small>在命令栏按 Ctrl/Cmd + Enter 直接填入并执行（普通 Enter 仍保持仅填入不执行）</small>
+          </label>
+        </div>
+
+        <div class="check-row">
+          <input id="set-def-hist" v-model="defaultHistoryEnabled" type="checkbox" />
+          <label for="set-def-hist">
+            新建主机时默认开启命令栏历史记录
+            <small>仅记录命令栏提交的命令，原始终端按键与密码不会被记录</small>
+          </label>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-updates">
+        <h2 id="set-sec-updates" class="section-title">应用更新</h2>
+        <div class="update-row">
+          <div class="update-meta">
+            <span class="update-ver">
+              当前版本
+              <strong class="mono">v{{ appStore.health?.coreVersion ?? "1.0.0" }}</strong>
+            </span>
+            <p class="field-hint">
+              自动检查云端更新源（主源：云端镜像，备用：GitHub Releases），安装前自动校验 Minisign 签名。
+            </p>
+          </div>
+          <div class="update-actions">
+            <button
+              v-if="updaterStore.hasUpdate"
+              type="button"
+              class="btn btn-primary btn-sm"
+              @click="
+                emit('close');
+                updaterStore.openModal();
+              "
+            >
+              <CloudDownload :size="14" aria-hidden="true" />
+              升级至 v{{ updaterStore.targetVersion }}
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn btn-sm"
+              :disabled="updaterStore.status === 'checking'"
+              @click="updaterStore.checkForUpdates({ silent: false })"
+            >
+              <LoaderCircle
+                v-if="updaterStore.status === 'checking'"
+                :size="14"
+                class="spin"
+                aria-hidden="true"
+              />
+              <CloudDownload v-else :size="14" aria-hidden="true" />
+              {{ updaterStore.status === "checking" ? "检查中…" : "检查更新" }}
+            </button>
+          </div>
+        </div>
+        <p
+          v-if="updaterStore.status === 'up-to-date'"
+          class="update-status is-ok"
+          role="status"
+        >
+          <CircleCheck :size="14" aria-hidden="true" />
+          当前已是最新版本
+        </p>
+        <p
+          v-else-if="updaterStore.status === 'error' && updaterStore.errorMessage"
+          class="err-msg"
+          role="alert"
+        >
+          <CircleAlert :size="14" aria-hidden="true" />
+          {{ updaterStore.errorMessage }}
+        </p>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-advanced">
+        <h2 id="set-sec-advanced" class="section-title">高级</h2>
+        <div class="field">
+          <label for="set-custom-specs">自定义命令补全规则</label>
+          <textarea
+            id="set-custom-specs"
+            v-model="customSpecsJson"
+            class="mono"
+            rows="5"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder='[{"name":"myctl","description":"内部CLI","subcommands":[{"name":"deploy","description":"发布"}]}]'
+          />
+          <p class="field-hint">JSON 数组，追加在 22 个内置运维命令之前；保存时会校验格式。</p>
+        </div>
+      </section>
+
+      <p v-if="errorText" class="err-msg" role="alert">
+        <CircleAlert :size="14" aria-hidden="true" />
+        {{ errorText }}
+      </p>
+
+      <footer class="actions">
+        <button type="button" class="btn" @click="emit('close')">
+          取消
+        </button>
+        <button type="submit" class="btn btn-primary">保存设置</button>
+      </footer>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-section + .settings-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.check-row .kbd {
+  vertical-align: 1px;
+}
+
+.err-msg > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.update-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.update-ver {
+  font-size: var(--fs-md);
+  color: var(--text-primary);
+}
+
+.update-actions {
+  flex: none;
+}
+
+.update-status {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+
+.update-status.is-ok {
+  color: var(--success);
+}
+</style>

@@ -1,0 +1,35 @@
+[package]
+name = "termpulse"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "termpulse_lib"
+# Desktop builds only need rlib (avoids MinGW PE cdylib 65535 export limit in debug builds).
+# Re-enable "staticlib", "cdylib" when initializing Android/iOS mobile targets in Phase 5.
+crate-type = ["rlib"]
+# `tauri-build` embeds the Windows Common-Controls v6 manifest (needed by `tauri-plugin-dialog`)
+# on bin targets only; all testable Rust logic lives in `crates/ssh-core`.
+test = false
+doctest = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ssh-core = { path = "../crates/ssh-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"

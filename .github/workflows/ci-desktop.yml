@@ -1,0 +1,121 @@
+name: Desktop CI (Windows / macOS / Linux)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (Vitest + vue-tsc + Vite)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run completion & UI unit tests
+        run: pnpm test
+
+      - name: Typecheck & build frontend bundle
+        run: pnpm build
+
+  rust-desktop:
+    name: Rust & Tauri Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri & WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libdbus-1-dev \
+            pkg-config
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build frontend dist for Tauri context
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Clippy lint across workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run ssh-core unit tests (Crypto / Vault / SQLite / History / Backpressure)
+        run: cargo test -p ssh-core --lib
+
+  docker-integration:
+    name: Live Docker SSH / ProxyJump / SFTP Integration (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Generate ephemeral SSH test keys
+        run: bash tests/docker/init-test-keys.sh
+
+      - name: Start OpenSSH 9.9 test matrix
+        working-directory: tests/docker
+        run: docker compose up -d --build
+
+      - name: Wait for OpenSSH targets
+        run: |
+          for port in 2221 2222 2223; do
+            for i in $(seq 1 30); do
+              if nc -z 127.0.0.1 "${port}"; then
+                break
+              fi
+              sleep 1
+            done
+          done
+
+      - name: Run live SSH, ProxyJump & SFTP integration tests
+        run: cargo test -p ssh-core --tests
+
+      - name: Tear down Docker targets
+        if: always()
+        working-directory: tests/docker
+        run: docker compose down -v

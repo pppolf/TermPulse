@@ -1,0 +1,1195 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from "vue";
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CircleAlert,
+  Clock,
+  Copy,
+  Cpu,
+  Gauge,
+  HardDrive,
+  Info,
+  Layers,
+  LoaderCircle,
+  MemoryStick,
+  Network,
+  Pause,
+  Play,
+  RefreshCw,
+  ScrollText,
+  Search,
+  Server,
+  Unplug,
+} from "@lucide/vue";
+import type { RunningService, ServerTelemetry } from "@/types/session";
+
+const props = defineProps<{
+  connected: boolean;
+  hostTitle: string | null;
+  hostAddress?: string | null;
+  hostPort?: number | null;
+  telemetry: ServerTelemetry | null;
+  error: string | null;
+  loading: boolean;
+  paused: boolean;
+}>();
+
+const emit = defineEmits<{
+  refresh: [];
+  togglePause: [];
+  fillCommand: [command: string];
+}>();
+
+const serviceFilter = ref("");
+const copiedIp = ref(false);
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function copyHostAddress() {
+  const ip = props.hostAddress?.trim();
+  if (!ip) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(ip);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = ip;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+  copiedIp.value = true;
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+  }
+  copiedTimer = setTimeout(() => {
+    copiedIp.value = false;
+  }, 1500);
+}
+
+onBeforeUnmount(() => {
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+  }
+});
+
+const filteredServices = computed(() => {
+  const list = props.telemetry?.services ?? [];
+  const q = serviceFilter.value.trim().toLowerCase();
+  if (!q) {
+    return list;
+  }
+  return list.filter(
+    (s) =>
+      s.name.toLowerCase().includes(q) ||
+      s.description.toLowerCase().includes(q) ||
+      (s.user ?? "").toLowerCase().includes(q),
+  );
+});
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KiB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+}
+
+function formatRate(bps: number | null): string {
+  if (bps === null) {
+    return "采样中…";
+  }
+  if (bps < 1024) {
+    return `${bps} B/s`;
+  }
+  if (bps < 1024 * 1024) {
+    return `${(bps / 1024).toFixed(1)} KB/s`;
+  }
+  return `${(bps / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
+function formatUptime(secs: number): string {
+  if (secs < 60) {
+    return `${secs}秒`;
+  }
+  const days = Math.floor(secs / 86400);
+  const hours = Math.floor((secs % 86400) / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  if (days > 0) {
+    return `${days}天 ${hours}小时`;
+  }
+  if (hours > 0) {
+    return `${hours}小时 ${mins}分`;
+  }
+  return `${mins}分钟`;
+}
+
+/* ---------- Presentational helpers (styling only) ---------- */
+const LOAD_LABELS = ["1 分钟", "5 分钟", "15 分钟"] as const;
+
+/** Maps a usage percentage to the global `.meter[data-level]` scale. */
+function meterLevel(pct: number | null | undefined): "warn" | "danger" | undefined {
+  if (pct === null || pct === undefined) {
+    return undefined;
+  }
+  if (pct >= 90) {
+    return "danger";
+  }
+  if (pct >= 70) {
+    return "warn";
+  }
+  return undefined;
+}
+
+function meterStyle(pct: number | null | undefined): Record<string, string> {
+  const v = Math.min(100, Math.max(0, pct ?? 0));
+  return { "--value": `${v}%` };
+}
+
+/** 1-minute load relative to core count, as a percentage (for the load meter). */
+function loadPercent(t: ServerTelemetry): number {
+  if (!t.cpuCores) {
+    return 0;
+  }
+  return Math.min(100, (t.loadAvg[0] / t.cpuCores) * 100);
+}
+
+const liveStatus = computed<{ state: string; label: string }>(() => {
+  if (props.error) {
+    return { state: "error", label: "采集失败" };
+  }
+  if (props.paused) {
+    return { state: "disconnected", label: "已暂停" };
+  }
+  if (!props.telemetry) {
+    return { state: "connecting", label: "采集中" };
+  }
+  return { state: "connected", label: "实时" };
+});
+
+const sampledAtLabel = computed(() => {
+  const ms = props.telemetry?.sampledAtMs;
+  if (!ms) {
+    return "";
+  }
+  return new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
+});
+/* ----------------------------------------------------------- */
+
+function sourceBadgeLabel(src: string): string {
+  switch (src) {
+    case "systemd":
+      return "systemd 服务";
+    case "openrc":
+      return "OpenRC 服务";
+    default:
+      return "后台进程";
+  }
+}
+
+function inspectServiceStatus(svc: RunningService) {
+  if (svc.source === "systemd") {
+    emit("fillCommand", `systemctl status ${svc.name} --no-pager`);
+  } else if (svc.source === "openrc") {
+    emit("fillCommand", `rc-service ${svc.name} status`);
+  } else if (svc.pid !== null) {
+    emit("fillCommand", `ps -fp ${svc.pid}`);
+  }
+}
+
+function inspectServiceLogs(svc: RunningService) {
+  if (svc.source === "systemd") {
+    emit("fillCommand", `journalctl -u ${svc.name} -n 50 --no-pager`);
+  }
+}
+</script>
+
+<template>
+  <div class="monitor-panel">
+    <div v-if="!props.connected" class="empty-state monitor-empty">
+      <div class="empty-icon"><Unplug /></div>
+      <p class="empty-title">当前未连接 SSH 会话</p>
+      <span class="empty-note">
+        连接任意 Linux 服务器后，此处将通过独立通道实时采集 CPU、内存、磁盘、网络与后台运行服务（不影响终端交互）。
+      </span>
+    </div>
+
+    <template v-else>
+      <div class="monitor-toolbar">
+        <header class="host-card">
+          <div class="host-row">
+            <span class="host-icon" aria-hidden="true"><Server /></span>
+            <div class="host-heading">
+              <strong class="host-name" :title="props.telemetry?.hostname || props.hostTitle || ''">
+                {{ props.telemetry?.hostname || props.hostTitle }}
+              </strong>
+              <div v-if="props.hostAddress" class="ip-row">
+                <span class="visually-hidden">IP</span>
+                <code class="ip-text" :title="props.hostAddress">{{ props.hostAddress }}</code
+                ><span v-if="props.hostPort && props.hostPort !== 22" class="port-tag">:{{ props.hostPort }}</span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon copy-ip-btn"
+                  :class="{ copied: copiedIp }"
+                  :title="copiedIp ? '已复制' : '复制服务器地址'"
+                  :aria-label="`复制服务器地址 ${props.hostAddress}`"
+                  @click="copyHostAddress"
+                >
+                  <Check v-if="copiedIp" />
+                  <Copy v-else />
+                </button>
+                <span class="visually-hidden" aria-live="polite">{{ copiedIp ? "已复制" : "" }}</span>
+              </div>
+            </div>
+            <div class="toolbar-ops">
+              <button
+                type="button"
+                class="btn btn-ghost btn-icon btn-sm"
+                :aria-pressed="props.paused"
+                :title="props.paused ? '继续采集' : '暂停采集'"
+                :aria-label="props.paused ? '继续采集' : '暂停采集'"
+                @click="emit('togglePause')"
+              >
+                <Play v-if="props.paused" />
+                <Pause v-else />
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-icon btn-sm"
+                :disabled="props.loading"
+                title="立即刷新"
+                aria-label="立即刷新"
+                @click="emit('refresh')"
+              >
+                <RefreshCw :class="{ spin: props.loading }" />
+              </button>
+            </div>
+          </div>
+
+          <div class="host-status">
+            <span class="live-pill" :data-state="liveStatus.state">
+              <span class="status-dot" :data-state="liveStatus.state" aria-hidden="true" />
+              {{ liveStatus.label }}
+            </span>
+            <span v-if="sampledAtLabel" class="sampled-at" :title="`最近采样 ${sampledAtLabel}`">
+              {{ sampledAtLabel }}
+            </span>
+          </div>
+
+          <div v-if="props.telemetry" class="os-meta">
+            <span class="os-name" :title="props.telemetry.osName">{{ props.telemetry.osName }}</span>
+            <span class="os-detail">
+              <span class="os-chip">{{ props.telemetry.cpuCores }} 核</span>
+              <span v-if="props.telemetry.arch" class="os-chip">{{ props.telemetry.arch }}</span>
+              <span class="os-chip" title="运行时长">
+                <Clock aria-hidden="true" />运行 {{ formatUptime(props.telemetry.uptimeSecs) }}
+              </span>
+            </span>
+          </div>
+        </header>
+      </div>
+
+      <div v-if="props.error" class="callout callout-danger err-box" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <span class="err-text">采集失败：{{ props.error }}</span>
+      </div>
+
+      <div v-if="!props.telemetry && !props.error" class="empty-state loading-box">
+        <div class="empty-icon"><LoaderCircle class="spin" /></div>
+        <p>正在采集服务器性能指标…</p>
+      </div>
+
+      <div v-else-if="props.telemetry" class="metrics-scroll">
+        <!-- CPU -->
+        <section class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><Cpu /></span>
+              CPU
+            </span>
+            <span class="metric-aside">
+              {{ props.telemetry.cpuCores }} 核<template v-if="props.telemetry.arch"> · {{ props.telemetry.arch }}</template>
+            </span>
+          </div>
+          <div class="metric-value-row">
+            <strong
+              v-if="props.telemetry.cpuPercent !== null"
+              class="metric-val"
+              :data-level="meterLevel(props.telemetry.cpuPercent)"
+            >
+              {{ props.telemetry.cpuPercent.toFixed(1) }}<span class="metric-unit">%</span>
+            </strong>
+            <span v-else class="metric-pending">采样中…</span>
+          </div>
+          <div
+            class="meter"
+            role="progressbar"
+            aria-label="CPU 使用率"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="props.telemetry.cpuPercent ?? 0"
+            :data-level="meterLevel(props.telemetry.cpuPercent)"
+            :style="meterStyle(props.telemetry.cpuPercent)"
+          />
+        </section>
+
+        <!-- Memory & Swap -->
+        <section class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><MemoryStick /></span>
+              内存
+            </span>
+          </div>
+          <div class="metric-value-row">
+            <strong class="metric-val" :data-level="meterLevel(props.telemetry.memPercent)">
+              {{ props.telemetry.memPercent.toFixed(1) }}<span class="metric-unit">%</span>
+            </strong>
+            <span class="metric-detail">
+              {{ formatBytes(props.telemetry.memUsedBytes) }} /
+              {{ formatBytes(props.telemetry.memTotalBytes) }}
+            </span>
+          </div>
+          <div
+            class="meter"
+            role="progressbar"
+            aria-label="内存使用率"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="props.telemetry.memPercent"
+            :data-level="meterLevel(props.telemetry.memPercent)"
+            :style="meterStyle(props.telemetry.memPercent)"
+          />
+          <template v-if="props.telemetry.swapTotalBytes > 0">
+            <div class="sub-row swap-row">
+              <span class="sub-label">Swap</span>
+              <span class="sub-val">
+                {{ formatBytes(props.telemetry.swapUsedBytes) }} /
+                {{ formatBytes(props.telemetry.swapTotalBytes) }}
+              </span>
+              <span class="sub-pct" :data-level="meterLevel(props.telemetry.swapPercent)">
+                {{ props.telemetry.swapPercent.toFixed(0) }}%
+              </span>
+            </div>
+            <div
+              class="meter meter-thin"
+              role="progressbar"
+              aria-label="Swap 使用率"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="props.telemetry.swapPercent"
+              :data-level="meterLevel(props.telemetry.swapPercent)"
+              :style="meterStyle(props.telemetry.swapPercent)"
+            />
+          </template>
+        </section>
+
+        <!-- Disks -->
+        <section v-if="props.telemetry.disks.length > 0" class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><HardDrive /></span>
+              磁盘
+            </span>
+            <span class="metric-aside">{{ props.telemetry.disks.length }} 个挂载点</span>
+          </div>
+          <div
+            v-for="disk in props.telemetry.disks"
+            :key="disk.mount"
+            class="disk-row"
+          >
+            <div class="sub-row">
+              <code class="mount-path" :title="disk.filesystem">{{ disk.mount }}</code>
+              <span class="sub-pct" :data-level="meterLevel(disk.usedPercent)">
+                {{ disk.usedPercent.toFixed(0) }}%
+              </span>
+            </div>
+            <div
+              class="meter meter-thin"
+              role="progressbar"
+              :aria-label="`磁盘 ${disk.mount} 使用率`"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="disk.usedPercent"
+              :data-level="meterLevel(disk.usedPercent)"
+              :style="meterStyle(disk.usedPercent)"
+            />
+            <span class="disk-size">
+              {{ formatBytes(disk.usedBytes) }} / {{ formatBytes(disk.totalBytes) }}
+            </span>
+          </div>
+        </section>
+
+        <!-- Network -->
+        <section class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><Network /></span>
+              网络
+            </span>
+          </div>
+          <div class="cell-grid cell-grid-2">
+            <div class="cell">
+              <span class="cell-label"><ArrowDown class="rx" aria-hidden="true" />接收</span>
+              <strong class="cell-val">{{ formatRate(props.telemetry.netRxBps) }}</strong>
+            </div>
+            <div class="cell">
+              <span class="cell-label"><ArrowUp class="tx" aria-hidden="true" />发送</span>
+              <strong class="cell-val">{{ formatRate(props.telemetry.netTxBps) }}</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- Load average -->
+        <section class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><Gauge /></span>
+              负载
+            </span>
+            <span class="metric-aside">{{ props.telemetry.cpuCores }} 核</span>
+          </div>
+          <div class="cell-grid cell-grid-3">
+            <div v-for="(v, i) in props.telemetry.loadAvg" :key="i" class="cell">
+              <span class="cell-label">{{ LOAD_LABELS[i] }}</span>
+              <strong class="cell-val">{{ v.toFixed(2) }}</strong>
+            </div>
+          </div>
+          <div
+            class="meter meter-thin"
+            role="progressbar"
+            aria-label="1 分钟负载（相对 CPU 核数）"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="loadPercent(props.telemetry)"
+            :data-level="meterLevel(loadPercent(props.telemetry))"
+            :style="meterStyle(loadPercent(props.telemetry))"
+          />
+        </section>
+
+        <!-- Running Background Services -->
+        <section class="metric-card services-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><Layers /></span>
+              {{ sourceBadgeLabel(props.telemetry.serviceSource) }}
+            </span>
+            <span class="badge badge-success badge-pill svc-count">
+              {{ props.telemetry.services.length }} 运行中
+            </span>
+          </div>
+
+          <div class="svc-search input-icon-wrap">
+            <Search aria-hidden="true" />
+            <label for="sidebar-svc-filter" class="visually-hidden">筛选后台服务</label>
+            <input
+              id="sidebar-svc-filter"
+              v-model="serviceFilter"
+              type="search"
+              placeholder="筛选服务名或进程…"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            />
+          </div>
+
+          <ul v-if="filteredServices.length > 0" class="svc-list">
+            <li
+              v-for="svc in filteredServices"
+              :key="`${svc.source}-${svc.name}-${svc.pid ?? ''}`"
+              class="svc-item"
+            >
+              <span class="status-dot svc-dot" data-state="connected" aria-hidden="true" />
+              <div class="svc-main">
+                <div class="svc-top">
+                  <strong class="svc-name" :title="svc.description">{{ svc.name }}</strong>
+                  <span v-if="svc.pid !== null" class="svc-pid">PID {{ svc.pid }}</span>
+                  <span v-else class="badge svc-state">{{ svc.state }}</span>
+                </div>
+                <span class="svc-desc" :title="svc.description">
+                  <template v-if="svc.cpuPercent !== null && svc.memPercent !== null">
+                    CPU {{ svc.cpuPercent.toFixed(1) }}% · MEM {{ svc.memPercent.toFixed(1) }}%
+                    <template v-if="svc.user"> · {{ svc.user }}</template>
+                  </template>
+                  <template v-else>
+                    {{ svc.description }}
+                  </template>
+                </span>
+              </div>
+              <div class="svc-ops">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  :title="`将查看 ${svc.name} 状态的命令填入命令栏`"
+                  :aria-label="`${svc.source === 'process' ? '详情' : '状态'}：将查看 ${svc.name} 状态的命令填入命令栏`"
+                  @click="inspectServiceStatus(svc)"
+                >
+                  <Info v-if="svc.source === 'process'" />
+                  <Activity v-else />
+                </button>
+                <button
+                  v-if="svc.source === 'systemd'"
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  :title="`将查看 ${svc.name} 日志的命令填入命令栏`"
+                  :aria-label="`日志：将查看 ${svc.name} 日志的命令填入命令栏`"
+                  @click="inspectServiceLogs(svc)"
+                >
+                  <ScrollText />
+                </button>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="svc-empty">没有匹配的运行中服务</p>
+        </section>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.monitor-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+}
+
+/* ---------- Empty / loading ---------- */
+.monitor-empty,
+.loading-box {
+  padding: 32px 16px;
+}
+
+.empty-title {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+
+.empty-note {
+  max-width: 240px;
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--text-faint);
+}
+
+.loading-box p {
+  font-size: var(--fs-sm);
+}
+
+.loading-box .empty-icon {
+  color: var(--accent);
+}
+
+/* ---------- Host header card ---------- */
+.monitor-toolbar {
+  flex: none;
+  padding: 10px 10px 0;
+}
+
+.host-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-inset-hi);
+  min-width: 0;
+}
+
+.host-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.host-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.host-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.host-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.host-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.ip-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 18px;
+}
+
+.ip-text,
+.port-tag {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  user-select: text;
+}
+
+.port-tag {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.copy-ip-btn {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: 4px;
+  border-radius: var(--radius-xs);
+}
+
+.copy-ip-btn > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.copy-ip-btn.copied {
+  color: var(--success);
+}
+
+.toolbar-ops {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin: -2px -4px 0 0;
+}
+
+.host-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.live-pill[data-state="connected"] {
+  color: var(--success);
+}
+
+.live-pill[data-state="error"] {
+  color: var(--danger);
+}
+
+.live-pill .status-dot {
+  width: 7px;
+  height: 7px;
+}
+
+.sampled-at {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.os-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.os-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.os-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.os-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.os-chip > svg {
+  width: 11px;
+  height: 11px;
+  color: var(--text-faint);
+}
+
+/* ---------- Error ---------- */
+.err-box {
+  flex: none;
+  margin: 8px 10px 0;
+  font-size: var(--fs-xs);
+}
+
+.err-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Metrics ---------- */
+.metrics-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+.metric-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.metric-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.metric-icon > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.metric-aside {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.metric-value-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.metric-val {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+.metric-unit {
+  margin-inline-start: 1px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+.metric-val[data-level="warn"],
+.sub-pct[data-level="warn"] {
+  color: var(--warn);
+}
+
+.metric-val[data-level="danger"],
+.sub-pct[data-level="danger"] {
+  color: var(--danger);
+}
+
+.metric-pending {
+  font-size: var(--fs-sm);
+  color: var(--text-faint);
+  line-height: 22px;
+}
+
+.metric-detail {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.meter-thin {
+  height: 4px;
+}
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.swap-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sub-label {
+  flex: none;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sub-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  text-align: end;
+}
+
+.sub-pct {
+  flex: none;
+  margin-inline-start: auto;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.disk-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.disk-row + .disk-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mount-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.disk-size {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.cell-grid {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cell-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cell-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+}
+
+.cell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.cell-label > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.cell-label > .rx {
+  color: var(--success);
+}
+
+.cell-label > .tx {
+  color: var(--accent);
+}
+
+.cell-val {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* ---------- Services ---------- */
+.services-card {
+  --svc-row-hover: color-mix(in srgb, var(--text-primary) 5%, var(--bg-elevated));
+  padding-bottom: 6px;
+}
+
+.svc-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.svc-list {
+  list-style: none;
+  margin: 0 -6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.svc-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.svc-item + .svc-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 6px auto;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.svc-item:hover,
+.svc-item:focus-within {
+  background: var(--svc-row-hover);
+}
+
+.svc-item:hover::before,
+.svc-item:focus-within::before,
+.svc-item:hover + .svc-item::before,
+.svc-item:focus-within + .svc-item::before {
+  opacity: 0;
+}
+
+.status-dot.svc-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  box-shadow: none;
+}
+
+.svc-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.svc-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.svc-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.svc-pid {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.svc-state {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.svc-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+/* Hover-revealed row actions, overlaid on the right edge */
+.svc-ops {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 18px;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: linear-gradient(to right, transparent, var(--svc-row-hover) 14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.svc-item:hover .svc-ops,
+.svc-item:focus-within .svc-ops {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.svc-ops .btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+@media (hover: none) {
+  .svc-ops {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.svc-empty {
+  margin: 4px 0 6px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+</style>

@@ -1,0 +1,183 @@
+name: Desktop Release (Windows / macOS / Linux)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    name: Package ${{ matrix.label }}
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64 (NSIS + MSI)
+            platform: windows-latest
+            args: "--bundles nsis,msi"
+          - label: macOS Apple Silicon (aarch64)
+            platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+            rust_target: aarch64-apple-darwin
+          - label: macOS Intel (x86_64)
+            platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+            rust_target: x86_64-apple-darwin
+          - label: Linux x64 (AppImage + deb)
+            platform: ubuntu-22.04
+            args: "--bundles deb,appimage"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri & AppImage dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libdbus-1-dev \
+            pkg-config \
+            xdg-utils
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies & run tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+
+      - name: Build Tauri desktop installers & updater artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Optional Apple notarization / code signing secrets
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "TermPulse v__VERSION__"
+          releaseBody: |
+            ## TermPulse v__VERSION__
+
+            跨平台开源 SSH 终端、实时服务器监控、Agent-TUI 智能补全与高速 SFTP 工作台。
+
+            ### 安装包说明
+            - **Windows (x64)**: 下载 `*_x64-setup.exe`（推荐，支持自动更新）或 `*.msi`
+            - **macOS (Apple Silicon / Intel)**: 下载对应架构的 `.dmg`
+            - **Linux (x64)**: 下载 `.AppImage`（支持自动更新）或 `.deb`
+
+            > 已安装 TermPulse 的用户将在应用内自动收到更新提示并支持一键升级安装。完整变更记录请查看 [CHANGELOG.md](https://github.com/pppolf/TermPulse/blob/main/CHANGELOG.md)。
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
+
+  publish-and-sync-cloud:
+    name: Publish Release & Sync Cloud Mirror
+    needs: publish-tauri
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release automatically
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ steps.meta.outputs.tag }}" --draft=false
+
+      - name: Sync release assets & latest.json to cloud update mirror
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+          DEPLOY_BASE_URL: ${{ secrets.DEPLOY_BASE_URL }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEPLOY_SSH_KEY:-}" || -z "${DEPLOY_HOST:-}" ]]; then
+            echo "DEPLOY_SSH_KEY / DEPLOY_HOST not configured; skipping cloud mirror sync."
+            exit 0
+          fi
+          WORK_DIR="$(mktemp -d)"
+          ASSETS_DIR="${WORK_DIR}/${RELEASE_TAG}"
+          mkdir -p "${ASSETS_DIR}"
+
+          gh release download "${RELEASE_TAG}" --dir "${ASSETS_DIR}"
+
+          BASE_URL="${DEPLOY_BASE_URL:-https://yanghyy.com/termpulse/releases}"
+          BASE_URL="${BASE_URL%/}"
+          REMOTE_DIR="${DEPLOY_DIR:-/var/www/termpulse-releases}"
+          SSH_USER="${DEPLOY_USER:-termpulse-deploy}"
+
+          if [[ -f "${ASSETS_DIR}/latest.json" ]]; then
+            python3 - "${ASSETS_DIR}/latest.json" "${WORK_DIR}/latest.json" "${BASE_URL}/${RELEASE_TAG}" <<'PY'
+          import json, os, sys
+          from urllib.parse import urlparse, unquote
+
+          src, dst, prefix = sys.argv[1], sys.argv[2], sys.argv[3].rstrip("/")
+          with open(src, "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+
+          for plat, info in manifest.get("platforms", {}).items():
+              url = info.get("url", "")
+              if url:
+                  fname = os.path.basename(unquote(urlparse(url).path))
+                  info["url"] = f"{prefix}/{fname}"
+
+          with open(dst, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+            rm -f "${ASSETS_DIR}/latest.json"
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          SSH_OPTS="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
+          ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "mkdir -p '${REMOTE_DIR}/${RELEASE_TAG}'"
+          rsync -avz --chmod=F644,D755 -e "ssh ${SSH_OPTS}" "${ASSETS_DIR}/" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/${RELEASE_TAG}/"
+
+          if [[ -f "${WORK_DIR}/latest.json" ]]; then
+            scp ${SSH_OPTS} "${WORK_DIR}/latest.json" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/latest.json.tmp"
+            ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "chmod 644 '${REMOTE_DIR}/latest.json.tmp' && mv -f '${REMOTE_DIR}/latest.json.tmp' '${REMOTE_DIR}/latest.json'"
+          fi
