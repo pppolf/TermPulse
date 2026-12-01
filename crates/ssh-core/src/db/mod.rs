@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +11,26 @@ use crate::crypto::{decrypt_with_passphrase, encrypt_with_passphrase, EncryptedE
 use crate::error::CoreError;
 use crate::ssh::{HostKeyRecord, KnownHostsStore, PortForwardKind};
 use crate::{INIT_MIGRATION_SQL, PORT_FORWARDS_MIGRATION_SQL};
+
+/// Validates and normalizes the per-host environment tag color.
+pub fn normalize_env_color(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "prod" => "prod".to_string(),
+        "staging" => "staging".to_string(),
+        "dev" => "dev".to_string(),
+        "test" => "test".to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Sanitizes a per-host single-line startup command by stripping control characters (incl. CR/LF).
+pub fn sanitize_startup_command(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
 
 pub fn now_unix_secs() -> i64 {
     SystemTime::now()
@@ -58,6 +79,12 @@ pub struct HostConfig {
     pub history_enabled: bool,
     pub tags: Vec<String>,
     pub notes: String,
+    #[serde(default)]
+    pub startup_command: String,
+    #[serde(default)]
+    pub env_color: String,
+    #[serde(default)]
+    pub auto_reconnect: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -174,9 +201,47 @@ impl Database {
             .map_err(|e| CoreError::Database(format!("migration failed: {e}")))?;
         conn.execute_batch(PORT_FORWARDS_MIGRATION_SQL)
             .map_err(|e| CoreError::Database(format!("port forwards migration failed: {e}")))?;
+        Self::ensure_host_enhancement_columns(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
+    }
+
+    fn ensure_host_enhancement_columns(conn: &Connection) -> Result<(), CoreError> {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(hosts)")
+            .map_err(|e| CoreError::Database(format!("inspect hosts table failed: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(1))
+            .map_err(|e| CoreError::Database(format!("query hosts columns failed: {e}")))?;
+        let mut existing_cols = HashSet::new();
+        for row in rows {
+            existing_cols
+                .insert(row.map_err(|e| CoreError::Database(format!("read column name failed: {e}")))?);
+        }
+
+        let migrations = [
+            (
+                "startup_command",
+                "ALTER TABLE hosts ADD COLUMN startup_command TEXT NOT NULL DEFAULT ''",
+            ),
+            (
+                "env_color",
+                "ALTER TABLE hosts ADD COLUMN env_color TEXT NOT NULL DEFAULT ''",
+            ),
+            (
+                "auto_reconnect",
+                "ALTER TABLE hosts ADD COLUMN auto_reconnect INTEGER NOT NULL DEFAULT 0",
+            ),
+        ];
+        for (col, ddl) in migrations {
+            if !existing_cols.contains(col) {
+                conn.execute(ddl, []).map_err(|e| {
+                    CoreError::Database(format!("host enhancements migration ({col}) failed: {e}"))
+                })?;
+            }
+        }
+        Ok(())
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, CoreError> {
@@ -363,7 +428,8 @@ impl Database {
             .prepare(
                 "SELECT id, group_id, name, hostname, port, username, credential_id,
                         jump_host_id, proxy_json, keepalive_sec, history_enabled,
-                        tags_json, notes, created_at, updated_at
+                        tags_json, notes, startup_command, env_color, auto_reconnect,
+                        created_at, updated_at
                  FROM hosts ORDER BY name ASC",
             )
             .map_err(|e| CoreError::Database(e.to_string()))?;
@@ -384,7 +450,8 @@ impl Database {
         conn.query_row(
             "SELECT id, group_id, name, hostname, port, username, credential_id,
                     jump_host_id, proxy_json, keepalive_sec, history_enabled,
-                    tags_json, notes, created_at, updated_at
+                    tags_json, notes, startup_command, env_color, auto_reconnect,
+                    created_at, updated_at
              FROM hosts WHERE id = ?1",
             params![id],
             map_host_row,
@@ -410,6 +477,8 @@ impl Database {
             host.created_at = now;
         }
         host.updated_at = now;
+        host.startup_command = sanitize_startup_command(&host.startup_command);
+        host.env_color = normalize_env_color(&host.env_color);
 
         let tags_json = serde_json::to_string(&host.tags)
             .map_err(|e| CoreError::Database(e.to_string()))?;
@@ -419,8 +488,9 @@ impl Database {
             "INSERT INTO hosts (
                 id, group_id, name, hostname, port, username, credential_id,
                 jump_host_id, proxy_json, keepalive_sec, history_enabled,
-                tags_json, notes, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                tags_json, notes, startup_command, env_color, auto_reconnect,
+                created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT(id) DO UPDATE SET
                 group_id = excluded.group_id,
                 name = excluded.name,
@@ -434,6 +504,9 @@ impl Database {
                 history_enabled = excluded.history_enabled,
                 tags_json = excluded.tags_json,
                 notes = excluded.notes,
+                startup_command = excluded.startup_command,
+                env_color = excluded.env_color,
+                auto_reconnect = excluded.auto_reconnect,
                 updated_at = excluded.updated_at",
             params![
                 host.id,
@@ -449,6 +522,9 @@ impl Database {
                 i64::from(host.history_enabled),
                 tags_json,
                 host.notes,
+                host.startup_command,
+                host.env_color,
+                i64::from(host.auto_reconnect),
                 host.created_at,
                 host.updated_at,
             ],
@@ -983,8 +1059,11 @@ fn map_host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostConfig> {
         history_enabled: r.get::<_, i64>(10)? != 0,
         tags,
         notes: r.get(12)?,
-        created_at: r.get(13)?,
-        updated_at: r.get(14)?,
+        startup_command: r.get(13)?,
+        env_color: r.get(14)?,
+        auto_reconnect: r.get::<_, i64>(15)? != 0,
+        created_at: r.get(16)?,
+        updated_at: r.get(17)?,
     })
 }
 
@@ -1046,10 +1125,20 @@ mod tests {
                 history_enabled: true,
                 tags: vec!["dev".into()],
                 notes: "local test".into(),
+                startup_command: "  cd /opt/app && ls\n\r".into(),
+                env_color: "PROD".into(),
+                auto_reconnect: true,
                 created_at: 0,
                 updated_at: 0,
             })
             .unwrap();
+        assert_eq!(host.startup_command, "cd /opt/app && ls");
+        assert_eq!(host.env_color, "prod");
+        assert!(host.auto_reconnect);
+        let reloaded = db.get_host(&host.id).unwrap().unwrap();
+        assert_eq!(reloaded.startup_command, "cd /opt/app && ls");
+        assert_eq!(reloaded.env_color, "prod");
+        assert!(reloaded.auto_reconnect);
 
         // KnownHosts persistent store
         let kh = SqliteKnownHostsStore::new(db.clone());
@@ -1125,5 +1214,66 @@ mod tests {
         db.delete_host(&host.id).unwrap();
         assert!(db.list_all_history().unwrap().is_empty());
         assert!(db.list_all_port_forward_rules().unwrap().is_empty());
+    }
+
+    #[test]
+    fn host_enhancements_migration_is_idempotent_and_backwards_compatible() {
+        let dir = std::env::temp_dir().join(format!("termpulse_db_mig_{}", Uuid::new_v4()));
+        let db_path = dir.join("termpulse.db");
+        {
+            let db = Database::open(&db_path).unwrap();
+            db.upsert_host(HostConfig {
+                id: "h-mig".into(),
+                group_id: None,
+                name: "prod-web".into(),
+                hostname: "10.0.0.10".into(),
+                port: 22,
+                username: "ops".into(),
+                credential_id: None,
+                jump_host_id: None,
+                proxy_json: None,
+                keepalive_sec: 30,
+                history_enabled: false,
+                tags: vec![],
+                notes: String::new(),
+                startup_command: "cd /srv/app".into(),
+                env_color: "staging".into(),
+                auto_reconnect: true,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
+        }
+        // Re-opening runs init_connection + ensure_host_enhancement_columns again
+        let reopened = Database::open(&db_path).unwrap();
+        let saved = reopened.get_host("h-mig").unwrap().unwrap();
+        assert_eq!(saved.startup_command, "cd /srv/app");
+        assert_eq!(saved.env_color, "staging");
+        assert!(saved.auto_reconnect);
+
+        // Pre-v1.2 HostConfig JSON without enhancement fields deserializes with safe defaults
+        let legacy_json = r#"{
+            "id": "legacy-1",
+            "groupId": null,
+            "name": "old",
+            "hostname": "192.168.1.2",
+            "port": 22,
+            "username": "root",
+            "credentialId": null,
+            "jumpHostId": null,
+            "proxyJson": null,
+            "keepaliveSec": 30,
+            "historyEnabled": false,
+            "tags": [],
+            "notes": "",
+            "createdAt": 1,
+            "updatedAt": 1
+        }"#;
+        let legacy: HostConfig = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.startup_command, "");
+        assert_eq!(legacy.env_color, "");
+        assert!(!legacy.auto_reconnect);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

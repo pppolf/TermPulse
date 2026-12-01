@@ -162,6 +162,7 @@ jobs:
                 --out "${FINAL_APK}" \
                 "${ALIGNED_APK}"
               rm -f "${COMMUNITY_KS}"
+              echo "::warning::ANDROID_KEYSTORE_BASE64 is not configured; signed APK with an ephemeral community key (in-app upgrades require a persistent release keystore)."
             fi
             rm -f "${ALIGNED_APK}"
             "${ANDROID_BUILD_TOOLS}/apksigner" verify "${FINAL_APK}"

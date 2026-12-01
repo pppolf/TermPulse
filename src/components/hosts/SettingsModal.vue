@@ -4,6 +4,7 @@ import {
   CircleAlert,
   CircleCheck,
   CloudDownload,
+  Copy,
   FingerprintPattern,
   LoaderCircle,
   Lock,
@@ -12,14 +13,26 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Sun,
   X,
 } from "@lucide/vue";
+import {
+  AI_PROVIDER_PRESETS,
+  aiHasApiKey,
+  aiSetApiKey,
+  type AiProviderPreset,
+} from "@/api/ai";
+import { isTauriRuntime } from "@/api/health";
 import {
   checkBiometricAvailability,
   promptBiometricAuth,
   type BiometricAvailability,
 } from "@/api/mobile";
+import {
+  SHELL_INTEGRATION_SNIPPET_BASH,
+  SHELL_INTEGRATION_SNIPPET_ZSH,
+} from "@/completion/shellIntegration";
 import { parseCustomCommandSpecs } from "@/completion/specs";
 import { useAppStore } from "@/stores/app";
 import { useHostsStore } from "@/stores/hosts";
@@ -54,10 +67,34 @@ const rightClickPaste = ref(false);
 const mobileAutoProbeOnResume = ref(true);
 const mobileKeepAliveNotification = ref(true);
 const mobileBiometricUnlock = ref(false);
+const vaultAutoLockMinutes = ref(15);
+const aiEnabled = ref(false);
+const aiBaseUrl = ref("https://api.openai.com/v1");
+const aiModel = ref("gpt-4o-mini");
+const aiApiKeyInput = ref("");
+const aiHasStoredKey = ref(false);
+const aiClearStoredKey = ref(false);
+const shellCopyNotice = ref<string | null>(null);
 const biometricStatus = ref<BiometricAvailability | null>(null);
 const biometricTestMessage = ref<string | null>(null);
 const customSpecsJson = ref("");
 const errorText = ref<string | null>(null);
+
+function applyAiPreset(preset: AiProviderPreset) {
+  aiBaseUrl.value = preset.baseUrl;
+  aiModel.value = preset.model;
+}
+
+async function copyShellIntegration(shell: "bash" | "zsh") {
+  const snippet =
+    shell === "bash" ? SHELL_INTEGRATION_SNIPPET_BASH : SHELL_INTEGRATION_SNIPPET_ZSH;
+  try {
+    await navigator.clipboard.writeText(snippet);
+    shellCopyNotice.value = `已复制 ${shell === "bash" ? "Bash" : "Zsh"} 集成命令，粘贴到远端 ~/.${shell}rc 即可生效`;
+  } catch {
+    shellCopyNotice.value = "复制失败：剪贴板不可用";
+  }
+}
 
 async function testBiometricAuth() {
   biometricTestMessage.value = null;
@@ -90,8 +127,24 @@ watch(
       mobileAutoProbeOnResume.value = cur.mobileAutoProbeOnResume;
       mobileKeepAliveNotification.value = cur.mobileKeepAliveNotification;
       mobileBiometricUnlock.value = cur.mobileBiometricUnlock;
+      vaultAutoLockMinutes.value = cur.vaultAutoLockMinutes;
+      aiEnabled.value = cur.aiEnabled;
+      aiBaseUrl.value = cur.aiBaseUrl;
+      aiModel.value = cur.aiModel;
+      aiApiKeyInput.value = "";
+      aiClearStoredKey.value = false;
+      shellCopyNotice.value = null;
       customSpecsJson.value = cur.customSpecsJson;
       void hostsStore.refreshVaultStatus();
+      if (isTauriRuntime()) {
+        void aiHasApiKey()
+          .then((has) => {
+            aiHasStoredKey.value = has;
+          })
+          .catch(() => {
+            aiHasStoredKey.value = false;
+          });
+      }
       void checkBiometricAvailability().then((status) => {
         biometricStatus.value = status;
       });
@@ -121,6 +174,19 @@ async function handleSave() {
     return;
   }
 
+  if (isTauriRuntime()) {
+    try {
+      if (aiClearStoredKey.value) {
+        aiHasStoredKey.value = await aiSetApiKey(null);
+      } else if (aiApiKeyInput.value.trim()) {
+        aiHasStoredKey.value = await aiSetApiKey(aiApiKeyInput.value.trim());
+      }
+    } catch (err) {
+      errorText.value = `保存 AI API Key 到安全存储失败：${err instanceof Error ? err.message : String(err)}`;
+      return;
+    }
+  }
+
   await hostsStore.saveSettings({
     fontSize: Math.min(24, Math.max(11, Number(fontSize.value) || 14)),
     scrollback: Math.min(50000, Math.max(1000, Number(scrollback.value) || 10000)),
@@ -134,8 +200,18 @@ async function handleSave() {
     mobileAutoProbeOnResume: mobileAutoProbeOnResume.value,
     mobileKeepAliveNotification: mobileKeepAliveNotification.value,
     mobileBiometricUnlock: mobileBiometricUnlock.value,
+    vaultAutoLockMinutes: Math.min(
+      1440,
+      Math.max(0, Math.round(Number(vaultAutoLockMinutes.value) || 0)),
+    ),
+    aiEnabled: aiEnabled.value,
+    aiBaseUrl: aiBaseUrl.value.trim() || "https://api.openai.com/v1",
+    aiModel: aiModel.value.trim() || "gpt-4o-mini",
     customSpecsJson: customSpecsJson.value.trim(),
   });
+  aiApiKeyInput.value = "";
+  aiClearStoredKey.value = false;
+  void hostsStore.refreshVaultStatus();
   emit("close");
 }
 </script>
@@ -326,6 +402,21 @@ async function handleSave() {
             </button>
           </div>
         </div>
+        <div v-if="hostsStore.vault?.usingFallback" class="field">
+          <label for="set-vault-autolock">加密保险库空闲自动锁定（分钟）</label>
+          <input
+            id="set-vault-autolock"
+            v-model.number="vaultAutoLockMinutes"
+            class="num"
+            type="number"
+            min="0"
+            max="1440"
+            step="5"
+          />
+          <p class="field-hint">
+            默认 15 分钟无凭据读写后自动擦除内存主密码并锁库（不影响已建立的 SSH 会话；填 0 表示关闭自动锁定）。
+          </p>
+        </div>
       </section>
 
       <section class="settings-section" aria-labelledby="set-sec-mobile">
@@ -397,6 +488,117 @@ async function handleSave() {
             <small>仅记录命令栏提交的命令，原始终端按键与密码不会被记录</small>
           </label>
         </div>
+
+        <div class="update-row">
+          <div class="update-meta">
+            <span class="update-ver">远端 Shell 集成（OSC 133 / 633）</span>
+            <p class="field-hint">
+              自动解析远端命令退出码与精确工作目录；若远端 Shell 未启用，可复制单行配置加入远端 rc 文件。
+            </p>
+            <p v-if="shellCopyNotice" class="field-hint">{{ shellCopyNotice }}</p>
+          </div>
+          <div class="update-actions">
+            <button
+              type="button"
+              class="btn btn-sm"
+              @click="void copyShellIntegration('bash')"
+            >
+              <Copy :size="13" aria-hidden="true" />
+              Bash
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              @click="void copyShellIntegration('zsh')"
+            >
+              <Copy :size="13" aria-hidden="true" />
+              Zsh
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="set-sec-ai">
+        <h2 id="set-sec-ai" class="section-title">AI 自然语言草稿（可选）</h2>
+
+        <div class="check-row">
+          <input id="set-ai-enabled" v-model="aiEnabled" type="checkbox" />
+          <label for="set-ai-enabled">
+            在命令栏启用 <kbd class="kbd">#</kbd> 自然语言生成命令草稿
+            <small>
+              仅提交你输入的描述 + 远端系统/目录，不上传终端历史与凭据；结果仅回填到草稿箱待审，绝不自动执行（桌面端可用）
+            </small>
+          </label>
+        </div>
+
+        <template v-if="aiEnabled">
+          <div class="ai-presets">
+            <span class="field-hint">快捷预设：</span>
+            <button
+              v-for="preset in AI_PROVIDER_PRESETS"
+              :key="preset.id"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              @click="applyAiPreset(preset)"
+            >
+              <Sparkles :size="12" aria-hidden="true" />
+              {{ preset.label }}
+            </button>
+          </div>
+
+          <div class="grid-two">
+            <div class="field">
+              <label for="set-ai-url">OpenAI 兼容接口地址（Base URL）</label>
+              <input
+                id="set-ai-url"
+                v-model="aiBaseUrl"
+                class="mono"
+                type="url"
+                placeholder="https://api.openai.com/v1"
+              />
+            </div>
+            <div class="field">
+              <label for="set-ai-model">模型名称</label>
+              <input
+                id="set-ai-model"
+                v-model="aiModel"
+                class="mono"
+                type="text"
+                placeholder="gpt-4o-mini"
+              />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="set-ai-key">
+              API Key（仅加密保存于系统安全存储 / 保险库，零明文落盘）
+            </label>
+            <div class="input-group">
+              <input
+                id="set-ai-key"
+                v-model="aiApiKeyInput"
+                type="password"
+                autocomplete="off"
+                :placeholder="
+                  aiHasStoredKey && !aiClearStoredKey
+                    ? '已加密保存（留空保持不变，输入新值将覆盖）'
+                    : '本地 Ollama 可留空；云端模型请填写 sk-…'
+                "
+              />
+              <button
+                v-if="aiHasStoredKey && !aiClearStoredKey"
+                type="button"
+                class="btn btn-sm"
+                @click="aiClearStoredKey = true; aiApiKeyInput = ''"
+              >
+                清除密钥
+              </button>
+            </div>
+            <p v-if="aiClearStoredKey" class="field-hint">
+              将在点击“保存设置”后从安全存储中移除现有 API Key。
+            </p>
+          </div>
+        </template>
       </section>
 
       <section class="settings-section" aria-labelledby="set-sec-updates">
@@ -478,7 +680,7 @@ async function handleSave() {
             spellcheck="false"
             placeholder='[{"name":"myctl","description":"内部CLI","subcommands":[{"name":"deploy","description":"发布"}]}]'
           />
-          <p class="field-hint">JSON 数组，追加在 22 个内置运维命令之前；保存时会校验格式。</p>
+          <p class="field-hint">JSON 数组，追加在内置运维命令之前；保存时会校验格式。</p>
         </div>
       </section>
 
@@ -549,7 +751,17 @@ async function handleSave() {
 }
 
 .update-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
+}
+
+.ai-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .update-status {

@@ -29,6 +29,7 @@ import {
   Search as SearchIcon,
   ServerOff,
   Shield,
+  Star,
   Trash2,
   Unplug,
   Upload,
@@ -58,12 +59,22 @@ import {
   entryIcon,
   formatBytes,
   formatMode,
+  formatModifiedAt,
+  formatModifiedAtIso,
   joinPosix,
+  loadSftpBookmarks,
+  normalizeBookmarkPath,
+  removeSftpBookmark,
+  sortSftpEntries,
   splitFileExtension,
+  toggleSftpBookmark,
+  type SftpSortDirection,
+  type SftpSortKey,
 } from "@/utils/sftpFormat";
 
 const props = defineProps<{
   tabId: string;
+  hostScopeKey?: string;
   sessionId: string | null;
   isConnected: boolean;
   currentDir: string;
@@ -115,6 +126,66 @@ const contextMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
 const selectedPaths = ref<Set<string>>(new Set());
 let lastSelectedIndex = -1;
 
+// Column sort state & accessible live announcement
+const sortKey = ref<SftpSortKey>("name");
+const sortDirection = ref<SftpSortDirection>("ascending");
+const sortAnnouncement = ref("");
+
+const SORT_LABELS: Record<SftpSortKey, string> = {
+  name: "名称",
+  kind: "类型",
+  size: "大小",
+  modifiedAt: "修改时间",
+};
+
+function handleSortColumn(col: SftpSortKey) {
+  if (sortKey.value === col) {
+    sortDirection.value =
+      sortDirection.value === "ascending" ? "descending" : "ascending";
+  } else {
+    sortKey.value = col;
+    sortDirection.value = "ascending";
+  }
+  const dirLabel = sortDirection.value === "ascending" ? "升序" : "降序";
+  sortAnnouncement.value = `已按${SORT_LABELS[col]}${dirLabel}排列，共 ${visibleEntries.value.length} 项`;
+}
+
+// Per-host directory bookmarks
+const bookmarkPopoverId = computed(() => `sftp-bookmarks-${props.tabId}`);
+const bookmarkPopoverRef = ref<HTMLElement | null>(null);
+const bookmarkScopeKey = computed(() => props.hostScopeKey?.trim() || props.tabId);
+const bookmarks = ref<string[]>([]);
+
+watch(
+  bookmarkScopeKey,
+  (scope) => {
+    bookmarks.value = loadSftpBookmarks(scope);
+  },
+  { immediate: true },
+);
+
+const isCurrentDirBookmarked = computed(() =>
+  bookmarks.value.includes(normalizeBookmarkPath(props.currentDir)),
+);
+
+function handleToggleCurrentBookmark() {
+  bookmarks.value = toggleSftpBookmark(bookmarkScopeKey.value, props.currentDir);
+}
+
+function handleRemoveBookmark(path: string) {
+  bookmarks.value = removeSftpBookmark(bookmarkScopeKey.value, path);
+}
+
+function handleJumpBookmark(path: string) {
+  const pop = bookmarkPopoverRef.value as (HTMLElement & { hidePopover?: () => void }) | null;
+  try {
+    pop?.hidePopover?.();
+  } catch {
+    // ignore if popover is not open
+  }
+  void loadDirectory(path, true);
+}
+
 let unlistenDragDrop: (() => void) | null = null;
 let isUnmounted = false;
 let dirReqSeq = 0;
@@ -124,10 +195,10 @@ const visibleEntries = computed(() => {
     ? entries.value
     : entries.value.filter((e) => !e.name.startsWith("."));
   const q = nameFilter.value.trim().toLowerCase();
-  if (!q) {
-    return base;
-  }
-  return base.filter((e) => e.name.toLowerCase().includes(q));
+  const filtered = q
+    ? base.filter((e) => e.name.toLowerCase().includes(q))
+    : base;
+  return sortSftpEntries(filtered, sortKey.value, sortDirection.value);
 });
 
 const selectedEntries = computed(() =>
@@ -1059,6 +1130,73 @@ defineExpose({
           </div>
         </form>
 
+        <div class="tb-group bookmark-group">
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon bookmark-star-btn"
+            :aria-pressed="isCurrentDirBookmarked"
+            :title="isCurrentDirBookmarked ? '取消收藏当前目录' : '收藏当前目录到书签'"
+            :aria-label="isCurrentDirBookmarked ? '取消收藏当前目录' : '收藏当前目录'"
+            :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
+            @click="handleToggleCurrentBookmark"
+          >
+            <Star aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm bookmark-list-btn"
+            :popovertarget="bookmarkPopoverId"
+            title="常用目录书签"
+            :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
+          >
+            <span>书签</span>
+            <span v-if="bookmarks.length > 0" class="badge bookmark-count">{{ bookmarks.length }}</span>
+          </button>
+          <div
+            :id="bookmarkPopoverId"
+            ref="bookmarkPopoverRef"
+            popover="auto"
+            class="bookmark-popover"
+          >
+            <div class="bookmark-pop-head">
+              <strong>常用目录书签</strong>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                @click="handleToggleCurrentBookmark"
+              >
+                <Star :size="12" aria-hidden="true" />
+                {{ isCurrentDirBookmarked ? "移除当前" : "收藏当前" }}
+              </button>
+            </div>
+            <p v-if="bookmarks.length === 0" class="bookmark-empty">
+              暂无收藏目录，点击星标即可收藏当前路径以便快速跳转。
+            </p>
+            <ul v-else class="bookmark-items">
+              <li v-for="bm in bookmarks" :key="bm" class="bookmark-item">
+                <button
+                  type="button"
+                  class="bookmark-jump mono"
+                  :class="{ 'is-active': bm === normalizeBookmarkPath(props.currentDir) }"
+                  :title="bm"
+                  @click="handleJumpBookmark(bm)"
+                >
+                  {{ bm }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  title="移除书签"
+                  :aria-label="`移除书签 ${bm}`"
+                  @click="handleRemoveBookmark(bm)"
+                >
+                  <X :size="12" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+
         <search class="filter-box">
           <label :for="`sftp-filter-${props.tabId}`" class="visually-hidden">筛选当前目录</label>
           <div class="input-icon-wrap">
@@ -1271,6 +1409,8 @@ defineExpose({
         </div>
       </div>
 
+      <span class="visually-hidden" role="status">{{ sortAnnouncement }}</span>
+
       <div
         tabindex="0"
         role="region"
@@ -1280,9 +1420,10 @@ defineExpose({
         @contextmenu="openEmptyContextMenu"
       >
         <table class="file-table">
+          <caption class="visually-hidden">远程目录 {{ props.currentDir }} 文件列表</caption>
           <thead>
             <tr>
-              <th class="col-select">
+              <th scope="col" class="col-select">
                 <input
                   type="checkbox"
                   class="row-check"
@@ -1294,16 +1435,73 @@ defineExpose({
                   @change="toggleSelectAll"
                 />
               </th>
-              <th class="col-name">名称</th>
-              <th class="col-type">类型</th>
-              <th class="col-size">大小</th>
-              <th class="col-perm">权限</th>
-              <th class="col-ops"><span class="visually-hidden">操作</span></th>
+              <th
+                scope="col"
+                class="col-name"
+                :aria-sort="sortKey === 'name' ? sortDirection : undefined"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  aria-description="Sortable"
+                  @click="handleSortColumn('name')"
+                >
+                  <span>名称</span>
+                  <ArrowUp class="sort-ico" aria-hidden="true" />
+                </button>
+              </th>
+              <th
+                scope="col"
+                class="col-type"
+                :aria-sort="sortKey === 'kind' ? sortDirection : undefined"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  aria-description="Sortable"
+                  @click="handleSortColumn('kind')"
+                >
+                  <span>类型</span>
+                  <ArrowUp class="sort-ico" aria-hidden="true" />
+                </button>
+              </th>
+              <th
+                scope="col"
+                class="col-size"
+                :aria-sort="sortKey === 'size' ? sortDirection : undefined"
+              >
+                <button
+                  type="button"
+                  class="sort-btn is-end"
+                  aria-description="Sortable"
+                  @click="handleSortColumn('size')"
+                >
+                  <span>大小</span>
+                  <ArrowUp class="sort-ico" aria-hidden="true" />
+                </button>
+              </th>
+              <th
+                scope="col"
+                class="col-mtime"
+                :aria-sort="sortKey === 'modifiedAt' ? sortDirection : undefined"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  aria-description="Sortable"
+                  @click="handleSortColumn('modifiedAt')"
+                >
+                  <span>修改时间</span>
+                  <ArrowUp class="sort-ico" aria-hidden="true" />
+                </button>
+              </th>
+              <th scope="col" class="col-perm">权限</th>
+              <th scope="col" class="col-ops"><span class="visually-hidden">操作</span></th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="loading && visibleEntries.length === 0">
-              <td colspan="6" class="muted-cell">
+              <td colspan="7" class="muted-cell">
                 <div class="empty-state">
                   <span class="empty-icon" aria-hidden="true"><LoaderCircle class="spin" /></span>
                   <p>正在加载目录…</p>
@@ -1311,7 +1509,7 @@ defineExpose({
               </td>
             </tr>
             <tr v-else-if="visibleEntries.length === 0">
-              <td colspan="6" class="muted-cell">
+              <td colspan="7" class="muted-cell">
                 <div class="empty-state">
                   <span class="empty-icon" aria-hidden="true">
                     <FolderSearch v-if="nameFilter.trim()" />
@@ -1345,23 +1543,34 @@ defineExpose({
                   v-if="entry.isDir"
                   type="button"
                   class="entry-link dir"
+                  :title="entry.linkTarget ? `${entry.name} → ${entry.linkTarget}` : entry.name"
                   @click="loadDirectory(entry.fullPath, true)"
                 >
                   <component :is="entryIcon(entry)" class="entry-ico" aria-hidden="true" />
                   <span class="fname-wrap">
                     <span class="fname-stem">{{ entry.name }}</span>
                   </span>
+                  <span v-if="entry.linkTarget" class="symlink-target mono">
+                    → {{ entry.linkTarget }}
+                  </span>
                 </button>
                 <button
                   v-else
                   type="button"
                   class="entry-link file"
-                  title="点击或双击在线编辑此文件"
+                  :title="
+                    entry.linkTarget
+                      ? `${entry.name} → ${entry.linkTarget}（点击或双击在线编辑）`
+                      : '点击或双击在线编辑此文件'
+                  "
                   @click="emit('editFile', entry.fullPath)"
                 >
                   <component :is="entryIcon(entry)" class="entry-ico" aria-hidden="true" />
                   <span class="fname-wrap">
                     <span class="fname-stem">{{ splitFileExtension(entry.name).stem }}</span>{{ splitFileExtension(entry.name).ext }}
+                  </span>
+                  <span v-if="entry.linkTarget" class="symlink-target mono">
+                    → {{ entry.linkTarget }}
                   </span>
                 </button>
               </th>
@@ -1378,6 +1587,16 @@ defineExpose({
               </td>
               <td data-label="大小" class="num-cell size-cell">
                 {{ entry.isDir ? "—" : formatBytes(entry.size) }}
+              </td>
+              <td data-label="修改时间" class="num-cell mtime-cell">
+                <time
+                  v-if="entry.modifiedAt"
+                  :datetime="formatModifiedAtIso(entry.modifiedAt)"
+                  :title="new Date(entry.modifiedAt * 1000).toLocaleString()"
+                >
+                  {{ formatModifiedAt(entry.modifiedAt) }}
+                </time>
+                <span v-else>—</span>
               </td>
               <td data-label="权限" class="num-cell">
                 <button
@@ -1906,6 +2125,10 @@ defineExpose({
   width: 96px;
 }
 
+.col-mtime {
+  width: 118px;
+}
+
 .col-perm {
   width: 64px;
 }
@@ -1930,6 +2153,176 @@ defineExpose({
   color: var(--text-faint);
   text-align: start;
   white-space: nowrap;
+}
+
+.file-table thead th:has(> button.sort-btn) {
+  padding: 0;
+}
+
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  outline-offset: -2px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.sort-btn.is-end {
+  justify-content: flex-end;
+}
+
+.sort-btn:hover {
+  color: var(--text-primary);
+}
+
+.sort-btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.sort-ico {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.sort-btn:hover .sort-ico {
+  opacity: 0.45;
+}
+
+th[aria-sort] .sort-btn {
+  color: var(--text-primary);
+}
+
+th[aria-sort="ascending"] .sort-ico {
+  opacity: 1;
+  color: var(--accent);
+  transform: rotate(0deg);
+}
+
+th[aria-sort="descending"] .sort-ico {
+  opacity: 1;
+  color: var(--accent);
+  transform: rotate(180deg);
+}
+
+.symlink-target {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+.mtime-cell {
+  font-size: var(--fs-xs);
+}
+
+/* Directory bookmarks popover (progressive enhancement with @supports) */
+.bookmark-star-btn[aria-pressed="true"] {
+  color: var(--warn);
+}
+
+.bookmark-star-btn[aria-pressed="true"] > svg {
+  fill: currentColor;
+}
+
+.bookmark-list-btn {
+  gap: 5px;
+}
+
+.bookmark-count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  padding: 0 5px;
+}
+
+.bookmark-popover {
+  width: min(320px, calc(100vw - 24px));
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-overlay);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+}
+
+@supports (position-area: block-end) {
+  .bookmark-popover {
+    inset: auto;
+    margin: 4px 0 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.bookmark-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.bookmark-empty {
+  margin: 8px 4px 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.bookmark-items {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bookmark-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bookmark-jump {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-xs);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bookmark-jump:hover,
+.bookmark-jump.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .file-table thead th.col-size {

@@ -4,6 +4,7 @@ import { Terminal, type IDisposable, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -25,7 +26,7 @@ import {
 } from "@lucide/vue";
 import { completionListPath, completionQueryHistory } from "@/api/completion";
 import { isTauriRuntime } from "@/api/health";
-import { exportSessionLog } from "@/api/hosts";
+import { exportSessionLog, openExternalUrl } from "@/api/hosts";
 import { extractCursorContext, type CompletionCandidate } from "@/completion/draft";
 import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextMenu.vue";
 import {
@@ -42,7 +43,9 @@ import {
   parseOsc7Cwd,
   parsePromptLineCwd,
   parseTitleCwd,
+  resolveDetectedPath,
 } from "@/completion/cwdDetector";
+import { parseShellIntegrationOsc } from "@/completion/shellIntegration";
 import { parseRemotePathQuery } from "@/completion/prototypeRules";
 import { getRuleCandidates } from "@/completion/specs";
 import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
@@ -201,6 +204,7 @@ const emit = defineEmits<{
   resize: [size: { cols: number; rows: number }];
   alternateScreenChange: [isAlternate: boolean];
   cwdChange: [cwd: string];
+  shellCommandFinish: [info: { exitCode: number | null; command: string | null }];
   splitRight: [];
   splitDown: [];
   openPortForwards: [];
@@ -517,6 +521,9 @@ let fitAddon: FitAddon | null = null;
 let searchAddon: SearchAddon | null = null;
 let webglAddon: WebglAddon | null = null;
 let osc7Disposable: IDisposable | null = null;
+let osc133Disposable: IDisposable | null = null;
+let osc633Disposable: IDisposable | null = null;
+let lastOscCommandText: string | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRafId: number | null = null;
 let lastCols = 80;
@@ -982,9 +989,27 @@ onMounted(() => {
     searchResult.value = { index: e.resultIndex, count: e.resultCount };
   });
   const unicode11 = new Unicode11Addon();
+  const webLinks = new WebLinksAddon((event, uri) => {
+    const wantsOpen = props.isMobile
+      ? !terminal?.hasSelection()
+      : isMac
+        ? event.metaKey
+        : event.ctrlKey;
+    if (!wantsOpen) {
+      if (!props.isMobile) {
+        showTerminalNotice(
+          `按住 ${isMac ? "⌘" : "Ctrl"} + 点击可打开链接`,
+        );
+      }
+      return;
+    }
+    event.preventDefault();
+    void openExternalUrl(uri);
+  });
   terminal.loadAddon(fitAddon);
   terminal.loadAddon(searchAddon);
   terminal.loadAddon(unicode11);
+  terminal.loadAddon(webLinks);
   terminal.unicode.activeVersion = "11";
 
   osc7Disposable = terminal.parser.registerOscHandler(7, (data) => {
@@ -995,6 +1020,45 @@ onMounted(() => {
     }
     return true;
   });
+
+  const handleShellOsc = (code: 133 | 633, data: string) => {
+    const ev = parseShellIntegrationOsc(code, data);
+    if (!ev) {
+      return false;
+    }
+    switch (ev.kind) {
+      case "prompt_end":
+        inlineDraft.value = "";
+        inlineDismissed.value = false;
+        break;
+      case "command_line":
+        lastOscCommandText = ev.command;
+        break;
+      case "command_end":
+        emit("shellCommandFinish", {
+          exitCode: ev.exitCode,
+          command: lastOscCommandText,
+        });
+        break;
+      case "cwd": {
+        const resolved = resolveDetectedPath(ev.path, props.homeDir);
+        if (resolved) {
+          hasNativeOsc7 = true;
+          emitCwdIfChanged(resolved);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    return true;
+  };
+  osc133Disposable = terminal.parser.registerOscHandler(133, (data) =>
+    handleShellOsc(133, data),
+  );
+  osc633Disposable = terminal.parser.registerOscHandler(633, (data) =>
+    handleShellOsc(633, data),
+  );
 
   titleDisposable = terminal.onTitleChange((title) => {
     lastRawTitle = title;
@@ -1224,6 +1288,10 @@ onBeforeUnmount(() => {
   resizeObserver = null;
   osc7Disposable?.dispose();
   osc7Disposable = null;
+  osc133Disposable?.dispose();
+  osc133Disposable = null;
+  osc633Disposable?.dispose();
+  osc633Disposable = null;
   titleDisposable?.dispose();
   titleDisposable = null;
   selectionDisposable?.dispose();

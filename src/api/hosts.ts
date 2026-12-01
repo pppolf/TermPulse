@@ -3,6 +3,7 @@ import type {
   BundleImportSummary,
   CredentialMeta,
   HostConfig,
+  HostEnvColor,
   HostGroup,
   HostTreeSnapshot,
   ImportedSshHost,
@@ -43,6 +44,9 @@ export async function hostUpsert(request: {
   historyEnabled?: boolean;
   tags?: string[];
   notes?: string;
+  startupCommand?: string;
+  envColor?: HostEnvColor;
+  autoReconnect?: boolean;
 }): Promise<HostConfig> {
   return invoke<HostConfig>("host_upsert", { request });
 }
@@ -125,6 +129,38 @@ export async function exportSessionLog(
   content: string,
 ): Promise<number> {
   return invoke<number>("export_session_log", { filePath, content });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return;
+  }
+  const bridge =
+    typeof window !== "undefined"
+      ? (window as unknown as { TermPulseNative?: { openExternalUrl?: (u: string) => boolean } })
+          .TermPulseNative
+      : undefined;
+  if (bridge?.openExternalUrl) {
+    try {
+      if (bridge.openExternalUrl(trimmed)) {
+        return;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    try {
+      await invoke("open_external_url", { url: trimmed });
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.open(trimmed, "_blank", "noopener,noreferrer");
+  }
 }
 
 export async function knownHostsList(): Promise<KnownHostEntry[]> {

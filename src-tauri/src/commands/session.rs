@@ -8,9 +8,10 @@ use ssh_core::error::{CoreError, ErrorPayload};
 use ssh_core::secret::SecretStore;
 use ssh_core::ssh::host_key::BoxFuture;
 use ssh_core::ssh::{
-    AuthMethod, AuthPrompter, ConnectConfig, HostKeyChallenge, HostKeyDecision, HostKeyPrompter,
-    JumpHopConfig, KeyboardInteractiveChallenge, PortForwardKind, ProxyConfig, ResolvedProxy,
-    SessionEvent, SessionState, SshSession, StartPortForwardSpec,
+    probe_tmux_sessions, AuthMethod, AuthPrompter, ConnectConfig, HostKeyChallenge,
+    HostKeyDecision, HostKeyPrompter, JumpHopConfig, KeyboardInteractiveChallenge, PortForwardKind,
+    ProxyConfig, ResolvedProxy, SessionEvent, SessionState, SshSession, StartPortForwardSpec,
+    TmuxProbeResult,
 };
 use ssh_core::telemetry::ServerTelemetry;
 use tauri::ipc::Channel;
@@ -736,6 +737,24 @@ pub async fn session_telemetry(
     managed
         .telemetry
         .collect(&managed.ssh)
+        .await
+        .map_err(|e| ErrorPayload::from(&e))
+}
+
+#[tauri::command]
+pub async fn session_list_tmux(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<TmuxProbeResult, ErrorPayload> {
+    let managed = state
+        .sessions
+        .read()
+        .await
+        .get(&session_id)
+        .cloned()
+        .ok_or_else(|| ErrorPayload::from(&CoreError::SessionNotFound(session_id)))?;
+
+    probe_tmux_sessions(&managed.ssh)
         .await
         .map_err(|e| ErrorPayload::from(&e))
 }

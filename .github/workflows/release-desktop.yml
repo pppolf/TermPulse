@@ -226,7 +226,7 @@ jobs:
               --out "${FINAL_APK}" \
               "${ALIGNED_APK}"
             rm -f "${COMMUNITY_KS}"
-            echo "Signed APK with community signing key (configure ANDROID_KEYSTORE_BASE64 for persistent release upgrades)."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not configured; signed APK with an ephemeral community key. Configure ANDROID_KEYSTORE_BASE64/ANDROID_KEYSTORE_PASSWORD/ANDROID_KEY_ALIAS secrets so Android in-app APK upgrades preserve signature compatibility."
           fi
 
           rm -f "${ALIGNED_APK}"

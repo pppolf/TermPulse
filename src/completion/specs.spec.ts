@@ -156,6 +156,18 @@ describe("22+ declarative DevOps command specs", () => {
     const hits = getRuleCandidates("dupcli run -", 12, custom);
     expect(hits.filter((h) => h.value === "-f")).toHaveLength(1);
   });
+
+  it("covers expanded DevOps/developer command specs (pm2, apt, ufw, helm, python3, ip, cargo)", () => {
+    expect(BUILTIN_COMMAND_SPECS.length).toBeGreaterThanOrEqual(40);
+    expect(getRuleCandidates("pm2 lo", 6).map((c) => c.value)).toContain("logs");
+    expect(getRuleCandidates("ufw st", 6).map((c) => c.value)).toContain("status");
+    expect(getRuleCandidates("helm repo ", 10).map((c) => c.value)).toEqual([
+      "update",
+      "list",
+    ]);
+    expect(getRuleCandidates("python3 -m ", 11).map((c) => c.value)).toContain("http.server");
+    expect(getRuleCandidates("ip a", 4).map((c) => c.value)).toContain("addr");
+  });
 });
 
 describe("custom JSON rule parser", () => {

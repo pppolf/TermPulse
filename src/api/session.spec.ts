@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { encodeTerminalInput, formatIpcError, parsePort } from "./session";
+import {
+  buildTmuxAttachCommand,
+  encodeTerminalInput,
+  formatIpcError,
+  parsePort,
+} from "./session";
 
 describe("session api helpers", () => {
   it("validates TCP ports strictly", () => {
@@ -23,5 +28,14 @@ describe("session api helpers", () => {
       formatIpcError({ code: "HOST_KEY_CHANGED", message: "fingerprint mismatch" }),
     ).toBe("[HOST_KEY_CHANGED] fingerprint mismatch");
     expect(formatIpcError(new Error("timeout"))).toBe("timeout");
+  });
+
+  it("quotes tmux session names safely and strips control characters", () => {
+    expect(buildTmuxAttachCommand("main")).toBe("tmux attach-session -t main");
+    expect(buildTmuxAttachCommand("ml train")).toBe("tmux attach-session -t 'ml train'");
+    expect(buildTmuxAttachCommand("a';rm -rf /")).toBe(
+      "tmux attach-session -t 'a'\\'';rm -rf /'",
+    );
+    expect(buildTmuxAttachCommand("bad\nline")).toBe("tmux attach-session -t badline");
   });
 });

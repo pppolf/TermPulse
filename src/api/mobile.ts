@@ -36,6 +36,7 @@ export interface TermPulseNativeBridge {
   cancelUpdateDownload?(): void;
   installPendingUpdate?(): boolean;
   openExternalUrl?(url: string): boolean;
+  setKeepAliveActive?(enabled: boolean, sessionCount: number): void;
 }
 
 export interface NativeKeyboardState {
@@ -244,6 +245,26 @@ export function syncNativeSystemBars(isDark: boolean) {
     bridge.setSystemBarTheme(isDark, color);
   } catch {
     // Older APKs without the bridge method: ignore.
+  }
+}
+
+/**
+ * Syncs the Android foreground SSH keep-alive notification service with the user's
+ * KeepAlive preference and active connected session count. No-op on desktop/iOS/web.
+ */
+export function syncNativeKeepAlive(enabled: boolean, connectedCount: number): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.setKeepAliveActive) {
+    return false;
+  }
+  const normalizedCount =
+    Number.isFinite(connectedCount) && connectedCount > 0 ? Math.floor(connectedCount) : 0;
+  const active = Boolean(enabled) && normalizedCount > 0;
+  try {
+    bridge.setKeepAliveActive(active, active ? normalizedCount : 0);
+    return true;
+  } catch {
+    return false;
   }
 }
 

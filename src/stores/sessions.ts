@@ -1,11 +1,14 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
+import type { HostEnvColor } from "@/types/host";
 import type {
   ConnectRequest,
   HostKeyChallenge,
   KeyboardInteractiveChallenge,
   ServerTelemetry,
   SessionState,
+  TelemetrySamplePoint,
+  TmuxSessionInfo,
 } from "@/types/session";
 import {
   collectLeafTabIds,
@@ -45,6 +48,16 @@ export interface SessionTab {
   sftpError: string | null;
   telemetry: ServerTelemetry | null;
   telemetryError: string | null;
+  telemetryHistory: TelemetrySamplePoint[];
+  tmuxAvailable: boolean;
+  tmuxSessions: TmuxSessionInfo[];
+  tmuxBannerDismissed: boolean;
+  shellIntegrated: boolean;
+  lastExitCode: number | null;
+  lastCommandText: string | null;
+  envColor: HostEnvColor;
+  startupCommand: string;
+  autoReconnect: boolean;
 }
 
 export interface WorkspaceGroup {
@@ -72,6 +85,9 @@ export interface CreateTabParams {
   hostId: string | null;
   connectRequest: ConnectRequest;
   historyEnabled: boolean;
+  envColor?: HostEnvColor;
+  startupCommand?: string;
+  autoReconnect?: boolean;
 }
 
 export const MAX_PANES_PER_WORKSPACE = 8;
@@ -123,6 +139,16 @@ export const useSessionsStore = defineStore("sessions", () => {
       sftpError: null,
       telemetry: null,
       telemetryError: null,
+      telemetryHistory: [],
+      tmuxAvailable: false,
+      tmuxSessions: [],
+      tmuxBannerDismissed: false,
+      shellIntegrated: false,
+      lastExitCode: null,
+      lastCommandText: null,
+      envColor: params.envColor ?? "",
+      startupCommand: params.startupCommand ?? "",
+      autoReconnect: params.autoReconnect ?? false,
     };
     tabs.value.push(raw);
     // Return reactive Proxy stored inside `tabs.value` so downstream mutations trigger watchers.

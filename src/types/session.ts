@@ -79,6 +79,35 @@ export interface RunningService {
   memPercent: number | null;
 }
 
+export interface ContainerInfo {
+  id: string;
+  name: string;
+  image: string;
+  status: string;
+  ports: string;
+}
+
+export interface TelemetrySamplePoint {
+  sampledAtMs: number;
+  cpuPercent: number | null;
+  memPercent: number;
+  netRxBps: number | null;
+  netTxBps: number | null;
+}
+
+export interface TmuxSessionInfo {
+  name: string;
+  windows: number;
+  attached: boolean;
+  createdAt: number | null;
+  lastActivity: number | null;
+}
+
+export interface TmuxProbeResult {
+  available: boolean;
+  sessions: TmuxSessionInfo[];
+}
+
 export interface ServerTelemetry {
   hostname: string;
   osName: string;
@@ -99,6 +128,7 @@ export interface ServerTelemetry {
   netTxBps: number | null;
   serviceSource: string;
   services: RunningService[];
+  containers: ContainerInfo[];
   sampledAtMs: number;
 }
 

@@ -12,14 +12,34 @@ const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 
 const REMOTE_PROBE_CMD: &str = concat!(
     "printf '__HOST__\\n'; hostname 2>/dev/null || uname -n; uname -r; uname -m; ",
-    "printf '__OS__\\n'; (grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '\"') || uname -sr; ",
-    "printf '__CORES__\\n'; (nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1); ",
-    "printf '__STAT__\\n'; head -n 1 /proc/stat 2>/dev/null; ",
-    "printf '__LOAD__\\n'; cat /proc/loadavg 2>/dev/null; ",
-    "printf '__UPTIME__\\n'; cat /proc/uptime 2>/dev/null; ",
-    "printf '__MEM__\\n'; cat /proc/meminfo 2>/dev/null; ",
-    "printf '__DISK__\\n'; df -kP 2>/dev/null | awk 'NR>1 && ($6==\"/\" || ($1 ~ /^\\// && $6 !~ /^\\/(proc|sys|dev|run|snap|boot\\/efi)/))' | head -n 6; ",
-    "printf '__NET__\\n'; cat /proc/net/dev 2>/dev/null; ",
+    "printf '__OS__\\n'; ",
+    "if [ -f /etc/os-release ]; then ",
+    "  (grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '\"') || uname -sr; ",
+    "elif command -v sw_vers >/dev/null 2>&1; then ",
+    "  printf '%s %s\\n' \"$(sw_vers -productName 2>/dev/null)\" \"$(sw_vers -productVersion 2>/dev/null)\"; ",
+    "else uname -sr; fi; ",
+    "printf '__CORES__\\n'; (nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1); ",
+    "printf '__STAT__\\n'; ",
+    "if [ -r /proc/stat ]; then head -n 1 /proc/stat 2>/dev/null; ",
+    "elif sysctl -n kern.cp_time >/dev/null 2>&1; then printf 'BSDCPU %s\\n' \"$(sysctl -n kern.cp_time 2>/dev/null)\"; ",
+    "else ps -A -o %cpu= 2>/dev/null | awk '{s+=$1} END {printf \"PCT %.1f\\n\", s}'; fi; ",
+    "printf '__LOAD__\\n'; (cat /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg 2>/dev/null || uptime 2>/dev/null); ",
+    "printf '__UPTIME__\\n'; ",
+    "if [ -r /proc/uptime ]; then cat /proc/uptime 2>/dev/null; ",
+    "else sysctl -n kern.boottime 2>/dev/null | sed -n 's/.*sec *= *\\([0-9][0-9]*\\).*/BOOTSEC \\1/p'; fi; ",
+    "printf '__MEM__\\n'; ",
+    "if [ -r /proc/meminfo ]; then cat /proc/meminfo 2>/dev/null; ",
+    "elif command -v vm_stat >/dev/null 2>&1; then ",
+    "  printf 'DARWIN_TOTAL %s\\n' \"$(sysctl -n hw.memsize 2>/dev/null || echo 0)\"; ",
+    "  vm_stat 2>/dev/null; ",
+    "  sysctl -n vm.swapusage 2>/dev/null | sed 's/^/DARWIN_SWAP /'; ",
+    "elif sysctl -n hw.physmem >/dev/null 2>&1; then ",
+    "  printf 'BSD_MEM %s %s %s %s\\n' \"$(sysctl -n hw.physmem 2>/dev/null || echo 0)\" \"$(sysctl -n vm.stats.vm.v_page_size 2>/dev/null || echo 4096)\" \"$(sysctl -n vm.stats.vm.v_free_count 2>/dev/null || echo 0)\" \"$(sysctl -n vm.stats.vm.v_inactive_count 2>/dev/null || echo 0)\"; ",
+    "fi; ",
+    "printf '__DISK__\\n'; df -kP 2>/dev/null | awk 'NR>1 && ($6==\"/\" || ($1 ~ /^\\// && $6 !~ /^\\/(proc|sys|dev|run|snap|boot\\/efi|System\\/Volumes\\/(VM|Preboot|Update|xarts|iSCPreboot|Hardware))/))' | head -n 6; ",
+    "printf '__NET__\\n'; ",
+    "if [ -r /proc/net/dev ]; then cat /proc/net/dev 2>/dev/null; ",
+    "elif command -v netstat >/dev/null 2>&1; then printf 'SOURCE:netstat\\n'; netstat -ibn 2>/dev/null; fi; ",
     "printf '__SVC__\\n'; ",
     "if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then ",
     "  echo 'SOURCE:systemd'; ",
@@ -29,7 +49,11 @@ const REMOTE_PROBE_CMD: &str = concat!(
     "  rc-status -a 2>/dev/null | head -n 40; ",
     "else ",
     "  echo 'SOURCE:process'; ",
-    "  (ps -eo pid=,user=,pcpu=,pmem=,comm=,args= --sort=-pcpu 2>/dev/null || ps -o pid,user,comm,args 2>/dev/null) | head -n 35; ",
+    "  (ps -eo pid=,user=,pcpu=,pmem=,comm=,args= --sort=-pcpu 2>/dev/null || ps -Ao pid=,user=,pcpu=,pmem=,comm=,args= -r 2>/dev/null || ps -o pid,user,comm,args 2>/dev/null) | head -n 35; ",
+    "fi; ",
+    "printf '__DOCKER__\\n'; ",
+    "if command -v docker >/dev/null 2>&1; then ",
+    "  docker ps --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null | head -n 25; ",
     "fi"
 );
 
@@ -58,6 +82,16 @@ pub struct RunningService {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ContainerInfo {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub status: String,
+    pub ports: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServerTelemetry {
     pub hostname: String,
     pub os_name: String,
@@ -78,13 +112,13 @@ pub struct ServerTelemetry {
     pub net_tx_bps: Option<u64>,
     pub service_source: String,
     pub services: Vec<RunningService>,
+    pub containers: Vec<ContainerInfo>,
     pub sampled_at_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct PrevSample {
-    cpu_total: u64,
-    cpu_idle: u64,
+    cpu_ticks: Option<(u64, u64)>,
     net_rx_bytes: u64,
     net_tx_bytes: u64,
     at: Instant,
@@ -159,21 +193,117 @@ async fn run_exec_probe(session: &SshSession) -> Result<String, CoreError> {
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
-fn parse_cpu_ticks(stat_line: &str) -> Option<(u64, u64)> {
+enum CpuStatSample {
+    Ticks { total: u64, idle: u64 },
+    DirectPercent(f32),
+}
+
+fn parse_cpu_stat(stat_line: &str, cpu_cores: u32) -> Option<CpuStatSample> {
     let mut parts = stat_line.split_whitespace();
-    if parts.next()? != "cpu" {
-        return None;
+    let tag = parts.next()?;
+    match tag {
+        "cpu" => {
+            let vals: Vec<u64> = parts.filter_map(|p| p.parse::<u64>().ok()).collect();
+            if vals.len() < 4 {
+                return None;
+            }
+            let idle = vals[3].saturating_add(vals.get(4).copied().unwrap_or(0));
+            let total: u64 = vals.iter().copied().sum();
+            Some(CpuStatSample::Ticks { total, idle })
+        }
+        "BSDCPU" => {
+            // FreeBSD `kern.cp_time`: user nice sys intr idle
+            let vals: Vec<u64> = parts.filter_map(|p| p.parse::<u64>().ok()).collect();
+            if vals.len() < 5 {
+                return None;
+            }
+            let idle = vals[4];
+            let total: u64 = vals.iter().copied().sum();
+            Some(CpuStatSample::Ticks { total, idle })
+        }
+        "PCT" => {
+            // macOS `ps -A -o %cpu=` sum across cores
+            let sum = parts.next()?.parse::<f64>().ok()?;
+            let normalized = (sum / f64::from(cpu_cores.max(1))).clamp(0.0, 100.0);
+            Some(CpuStatSample::DirectPercent(
+                ((normalized * 10.0).round() / 10.0) as f32,
+            ))
+        }
+        _ => None,
     }
-    let vals: Vec<u64> = parts.filter_map(|p| p.parse::<u64>().ok()).collect();
-    if vals.len() < 4 {
-        return None;
+}
+
+fn parse_darwin_size_mb(token: &str) -> u64 {
+    let clean = token.trim().trim_end_matches('M').trim_end_matches('G');
+    let Ok(val) = clean.parse::<f64>() else {
+        return 0;
+    };
+    if token.ends_with('G') {
+        (val * 1024.0 * 1024.0 * 1024.0).max(0.0) as u64
+    } else {
+        (val * 1024.0 * 1024.0).max(0.0) as u64
     }
-    let idle = vals[3].saturating_add(vals.get(4).copied().unwrap_or(0));
-    let total: u64 = vals.iter().copied().sum();
-    Some((total, idle))
 }
 
 fn parse_meminfo(lines: &[&str]) -> (u64, u64, u64, u64) {
+    if let Some(first) = lines.first().map(|l| l.trim()) {
+        if let Some(rest) = first.strip_prefix("DARWIN_TOTAL ") {
+            let total_bytes = rest.trim().parse::<u64>().unwrap_or(0);
+            let mut page_size: u64 = 4096;
+            let mut free_pages: u64 = 0;
+            let mut inactive_pages: u64 = 0;
+            let mut speculative_pages: u64 = 0;
+            let mut swap_total: u64 = 0;
+            let mut swap_used: u64 = 0;
+
+            for line in &lines[1..] {
+                let t = line.trim();
+                if let Some(idx) = t.find("page size of ") {
+                    let after = &t[idx + "page size of ".len()..];
+                    if let Some(ps) = after.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+                        if ps > 0 {
+                            page_size = ps;
+                        }
+                    }
+                } else if let Some(val) = t.strip_prefix("Pages free:") {
+                    free_pages = val.trim().trim_end_matches('.').parse::<u64>().unwrap_or(0);
+                } else if let Some(val) = t.strip_prefix("Pages inactive:") {
+                    inactive_pages = val.trim().trim_end_matches('.').parse::<u64>().unwrap_or(0);
+                } else if let Some(val) = t.strip_prefix("Pages speculative:") {
+                    speculative_pages = val.trim().trim_end_matches('.').parse::<u64>().unwrap_or(0);
+                } else if let Some(sw) = t.strip_prefix("DARWIN_SWAP ") {
+                    let tokens: Vec<&str> = sw.split_whitespace().collect();
+                    for win in tokens.windows(3) {
+                        if win[0] == "total" && win[1] == "=" {
+                            swap_total = parse_darwin_size_mb(win[2]);
+                        } else if win[0] == "used" && win[1] == "=" {
+                            swap_used = parse_darwin_size_mb(win[2]);
+                        }
+                    }
+                }
+            }
+            let avail_bytes = free_pages
+                .saturating_add(inactive_pages)
+                .saturating_add(speculative_pages)
+                .saturating_mul(page_size);
+            let used_bytes = total_bytes.saturating_sub(avail_bytes);
+            return (total_bytes, used_bytes, swap_total, swap_used);
+        }
+        if let Some(rest) = first.strip_prefix("BSD_MEM ") {
+            let nums: Vec<u64> = rest
+                .split_whitespace()
+                .filter_map(|s| s.parse::<u64>().ok())
+                .collect();
+            if nums.len() >= 4 {
+                let total_bytes = nums[0];
+                let page_size = nums[1].max(4096);
+                let avail_bytes = nums[2].saturating_add(nums[3]).saturating_mul(page_size);
+                let used_bytes = total_bytes.saturating_sub(avail_bytes);
+                return (total_bytes, used_bytes, 0, 0);
+            }
+        }
+    }
+
     let mut mem_total_kb = 0u64;
     let mut mem_avail_kb: Option<u64> = None;
     let mut mem_free_kb = 0u64;
@@ -213,6 +343,35 @@ fn parse_meminfo(lines: &[&str]) -> (u64, u64, u64, u64) {
 }
 
 fn parse_net_dev(lines: &[&str]) -> (u64, u64) {
+    if lines.first().map(|l| l.trim()) == Some("SOURCE:netstat") {
+        let mut rx_total = 0u64;
+        let mut tx_total = 0u64;
+        let mut seen = std::collections::HashSet::new();
+        for line in &lines[1..] {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() < 10 || cols[0] == "Name" || !cols[2].starts_with("<Link#") {
+                continue;
+            }
+            let iface = cols[0];
+            if iface.starts_with("lo") || !seen.insert(iface) {
+                continue;
+            }
+            // macOS / FreeBSD `netstat -ibn` Link row:
+            // Name Mtu Network Address Ipkts Ierrs Ibytes Opkts Oerrs Obytes [Coll]
+            if let (Ok(ibytes), Ok(obytes)) = (cols[6].parse::<u64>(), cols[9].parse::<u64>()) {
+                rx_total = rx_total.saturating_add(ibytes);
+                tx_total = tx_total.saturating_add(obytes);
+            } else if cols.len() >= 11 {
+                if let (Ok(ibytes), Ok(obytes)) = (cols[7].parse::<u64>(), cols[10].parse::<u64>())
+                {
+                    rx_total = rx_total.saturating_add(ibytes);
+                    tx_total = tx_total.saturating_add(obytes);
+                }
+            }
+        }
+        return (rx_total, tx_total);
+    }
+
     let mut rx_total = 0u64;
     let mut tx_total = 0u64;
     for line in lines {
@@ -233,6 +392,33 @@ fn parse_net_dev(lines: &[&str]) -> (u64, u64) {
         }
     }
     (rx_total, tx_total)
+}
+
+fn parse_containers(lines: &[&str]) -> Vec<ContainerInfo> {
+    let mut containers = Vec::new();
+    for line in lines {
+        let trimmed = line.trim_end_matches('\r');
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split('\t').collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let id = cols[0].trim();
+        let name = cols[1].trim();
+        if id.is_empty() || name.is_empty() {
+            continue;
+        }
+        containers.push(ContainerInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            image: cols[2].trim().to_string(),
+            status: cols[3].trim().to_string(),
+            ports: cols.get(4).map(|s| s.trim()).unwrap_or("").to_string(),
+        });
+    }
+    containers
 }
 
 fn parse_disks(lines: &[&str]) -> Vec<DiskMetrics> {
@@ -415,6 +601,7 @@ fn parse_probe_output(
     let mut disk_lines = Vec::new();
     let mut net_lines = Vec::new();
     let mut svc_lines = Vec::new();
+    let mut docker_lines = Vec::new();
 
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -433,6 +620,7 @@ fn parse_probe_output(
             "__DISK__" => disk_lines.push(trimmed),
             "__NET__" => net_lines.push(line),
             "__SVC__" => svc_lines.push(line),
+            "__DOCKER__" => docker_lines.push(line),
             _ => {}
         }
     }
@@ -454,9 +642,12 @@ fn parse_probe_output(
     let load_vals: Vec<f32> = load_lines
         .first()
         .map(|l| {
-            l.split_whitespace()
-                .take(3)
+            let cleaned = l.trim().trim_start_matches('{').trim_end_matches('}');
+            cleaned
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|s| !s.is_empty())
                 .filter_map(|p| p.parse::<f32>().ok())
+                .take(3)
                 .collect()
         })
         .unwrap_or_default();
@@ -466,11 +657,27 @@ fn parse_probe_output(
         load_vals.get(2).copied().unwrap_or(0.0),
     ];
 
+    let now_epoch_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let uptime_secs = uptime_lines
         .first()
-        .and_then(|l| l.split_whitespace().next())
-        .and_then(|v| v.parse::<f64>().ok())
-        .map(|v| v.max(0.0) as u64)
+        .map(|l| {
+            if let Some(boot) = l.strip_prefix("BOOTSEC ") {
+                boot.trim()
+                    .parse::<u64>()
+                    .ok()
+                    .map(|b| now_epoch_secs.saturating_sub(b))
+                    .unwrap_or(0)
+            } else {
+                l.split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .map(|v| v.max(0.0) as u64)
+                    .unwrap_or(0)
+            }
+        })
         .unwrap_or(0);
 
     let (mem_total_bytes, mem_used_bytes, swap_total_bytes, swap_used_bytes) =
@@ -492,16 +699,25 @@ fn parse_probe_output(
 
     let disks = parse_disks(&disk_lines);
     let (net_rx_bytes, net_tx_bytes) = parse_net_dev(&net_lines);
-    let cpu_ticks = stat_lines.first().and_then(|l| parse_cpu_ticks(l));
+    let cpu_stat = stat_lines
+        .first()
+        .and_then(|l| parse_cpu_stat(l, cpu_cores));
+    let cpu_ticks = match cpu_stat {
+        Some(CpuStatSample::Ticks { total, idle }) => Some((total, idle)),
+        _ => None,
+    };
 
-    let mut cpu_percent = None;
+    let mut cpu_percent = match cpu_stat {
+        Some(CpuStatSample::DirectPercent(pct)) => Some(pct),
+        _ => None,
+    };
     let mut net_rx_bps = None;
     let mut net_tx_bps = None;
 
     if let Some(p) = prev {
-        if let Some((total, idle)) = cpu_ticks {
-            let dt = total.saturating_sub(p.cpu_total);
-            let di = idle.saturating_sub(p.cpu_idle);
+        if let (Some((total, idle)), Some((prev_total, prev_idle))) = (cpu_ticks, p.cpu_ticks) {
+            let dt = total.saturating_sub(prev_total);
+            let di = idle.saturating_sub(prev_idle);
             if dt > 0 {
                 let busy = dt.saturating_sub(di) as f64 / dt as f64;
                 cpu_percent = Some(((busy * 100.0).clamp(0.0, 100.0) * 10.0).round() as f32 / 10.0);
@@ -516,15 +732,15 @@ fn parse_probe_output(
         }
     }
 
-    let next_sample = cpu_ticks.map(|(cpu_total, cpu_idle)| PrevSample {
-        cpu_total,
-        cpu_idle,
+    let next_sample = Some(PrevSample {
+        cpu_ticks,
         net_rx_bytes,
         net_tx_bytes,
         at: now,
     });
 
     let (service_source, services) = parse_services(&svc_lines);
+    let containers = parse_containers(&docker_lines);
     let sampled_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -551,6 +767,7 @@ fn parse_probe_output(
             net_tx_bps,
             service_source,
             services,
+            containers,
             sampled_at_ms,
         },
         next_sample,
@@ -649,5 +866,63 @@ SOURCE:process
         assert_eq!(res.services[0].pid, Some(1));
         assert_eq!(res.services[1].name, "nginx");
         assert_eq!(res.services[1].cpu_percent, Some(1.2));
+    }
+
+    #[test]
+    fn parses_docker_containers_and_macos_darwin_probe() {
+        let raw = "\
+__HOST__
+mac-build-01
+24.1.0
+arm64
+__OS__
+macOS 15.1
+__CORES__
+8
+__STAT__
+PCT 160.0
+__LOAD__
+{ 1.25 1.10 0.95 }
+__UPTIME__
+BOOTSEC 1700000000
+__MEM__
+DARWIN_TOTAL 17179869184
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                131072.
+Pages inactive:                            131072.
+Pages speculative:                              0.
+DARWIN_SWAP total = 2048.00M  used = 512.00M  free = 1536.00M
+__DISK__
+/dev/disk3s1s1  500000000  250000000  250000000  50% /
+__NET__
+SOURCE:netstat
+Name  Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll
+lo0   16384 <Link#1>                         10000     0    9999999    10000     0    9999999     0
+en0   1500  <Link#4>      aa:bb:cc:dd:ee:ff  50000     0   40000000    30000     0   20000000     0
+__SVC__
+SOURCE:process
+__DOCKER__
+a1b2c3d4e5f6\tweb-api\tnginx:1.27\tUp 3 hours\t0.0.0.0:8080->80/tcp
+f6e5d4c3b2a1\tredis-cache\tredis:7-alpine\tUp 2 days\t6379/tcp
+";
+        let t0 = Instant::now();
+        let (first, prev) = parse_probe_output(raw, None, t0);
+        assert_eq!(first.os_name, "macOS 15.1");
+        assert_eq!(first.cpu_cores, 8);
+        assert_eq!(first.cpu_percent, Some(20.0));
+        assert_eq!(first.load_avg, [1.25, 1.10, 0.95]);
+        assert_eq!(first.mem_total_bytes, 17_179_869_184);
+        assert_eq!(first.mem_percent, 75.0);
+        assert_eq!(first.swap_percent, 25.0);
+        assert_eq!(first.containers.len(), 2);
+        assert_eq!(first.containers[0].name, "web-api");
+        assert_eq!(first.containers[0].image, "nginx:1.27");
+        assert_eq!(first.containers[1].name, "redis-cache");
+
+        // Second sample 2s later: +100KB rx, +50KB tx on en0
+        let raw2 = raw.replace("40000000    30000     0   20000000", "40100000    30000     0   20050000");
+        let (second, _) = parse_probe_output(&raw2, prev, t0 + Duration::from_secs(2));
+        assert_eq!(second.net_rx_bps, Some(50_000));
+        assert_eq!(second.net_tx_bps, Some(25_000));
     }
 }

@@ -1,5 +1,7 @@
 package com.pppolf.termpulse
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +10,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,6 +37,8 @@ class MainActivity : TauriActivity() {
   @Volatile private var barColor = DEFAULT_DARK_BG
   @Volatile private var imeVisible = false
   @Volatile private var imeHeightCss = 0
+  @Volatile private var keepAliveActive = false
+  private var notificationPermissionRequested = false
   private var contentView: View? = null
   private var webViewRef: WebView? = null
   private val updater: AndroidUpdater by lazy { AndroidUpdater(this) { webViewRef } }
@@ -82,6 +88,32 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     updater.onActivityResume()
+  }
+
+  override fun onDestroy() {
+    if (isFinishing && keepAliveActive) {
+      keepAliveActive = false
+      KeepAliveService.stop(this)
+    }
+    super.onDestroy()
+  }
+
+  private fun requestNotificationPermissionIfNeeded() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notificationPermissionRequested) {
+      return
+    }
+    val granted = ContextCompat.checkSelfPermission(
+      this,
+      Manifest.permission.POST_NOTIFICATIONS,
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!granted) {
+      notificationPermissionRequested = true
+      ActivityCompat.requestPermissions(
+        this,
+        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+        REQ_POST_NOTIFICATIONS,
+      )
+    }
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -165,9 +197,26 @@ class MainActivity : TauriActivity() {
     /** Opens an external https:// URL in the system browser (download fallback). */
     @JavascriptInterface
     fun openExternalUrl(url: String): Boolean = updater.openExternalUrl(url)
+
+    /** Starts, updates, or stops the Android foreground SSH keep-alive notification service. */
+    @JavascriptInterface
+    fun setKeepAliveActive(enabled: Boolean, sessionCount: Int) {
+      val shouldRun = enabled && sessionCount > 0
+      val count = sessionCount.coerceAtLeast(1)
+      runOnUiThread {
+        if (shouldRun) {
+          requestNotificationPermissionIfNeeded()
+          keepAliveActive = KeepAliveService.start(this@MainActivity, count)
+        } else if (keepAliveActive) {
+          keepAliveActive = false
+          KeepAliveService.stop(this@MainActivity)
+        }
+      }
+    }
   }
 
   companion object {
+    private const val REQ_POST_NOTIFICATIONS = 41022
     private val DEFAULT_DARK_BG = Color.rgb(0x0C, 0x0D, 0x11)
     private val DEFAULT_LIGHT_BG = Color.rgb(0xF4, 0xF5, 0xF7)
 

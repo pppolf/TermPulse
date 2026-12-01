@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -15,6 +16,9 @@ const KEYRING_SERVICE: &str = "com.pppolf.termpulse";
 #[cfg(not(target_os = "android"))]
 const KEYRING_PROBE_USER: &str = "__termpulse_keyring_probe__";
 const MIN_VAULT_PASSPHRASE_LEN: usize = 6;
+/// Default idle auto-lock timeout for the fallback encrypted vault (15 minutes per DEVELOPMENT_PLAN §3.2).
+pub const DEFAULT_VAULT_IDLE_TIMEOUT_MINUTES: u32 = 15;
+const MAX_VAULT_IDLE_TIMEOUT_MINUTES: u32 = 1440;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +29,7 @@ pub struct VaultStatus {
     pub vault_exists: bool,
     pub unlocked: bool,
     pub legacy_key_detected: bool,
+    pub idle_timeout_minutes: u32,
 }
 
 /// Abstract secure credential store. Raw passwords, private keys, and passphrases
@@ -304,6 +309,9 @@ struct ManagedVaultState {
 pub struct ManagedVaultSecretStore {
     vault_path: PathBuf,
     inner: RwLock<ManagedVaultState>,
+    created_at: Instant,
+    last_activity_ms: AtomicU64,
+    idle_timeout_ms: AtomicU64,
 }
 
 impl ManagedVaultSecretStore {
@@ -333,7 +341,57 @@ impl ManagedVaultSecretStore {
                 unlocked,
                 legacy_key_detected,
             }),
+            created_at: Instant::now(),
+            last_activity_ms: AtomicU64::new(0),
+            idle_timeout_ms: AtomicU64::new(
+                u64::from(DEFAULT_VAULT_IDLE_TIMEOUT_MINUTES) * 60 * 1000,
+            ),
         }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.created_at.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn touch_activity(&self) {
+        self.last_activity_ms.store(self.now_ms(), Ordering::Release);
+    }
+
+    /// Configures idle auto-lock duration. Passing `Duration::ZERO` disables idle auto-lock.
+    pub fn set_idle_timeout(&self, timeout: Duration) {
+        let ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+        self.idle_timeout_ms.store(ms, Ordering::Release);
+        self.expire_if_idle();
+    }
+
+    pub fn idle_timeout_minutes(&self) -> u32 {
+        let ms = self.idle_timeout_ms.load(Ordering::Acquire);
+        u32::try_from(ms / 60_000).unwrap_or(MAX_VAULT_IDLE_TIMEOUT_MINUTES)
+    }
+
+    /// Automatically locks and wipes in-memory secrets when the vault has been idle
+    /// longer than the configured timeout (skipped for unmigrated legacy vaults).
+    pub fn expire_if_idle(&self) -> bool {
+        let timeout_ms = self.idle_timeout_ms.load(Ordering::Acquire);
+        if timeout_ms == 0 {
+            return false;
+        }
+        let now = self.now_ms();
+        let last = self.last_activity_ms.load(Ordering::Acquire);
+        if now.saturating_sub(last) < timeout_ms {
+            return false;
+        }
+        if let Ok(mut guard) = self.inner.write() {
+            if guard.unlocked.is_some() && !guard.legacy_key_detected {
+                let cur = self.now_ms();
+                let refreshed = self.last_activity_ms.load(Ordering::Acquire);
+                if cur.saturating_sub(refreshed) >= timeout_ms {
+                    guard.unlocked = None;
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn vault_exists(&self) -> bool {
@@ -341,6 +399,7 @@ impl ManagedVaultSecretStore {
     }
 
     pub fn is_unlocked(&self) -> bool {
+        self.expire_if_idle();
         self.inner
             .read()
             .map(|g| g.unlocked.is_some())
@@ -377,6 +436,7 @@ impl ManagedVaultSecretStore {
             entries,
         });
         guard.legacy_key_detected = false;
+        self.touch_activity();
         Ok(())
     }
 
@@ -397,6 +457,7 @@ impl ManagedVaultSecretStore {
             entries,
         });
         guard.legacy_key_detected = false;
+        self.touch_activity();
         Ok(())
     }
 
@@ -433,6 +494,7 @@ impl ManagedVaultSecretStore {
                 entries,
             });
             guard.legacy_key_detected = false;
+            self.touch_activity();
             return Ok(());
         }
 
@@ -463,12 +525,14 @@ impl ManagedVaultSecretStore {
             entries,
         });
         guard.legacy_key_detected = false;
+        self.touch_activity();
         Ok(())
     }
 }
 
 impl SecretStore for ManagedVaultSecretStore {
     fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
+        self.expire_if_idle();
         let mut guard = self
             .inner
             .write()
@@ -481,19 +545,24 @@ impl SecretStore for ManagedVaultSecretStore {
             &self.vault_path,
             unlocked.master_passphrase.as_str(),
             &unlocked.entries,
-        )
+        )?;
+        self.touch_activity();
+        Ok(())
     }
 
     fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError> {
+        self.expire_if_idle();
         let guard = self
             .inner
             .read()
             .map_err(|_| CoreError::SecretStore("vault lock poisoned".into()))?;
         let unlocked = guard.unlocked.as_ref().ok_or(CoreError::VaultLocked)?;
+        self.touch_activity();
         Ok(unlocked.entries.get(secret_ref).cloned())
     }
 
     fn delete(&self, secret_ref: &str) -> Result<(), CoreError> {
+        self.expire_if_idle();
         let mut guard = self
             .inner
             .write()
@@ -506,6 +575,7 @@ impl SecretStore for ManagedVaultSecretStore {
                 &unlocked.entries,
             )?;
         }
+        self.touch_activity();
         Ok(())
     }
 
@@ -576,7 +646,15 @@ impl HybridSecretStore {
             vault_exists: self.fallback.vault_exists(),
             unlocked: !fallback_active || self.fallback.is_unlocked(),
             legacy_key_detected: self.fallback.is_legacy_detected(),
+            idle_timeout_minutes: self.fallback.idle_timeout_minutes(),
         }
+    }
+
+    pub fn set_fallback_idle_timeout_minutes(&self, minutes: u32) -> VaultStatus {
+        let clamped = minutes.min(MAX_VAULT_IDLE_TIMEOUT_MINUTES);
+        self.fallback
+            .set_idle_timeout(Duration::from_secs(u64::from(clamped) * 60));
+        self.status()
     }
 
     pub fn setup_fallback_passphrase(&self, passphrase: &str) -> Result<VaultStatus, CoreError> {
@@ -811,6 +889,40 @@ mod tests {
         );
         store.delete("cred:mobile").unwrap();
         assert!(store.get("cred:mobile").unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn managed_vault_auto_locks_after_idle_timeout_and_allows_disable() {
+        let dir = std::env::temp_dir().join(format!(
+            "termpulse-vault-idle-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let path = dir.join("vault.enc");
+
+        let vault = ManagedVaultSecretStore::open(&path, None);
+        assert_eq!(vault.idle_timeout_minutes(), DEFAULT_VAULT_IDLE_TIMEOUT_MINUTES);
+
+        vault.setup_passphrase("idle-lock-pass-1").unwrap();
+        vault.set("cred:k", b"secret-val").unwrap();
+        vault.set_idle_timeout(Duration::from_millis(40));
+        assert!(vault.is_unlocked());
+
+        // Wait past idle timeout -> automatically locks and wipes memory
+        std::thread::sleep(Duration::from_millis(65));
+        assert!(!vault.is_unlocked());
+        assert!(matches!(vault.get("cred:k"), Err(CoreError::VaultLocked)));
+
+        // Re-unlock with timeout disabled (0) -> remains unlocked past previous window
+        vault.set_idle_timeout(Duration::ZERO);
+        vault.unlock("idle-lock-pass-1").unwrap();
+        std::thread::sleep(Duration::from_millis(65));
+        assert!(vault.is_unlocked());
+        assert_eq!(
+            vault.get("cred:k").unwrap().unwrap().as_slice(),
+            b"secret-val"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

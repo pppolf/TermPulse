@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { isTauriRuntime } from "@/api/health";
 import { parseProxyConfig } from "@/api/forwards";
 import { formatIpcError, sessionTelemetry } from "@/api/session";
@@ -7,8 +7,14 @@ import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextM
 import ServerMonitorPanel from "@/components/hosts/ServerMonitorPanel.vue";
 import { useHostsStore } from "@/stores/hosts";
 import { useSessionsStore } from "@/stores/sessions";
-import type { HostConfig, HostGroup } from "@/types/host";
+import {
+  HOST_ENV_COLOR_META,
+  type HostConfig,
+  type HostGroup,
+} from "@/types/host";
 import type { SplitDirection } from "@/utils/paneTree";
+import { appendTelemetryHistory } from "@/utils/sparkline";
+import { shouldPollServerTelemetry } from "@/utils/telemetryPolling";
 import {
   Activity,
   ArrowDownUp,
@@ -38,10 +44,12 @@ import {
 const props = withDefaults(
   defineProps<{
     mobileMode?: boolean;
+    visible?: boolean;
     mode?: "hosts" | "monitor";
   }>(),
   {
     mobileMode: false,
+    visible: true,
     mode: undefined,
   },
 );
@@ -79,10 +87,29 @@ const addingGroup = ref(false);
 
 const monitorLoading = ref(false);
 const monitorPaused = ref(false);
+const isDocumentVisible = ref(
+  typeof document === "undefined" ? true : document.visibilityState !== "hidden",
+);
 let telemetryReqSeq = 0;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
+function handleDocumentVisibilityChange() {
+  if (typeof document !== "undefined") {
+    isDocumentVisible.value = document.visibilityState !== "hidden";
+  }
+}
+
 const activeTab = computed(() => sessionsStore.activeTab);
+const shouldPollTelemetry = computed(() =>
+  shouldPollServerTelemetry({
+    sessionId: activeTab.value?.sessionId ?? null,
+    sessionState: activeTab.value?.state ?? null,
+    sidebarVisible: props.visible,
+    sidebarMode: sidebarMode.value,
+    documentVisible: isDocumentVisible.value,
+    paused: monitorPaused.value,
+  }),
+);
 
 function openHostContextMenu(event: MouseEvent, host: HostConfig) {
   event.preventDefault();
@@ -174,6 +201,10 @@ async function pollActiveTelemetry(scheduleNext = true) {
     const target = sessionsStore.getTab(tabId);
     if (target && target.sessionId === sid) {
       target.telemetry = data;
+      target.telemetryHistory = appendTelemetryHistory(
+        target.telemetryHistory,
+        data,
+      );
       target.telemetryError = null;
     }
   } catch (err) {
@@ -189,7 +220,7 @@ async function pollActiveTelemetry(scheduleNext = true) {
     }
     if (
       scheduleNext &&
-      !monitorPaused.value &&
+      shouldPollTelemetry.value &&
       seq === telemetryReqSeq &&
       activeTab.value?.sessionId === sid &&
       activeTab.value?.state === "connected"
@@ -208,14 +239,11 @@ const seenConnectedSessionIds = new Set<string>();
 watch(
   () =>
     [
-      activeTab.value?.tabId ?? null,
       activeTab.value?.sessionId ?? null,
       activeTab.value?.state ?? null,
-      monitorPaused.value,
+      sessionsStore.tabs.length,
     ] as const,
-  ([, sid, state, paused]) => {
-    clearPollTimer();
-    telemetryReqSeq += 1;
+  ([sid, state, tabCount]) => {
     if (sid && state === "connected") {
       // Automatically surface live server metrics & services when a new connection succeeds on desktop
       if (!seenConnectedSessionIds.has(sid)) {
@@ -224,19 +252,44 @@ watch(
           sidebarMode.value = "monitor";
         }
       }
-      if (!paused) {
-        void pollActiveTelemetry(true);
-      }
-    } else if (sessionsStore.tabs.length === 0 && !props.mobileMode) {
+    } else if (tabCount === 0 && !props.mobileMode) {
       sidebarMode.value = "hosts";
     }
   },
   { immediate: true },
 );
 
+watch(
+  () =>
+    [
+      activeTab.value?.tabId ?? null,
+      activeTab.value?.sessionId ?? null,
+      shouldPollTelemetry.value,
+    ] as const,
+  ([, , active]) => {
+    clearPollTimer();
+    telemetryReqSeq += 1;
+    if (active) {
+      void pollActiveTelemetry(true);
+    } else {
+      monitorLoading.value = false;
+    }
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleDocumentVisibilityChange);
+  }
+});
+
 onBeforeUnmount(() => {
   clearPollTimer();
   telemetryReqSeq += 1;
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleDocumentVisibilityChange);
+  }
 });
 
 function toggleMonitorPause() {
@@ -553,6 +606,14 @@ function meterLevel(value: number): string | undefined {
                   <span class="host-title">
                     <span class="host-name">{{ host.name }}</span>
                     <span
+                      v-if="host.envColor"
+                      class="badge env-badge"
+                      :class="`badge-${HOST_ENV_COLOR_META[host.envColor].tone}`"
+                      :title="HOST_ENV_COLOR_META[host.envColor].label"
+                    >
+                      {{ HOST_ENV_COLOR_META[host.envColor].shortLabel }}
+                    </span>
+                    <span
                       v-if="host.jumpHostId"
                       class="badge jump-badge"
                       :title="`跳板机：${hostsStore.findHostById(host.jumpHostId)?.name ?? host.jumpHostId}`"
@@ -647,6 +708,14 @@ function meterLevel(value: number): string | undefined {
                 <span class="host-text">
                   <span class="host-title">
                     <span class="host-name">{{ host.name }}</span>
+                    <span
+                      v-if="host.envColor"
+                      class="badge env-badge"
+                      :class="`badge-${HOST_ENV_COLOR_META[host.envColor].tone}`"
+                      :title="HOST_ENV_COLOR_META[host.envColor].label"
+                    >
+                      {{ HOST_ENV_COLOR_META[host.envColor].shortLabel }}
+                    </span>
                     <span
                       v-if="host.jumpHostId"
                       class="badge jump-badge"
@@ -780,6 +849,7 @@ function meterLevel(value: number): string | undefined {
         :host-address="activeTab?.hostname ?? null"
         :host-port="activeTab?.port ?? null"
         :telemetry="activeTab?.telemetry ?? null"
+        :history="activeTab?.telemetryHistory ?? []"
         :error="activeTab?.telemetryError ?? null"
         :loading="monitorLoading"
         :paused="monitorPaused"
@@ -1175,6 +1245,15 @@ function meterLevel(value: number): string | undefined {
   border-color: transparent;
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.env-badge {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  flex: none;
 }
 
 .proxy-badge {

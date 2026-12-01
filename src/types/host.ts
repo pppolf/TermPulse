@@ -71,6 +71,18 @@ export interface ActivePortForwardInfo {
   bytesRx: number;
 }
 
+export type HostEnvColor = "" | "prod" | "staging" | "dev" | "test";
+
+export const HOST_ENV_COLOR_META: Record<
+  Exclude<HostEnvColor, "">,
+  { label: string; shortLabel: string; tone: "danger" | "warn" | "success" | "accent" }
+> = {
+  prod: { label: "生产环境", shortLabel: "PROD", tone: "danger" },
+  staging: { label: "预发环境", shortLabel: "STAGING", tone: "warn" },
+  dev: { label: "开发环境", shortLabel: "DEV", tone: "success" },
+  test: { label: "测试环境", shortLabel: "TEST", tone: "accent" },
+};
+
 export interface HostConfig {
   id: string;
   groupId: string | null;
@@ -85,6 +97,9 @@ export interface HostConfig {
   historyEnabled: boolean;
   tags: string[];
   notes: string;
+  startupCommand: string;
+  envColor: HostEnvColor;
+  autoReconnect: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -121,6 +136,7 @@ export interface VaultStatus {
   vaultExists: boolean;
   unlocked: boolean;
   legacyKeyDetected: boolean;
+  idleTimeoutMinutes?: number;
 }
 
 export interface BundleImportSummary {
@@ -172,6 +188,12 @@ export interface AppSettings {
   mobileAutoProbeOnResume: boolean;
   mobileKeepAliveNotification: boolean;
   mobileBiometricUnlock: boolean;
+  /** Idle auto-lock timeout (minutes) for the encrypted fallback vault; 0 disables auto-lock. */
+  vaultAutoLockMinutes: number;
+  /** Optional AI natural-language command draft generator (API key stored exclusively in SecretStore). */
+  aiEnabled: boolean;
+  aiBaseUrl: string;
+  aiModel: string;
   customSpecsJson: string;
 }
 
@@ -188,5 +210,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   mobileAutoProbeOnResume: true,
   mobileKeepAliveNotification: true,
   mobileBiometricUnlock: false,
+  vaultAutoLockMinutes: 15,
+  aiEnabled: false,
+  aiBaseUrl: "https://api.openai.com/v1",
+  aiModel: "gpt-4o-mini",
   customSpecsJson: "",
 };

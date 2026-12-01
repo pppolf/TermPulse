@@ -2,18 +2,24 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ChevronRight,
+  CircleCheck,
+  CircleX,
   CornerDownLeft,
   Folder,
   Info,
   LoaderCircle,
   Lock,
   LockOpen,
+  Sparkles,
   Star,
   TextWrap,
   TriangleAlert,
+  X,
 } from "@lucide/vue";
+import { aiGenerateDraft, type AiDraftResponse } from "@/api/ai";
 import { completionListPath, completionQueryHistory } from "@/api/completion";
 import { isTauriRuntime } from "@/api/health";
+import { formatIpcError } from "@/api/session";
 import {
   applyCandidateReplacement,
   isImeComposingKeyEvent,
@@ -27,6 +33,7 @@ import {
   type MergedCandidate,
 } from "@/completion/merger";
 import { parseRemotePathQuery } from "@/completion/prototypeRules";
+import { computeGhostTextSuffix } from "@/completion/shellIntegration";
 import { getRuleCandidates } from "@/completion/specs";
 import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
 import { useHostsStore } from "@/stores/hosts";
@@ -44,10 +51,16 @@ const props = withDefaults(
     historyEnabled: boolean;
     skipHistoryOnce: boolean;
     remoteCwd?: string | null;
+    osHint?: string | null;
+    lastExitCode?: number | null;
+    lastCommandText?: string | null;
     mobile?: boolean;
   }>(),
   {
     remoteCwd: null,
+    osHint: null,
+    lastExitCode: null,
+    lastCommandText: null,
     mobile: false,
   },
 );
@@ -57,6 +70,7 @@ const emit = defineEmits<{
   "update:skipHistoryOnce": [value: boolean];
   fill: [commandText: string, directExecute: boolean];
   saveSnippet: [draftCommand: string];
+  openSettings: [];
   returnFocus: [];
 }>();
 
@@ -78,28 +92,55 @@ const historyCandidates = ref<HistoryCandidateDto[]>([]);
 const remoteCandidates = ref<CompletionCandidate[]>([]);
 const remoteHint = ref<string | null>(null);
 const remoteLoading = ref(false);
+const aiLoading = ref(false);
+const aiError = ref<string | null>(null);
+const aiDraftResult = ref<AiDraftResponse | null>(null);
 
 let latestPathReqSeq = 0;
 let latestHistReqSeq = 0;
 let pathTimer: ReturnType<typeof setTimeout> | null = null;
 
+const isAiPromptMode = computed(() => props.draft.trimStart().startsWith("#"));
+const aiPromptText = computed(() =>
+  isAiPromptMode.value ? props.draft.trimStart().slice(1).trim() : "",
+);
+
 const validation = computed(() => validateDraftForPaste(props.draft));
 
 const ruleCandidates = computed(() =>
-  getRuleCandidates(props.draft, cursor.value, hostsStore.customSpecs),
+  isAiPromptMode.value
+    ? []
+    : getRuleCandidates(props.draft, cursor.value, hostsStore.customSpecs),
 );
 
 const mergedCandidates = computed<MergedCandidate[]>(() =>
-  mergeCandidates(
-    ruleCandidates.value,
-    historyCandidates.value,
-    remoteCandidates.value,
-    props.draft,
-  ),
+  isAiPromptMode.value
+    ? []
+    : mergeCandidates(
+        ruleCandidates.value,
+        historyCandidates.value,
+        remoteCandidates.value,
+        props.draft,
+      ),
+);
+
+const topGhostCandidate = computed<MergedCandidate | null>(() => {
+  if (mergedCandidates.value.length === 0) {
+    return null;
+  }
+  const idx = Math.min(selectedIndex.value, mergedCandidates.value.length - 1);
+  return mergedCandidates.value[idx] ?? null;
+});
+
+const ghostSuffix = computed(() =>
+  isInputFocused.value && !props.mobile
+    ? computeGhostTextSuffix(props.draft, cursor.value, topGhostCandidate.value)
+    : "",
 );
 
 const menuOpen = computed(
   () =>
+    !isAiPromptMode.value &&
     isInputFocused.value &&
     !menuDismissed.value &&
     (mergedCandidates.value.length > 0 ||
@@ -142,8 +183,58 @@ watch(
     cursor.value = props.draft.length;
     selectedIndex.value = 0;
     userMovedSelection.value = false;
+    aiError.value = null;
+    aiDraftResult.value = null;
   },
 );
+
+async function runAiDraftGeneration() {
+  const prompt = aiPromptText.value;
+  if (!prompt || aiLoading.value) {
+    return;
+  }
+  aiError.value = null;
+  if (!hostsStore.settings.aiEnabled) {
+    aiError.value = "尚未启用 AI 命令草稿，请在「设置 → AI 自然语言草稿」中开启并配置模型。";
+    return;
+  }
+  if (!isTauriRuntime()) {
+    aiError.value = "AI 命令草稿仅在桌面客户端中可用。";
+    return;
+  }
+  aiLoading.value = true;
+  try {
+    const res = await aiGenerateDraft({
+      baseUrl: hostsStore.settings.aiBaseUrl,
+      model: hostsStore.settings.aiModel,
+      prompt,
+      osHint: props.osHint,
+      cwd: props.remoteCwd,
+    });
+    aiDraftResult.value = res;
+    emit("update:draft", res.command);
+    cursor.value = res.command.length;
+    menuDismissed.value = true;
+    await nextTick();
+    if (inputRef.value) {
+      inputRef.value.focus();
+      inputRef.value.setSelectionRange(res.command.length, res.command.length);
+    }
+  } catch (err) {
+    aiError.value = formatIpcError(err);
+  } finally {
+    aiLoading.value = false;
+  }
+}
+
+function handleRefillLastCommand() {
+  if (!props.lastCommandText) {
+    return;
+  }
+  emit("update:draft", props.lastCommandText);
+  cursor.value = props.lastCommandText.length;
+  inputRef.value?.focus();
+}
 
 // Query Rust in-memory History + Snippets index (P95 < 100ms for 10k entries)
 watch(
@@ -374,14 +465,17 @@ function convertToSingleLine() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  // Optional Ctrl/Cmd+Enter direct execute when explicitly enabled in Settings
+  // Optional Ctrl/Cmd+Enter direct execute when explicitly enabled in Settings (never in AI `#` mode)
   if (
     event.key === "Enter" &&
     (event.ctrlKey || event.metaKey) &&
-    hostsStore.settings.ctrlEnterDirectRun
+    hostsStore.settings.ctrlEnterDirectRun &&
+    !isAiPromptMode.value
   ) {
     event.preventDefault();
     if (canFill.value) {
+      aiDraftResult.value = null;
+      aiError.value = null;
       emit("fill", props.draft, true);
       emit("update:draft", "");
       cursor.value = 0;
@@ -394,12 +488,38 @@ function handleKeydown(event: KeyboardEvent) {
     if (isImeComposingKeyEvent(event, lastCompositionEndAt.value)) {
       return;
     }
+    if (isAiPromptMode.value) {
+      void runAiDraftGeneration();
+      return;
+    }
     formRef.value?.requestSubmit();
     return;
   }
 
   if (isImeComposingKeyEvent(event, lastCompositionEndAt.value)) {
     return;
+  }
+
+  // Accept inline Ghost Text with ArrowRight when cursor is at the end of the draft (never auto-executes)
+  if (
+    event.key === "ArrowRight" &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    ghostSuffix.value &&
+    topGhostCandidate.value
+  ) {
+    const el = inputRef.value;
+    if (
+      el &&
+      el.selectionStart === props.draft.length &&
+      el.selectionEnd === props.draft.length
+    ) {
+      event.preventDefault();
+      void acceptCandidate(topGhostCandidate.value);
+      return;
+    }
   }
 
   if (event.key === "Tab") {
@@ -460,9 +580,15 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 function handleFillSubmit() {
+  if (isAiPromptMode.value) {
+    void runAiDraftGeneration();
+    return;
+  }
   if (!canFill.value) {
     return;
   }
+  aiDraftResult.value = null;
+  aiError.value = null;
   emit("fill", props.draft, false);
   emit("update:draft", "");
   cursor.value = 0;
@@ -505,6 +631,62 @@ defineExpose({ focusInput });
       </button>
     </div>
 
+    <div v-else-if="aiError" class="callout callout-danger guard-bar" role="alert">
+      <TriangleAlert aria-hidden="true" />
+      <span class="guard-text">{{ aiError }}</span>
+      <button
+        v-if="!hostsStore.settings.aiEnabled"
+        type="button"
+        class="btn btn-sm"
+        @click="emit('openSettings')"
+      >
+        前往设置
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon btn-sm"
+        aria-label="关闭提示"
+        @click="aiError = null"
+      >
+        <X :size="13" aria-hidden="true" />
+      </button>
+    </div>
+
+    <div
+      v-else-if="aiDraftResult"
+      class="callout guard-bar"
+      :class="
+        aiDraftResult.risk === 'destructive'
+          ? 'callout-danger'
+          : aiDraftResult.risk === 'caution'
+            ? 'callout-warn'
+            : 'callout-info'
+      "
+      role="status"
+    >
+      <Sparkles aria-hidden="true" />
+      <span class="guard-text">
+        <strong>
+          {{
+            aiDraftResult.risk === "destructive"
+              ? "高危命令 · 请务必审阅"
+              : aiDraftResult.risk === "caution"
+                ? "需留意 · AI 草稿待审"
+                : "AI 草稿待审（未执行）"
+          }}
+        </strong>
+        — {{ aiDraftResult.explanation }}
+      </span>
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon btn-sm"
+        aria-label="关闭 AI 说明"
+        @click="aiDraftResult = null"
+      >
+        <X :size="13" aria-hidden="true" />
+      </button>
+    </div>
+
     <form ref="formRef" class="draft-form" @submit.prevent="handleFillSubmit">
       <div class="tui-popover-slot">
         <TuiCompletionMenu
@@ -519,17 +701,30 @@ defineExpose({ focusInput });
               ? `智能补全 · ${props.remoteCwd}`
               : '智能补全 · 规则 / 历史 / 路径'
           "
-          footer-hint="↑↓ 选择 · Tab 补全当前词 · Enter 仅填入不执行 · Esc 收起"
+          footer-hint="↑↓ 选择 · Tab/→ 补全 · Enter 仅填入不执行 · # 描述唤起 AI 草稿"
           :mobile="props.mobile"
           @select="acceptCandidate"
           @hover="(idx) => { userMovedSelection = true; selectedIndex = idx; }"
         />
       </div>
       <div class="input-anchor">
-        <label for="command-draft" class="draft-prompt" title="命令草稿">
-          <ChevronRight aria-hidden="true" />
+        <label
+          for="command-draft"
+          class="draft-prompt"
+          :class="{ 'is-ai': isAiPromptMode }"
+          :title="isAiPromptMode ? 'AI 自然语言草稿模式（仅生成草稿，不自动执行）' : '命令草稿'"
+        >
+          <Sparkles v-if="isAiPromptMode" aria-hidden="true" />
+          <ChevronRight v-else aria-hidden="true" />
           <span class="visually-hidden">命令草稿</span>
         </label>
+        <div
+          v-if="ghostSuffix"
+          class="ghost-overlay mono"
+          aria-hidden="true"
+        >
+          <span class="ghost-typed">{{ props.draft }}</span><span class="ghost-tail">{{ ghostSuffix }}</span>
+        </div>
         <textarea
           id="command-draft"
           ref="inputRef"
@@ -545,7 +740,9 @@ defineExpose({ focusInput });
           :placeholder="
             props.mobile
               ? '输入命令或 / 补全路径…'
-              : '输入命令，或以 / ./ 开头补全远程路径…'
+              : hostsStore.settings.aiEnabled
+                ? '输入命令、/ 补全路径，或以 # 开头用自然语言生成 AI 草稿…'
+                : '输入命令，或以 / ./ 开头补全远程路径…'
           "
           autocorrect="off"
           autocapitalize="none"
@@ -561,7 +758,7 @@ defineExpose({ focusInput });
         />
       </div>
       <button
-        v-if="props.draft.trim()"
+        v-if="props.draft.trim() && !isAiPromptMode"
         type="button"
         class="btn btn-ghost btn-icon btn-star"
         title="收藏当前草稿为命令片段"
@@ -571,6 +768,18 @@ defineExpose({ focusInput });
         <Star />
       </button>
       <button
+        v-if="isAiPromptMode"
+        type="submit"
+        class="btn btn-primary btn-fill"
+        :disabled="!aiPromptText || aiLoading"
+        title="生成单行命令草稿到输入框（绝不自动执行）"
+      >
+        <LoaderCircle v-if="aiLoading" class="spin" aria-hidden="true" />
+        <Sparkles v-else aria-hidden="true" />
+        <span class="fill-label">{{ aiLoading ? "生成中…" : "AI 生成草稿" }}</span>
+      </button>
+      <button
+        v-else
         type="submit"
         class="btn btn-primary btn-fill"
         :disabled="!canFill"
@@ -593,6 +802,23 @@ defineExpose({ focusInput });
           <Folder aria-hidden="true" />
           <span class="cwd-text">{{ props.remoteCwd }}</span>
         </span>
+        <button
+          v-if="props.lastExitCode !== null && props.lastExitCode !== undefined"
+          type="button"
+          class="exit-chip mono"
+          :class="props.lastExitCode === 0 ? 'is-ok' : 'is-err'"
+          :disabled="!props.lastCommandText"
+          :title="
+            props.lastCommandText
+              ? `上条命令退出码 ${props.lastExitCode}：${props.lastCommandText}（点击回填草稿）`
+              : `上条命令退出码 ${props.lastExitCode}`
+          "
+          @click="handleRefillLastCommand"
+        >
+          <CircleCheck v-if="props.lastExitCode === 0" :size="11" aria-hidden="true" />
+          <CircleX v-else :size="11" aria-hidden="true" />
+          <span>exit {{ props.lastExitCode }}</span>
+        </button>
         <span v-if="remoteLoading" class="meta-status">
           <LoaderCircle class="spin" aria-hidden="true" />
           <span class="meta-text">正在查询远程目录…</span>
@@ -688,7 +914,7 @@ defineExpose({ focusInput });
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   place-items: center;
   width: 30px;
@@ -697,12 +923,40 @@ defineExpose({ focusInput });
   cursor: text;
 }
 
+.draft-prompt.is-ai {
+  color: var(--warn);
+}
+
 .draft-prompt > svg {
   width: 15px;
   height: 15px;
 }
 
+.ghost-overlay {
+  position: absolute;
+  inset: 1px;
+  z-index: 1;
+  padding: 6px 10px 6px 29px;
+  font-size: var(--fs-md);
+  line-height: 16px;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ghost-typed {
+  color: transparent;
+}
+
+.ghost-tail {
+  color: var(--text-faint);
+  opacity: 0.72;
+}
+
 .draft-input {
+  position: relative;
+  z-index: 1;
   min-height: var(--control-h);
   max-height: 132px;
   padding: 6px 10px 6px 30px;
@@ -710,6 +964,44 @@ defineExpose({ focusInput });
   font-size: var(--fs-md);
   line-height: 16px;
   resize: none;
+}
+
+.input-anchor:has(.ghost-overlay) .draft-input {
+  background: transparent;
+}
+
+.input-anchor:has(.ghost-overlay) {
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+
+.exit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-sunken);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.exit-chip:disabled {
+  cursor: default;
+}
+
+.exit-chip.is-ok {
+  color: var(--success);
+}
+
+.exit-chip.is-err {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 
 .btn-star:hover:not(:disabled) {

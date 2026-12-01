@@ -71,6 +71,7 @@ impl DualSftpClient {
                 size: attrs.size,
                 permissions: attrs.permissions,
                 modified_at: attrs.mtime,
+                link_target: None,
             });
         }
 
@@ -86,7 +87,7 @@ impl DualSftpClient {
             all_entries.truncate(limit);
         }
 
-        // Resolve whether symlinks point to directories for modest directory sizes
+        // Resolve whether symlinks point to directories and their target path for modest directory sizes
         if all_entries.len() <= 200 {
             for item in &mut all_entries {
                 if item.kind == SftpEntryKind::Symlink {
@@ -97,6 +98,17 @@ impl DualSftpClient {
                     .await
                     {
                         item.is_dir = target_meta.file_type() == FileType::Dir;
+                    }
+                    if let Ok(Ok(target)) = tokio::time::timeout(
+                        Duration::from_millis(400),
+                        meta.read_link(item.full_path.clone()),
+                    )
+                    .await
+                    {
+                        let trimmed = target.trim();
+                        if !trimmed.is_empty() {
+                            item.link_target = Some(trimmed.to_string());
+                        }
                     }
                 }
             }

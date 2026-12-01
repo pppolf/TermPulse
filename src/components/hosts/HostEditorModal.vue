@@ -26,7 +26,12 @@ import { parseProxyConfig } from "@/api/forwards";
 import { readLocalKeyFile } from "@/api/hosts";
 import { formatIpcError, parsePort } from "@/api/session";
 import { useHostsStore } from "@/stores/hosts";
-import type { CredentialAuthType, HostConfig, ProxyKind } from "@/types/host";
+import type {
+  CredentialAuthType,
+  HostConfig,
+  HostEnvColor,
+  ProxyKind,
+} from "@/types/host";
 
 type HostAuthMode = "password" | "private_key" | "agent" | "saved" | "ask";
 type HostProxyMode = "direct" | ProxyKind;
@@ -71,6 +76,9 @@ const existingProxyHasPassword = ref(false);
 const clearProxyPassword = ref(false);
 const keepaliveSec = ref("30");
 const historyEnabled = ref(false);
+const startupCommand = ref("");
+const envColor = ref<HostEnvColor>("");
+const autoReconnect = ref(false);
 const tagsText = ref("");
 const notes = ref("");
 const errorText = ref<string | null>(null);
@@ -153,6 +161,9 @@ watch(
         }
         keepaliveSec.value = String(props.editingHost.keepaliveSec);
         historyEnabled.value = props.editingHost.historyEnabled;
+        startupCommand.value = props.editingHost.startupCommand ?? "";
+        envColor.value = props.editingHost.envColor ?? "";
+        autoReconnect.value = Boolean(props.editingHost.autoReconnect);
         tagsText.value = props.editingHost.tags.join(", ");
         notes.value = props.editingHost.notes;
 
@@ -191,6 +202,9 @@ watch(
         existingProxyHasPassword.value = false;
         keepaliveSec.value = "30";
         historyEnabled.value = hostsStore.settings.defaultHistoryEnabled;
+        startupCommand.value = "";
+        envColor.value = "";
+        autoReconnect.value = false;
         tagsText.value = "";
         notes.value = "";
       }
@@ -376,6 +390,9 @@ async function handleSave() {
       clearProxyPassword: proxyMode.value !== "direct" ? clearProxyPassword.value : false,
       keepaliveSec: Number.isFinite(ka) && ka >= 0 ? ka : 30,
       historyEnabled: historyEnabled.value,
+      startupCommand: startupCommand.value.trim(),
+      envColor: envColor.value,
+      autoReconnect: autoReconnect.value,
       tags,
       notes: notes.value,
     });
@@ -847,6 +864,87 @@ async function handleSave() {
           </div>
         </fieldset>
 
+        <fieldset class="proxy-fieldset">
+          <legend class="proxy-legend">
+            环境标识色标 <span class="opt">可选，在主机列表、标签栏与顶栏高亮区分环境</span>
+          </legend>
+          <div class="segmented segmented-block env-segmented" role="radiogroup">
+            <input
+              id="he-env-none"
+              v-model="envColor"
+              type="radio"
+              name="host_env_color"
+              value=""
+            />
+            <label for="he-env-none">无</label>
+
+            <input
+              id="he-env-prod"
+              v-model="envColor"
+              type="radio"
+              name="host_env_color"
+              value="prod"
+            />
+            <label for="he-env-prod">
+              <span class="env-dot is-prod" aria-hidden="true" />
+              生产 PROD
+            </label>
+
+            <input
+              id="he-env-staging"
+              v-model="envColor"
+              type="radio"
+              name="host_env_color"
+              value="staging"
+            />
+            <label for="he-env-staging">
+              <span class="env-dot is-staging" aria-hidden="true" />
+              预发 STAGING
+            </label>
+
+            <input
+              id="he-env-dev"
+              v-model="envColor"
+              type="radio"
+              name="host_env_color"
+              value="dev"
+            />
+            <label for="he-env-dev">
+              <span class="env-dot is-dev" aria-hidden="true" />
+              开发 DEV
+            </label>
+
+            <input
+              id="he-env-test"
+              v-model="envColor"
+              type="radio"
+              name="host_env_color"
+              value="test"
+            />
+            <label for="he-env-test">
+              <span class="env-dot is-test" aria-hidden="true" />
+              测试 TEST
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="he-startup-cmd">
+            连接后启动命令 <span class="opt">可选，单行，SSH 会话建立后自动发送执行</span>
+          </label>
+          <input
+            id="he-startup-cmd"
+            v-model="startupCommand"
+            class="mono"
+            name="startup_command"
+            type="text"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="例如 cd /opt/app && ls -la"
+          />
+        </div>
+
         <div class="grid-two">
           <div class="field">
             <label for="he-tags">标签 <span class="opt">逗号分隔</span></label>
@@ -863,6 +961,19 @@ async function handleSave() {
             <label for="he-notes">备注</label>
             <input id="he-notes" v-model="notes" name="notes" type="text" placeholder="可选备注" />
           </div>
+        </div>
+
+        <div class="check-row history-row">
+          <input
+            id="he-auto-reconnect"
+            v-model="autoReconnect"
+            type="checkbox"
+            name="auto_reconnect"
+          />
+          <label for="he-auto-reconnect">
+            意外断线自动重连
+            <small>网络抖动断开时按 2s → 4s → 8s 退避自动重连（最多 3 次），保留命令草稿；手动退出或认证失败不重试</small>
+          </label>
         </div>
 
         <div class="check-row history-row">
@@ -1011,6 +1122,34 @@ fieldset.form-section > legend.section-title {
   padding: 2px 0;
 }
 
+.env-segmented > label {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.env-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.env-dot.is-prod {
+  background: var(--danger);
+}
+
+.env-dot.is-staging {
+  background: var(--warn);
+}
+
+.env-dot.is-dev {
+  background: var(--success);
+}
+
+.env-dot.is-test {
+  background: var(--accent);
+}
+
 .proxy-fieldset {
   display: flex;
   flex-direction: column;
@@ -1090,12 +1229,14 @@ fieldset.form-section > legend.section-title {
     grid-template-columns: minmax(0, 1fr) 96px;
   }
 
-  /* Five auth modes: wrap to 3 + 2 instead of 5 vertical slivers */
-  .auth-segmented {
+  /* Five auth/env modes: wrap to 3 + 2 instead of 5 vertical slivers */
+  .auth-segmented,
+  .env-segmented {
     flex-wrap: wrap;
   }
 
-  .auth-segmented > label {
+  .auth-segmented > label,
+  .env-segmented > label {
     flex: 1 1 calc(33.333% - 2px);
     padding: 4px 8px;
   }

@@ -5,6 +5,7 @@ mod state;
 use serde::Serialize;
 use tauri::Manager;
 
+use crate::commands::ai::{ai_generate_draft, ai_has_api_key, ai_set_api_key};
 use crate::commands::completion::{
     completion_clear_history, completion_delete_history, completion_list_history,
     completion_list_path, completion_query_history, completion_record_history, snippet_delete,
@@ -18,12 +19,12 @@ use crate::commands::host::{
     credential_delete, credential_upsert, export_encrypted_bundle, export_session_log, host_delete,
     host_group_delete, host_group_upsert, host_list_tree, host_upsert, import_encrypted_bundle,
     import_ssh_config_preview, import_ssh_hosts_commit, known_hosts_clear, known_hosts_delete,
-    known_hosts_list, read_local_key_file, settings_get, settings_set, vault_change_passphrase,
-    vault_lock, vault_setup_passphrase, vault_status, vault_unlock,
+    known_hosts_list, open_external_url, read_local_key_file, settings_get, settings_set,
+    vault_change_passphrase, vault_lock, vault_setup_passphrase, vault_status, vault_unlock,
 };
 use crate::commands::session::{
     session_ack, session_auth_reply, session_connect, session_disconnect, session_hostkey_decision,
-    session_input, session_probe, session_resize, session_telemetry,
+    session_input, session_list_tmux, session_probe, session_resize, session_telemetry,
 };
 use crate::commands::sftp::{
     sftp_cancel_transfer, sftp_chmod, sftp_default_download_path, sftp_delete,
@@ -108,6 +109,7 @@ pub fn run() {
             import_encrypted_bundle,
             read_local_key_file,
             export_session_log,
+            open_external_url,
             known_hosts_list,
             known_hosts_delete,
             known_hosts_clear,
@@ -128,6 +130,7 @@ pub fn run() {
             session_disconnect,
             session_probe,
             session_telemetry,
+            session_list_tmux,
             // Port Forwarding
             port_forward_rule_list,
             port_forward_rule_upsert,
@@ -135,7 +138,10 @@ pub fn run() {
             port_forward_list_active,
             port_forward_start,
             port_forward_stop,
-            // Completion, History, Snippets
+            // Completion, History, Snippets, AI Draft
+            ai_set_api_key,
+            ai_has_api_key,
+            ai_generate_draft,
             completion_list_path,
             completion_query_history,
             completion_record_history,

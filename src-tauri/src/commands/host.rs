@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use ssh_core::config_import::{parse_ssh_config_file, ImportedSshHost};
 use ssh_core::crypto::EncryptedEnvelope;
 use ssh_core::db::{
-    CredentialMeta, ExportedCredentialSecret, HostConfig, HostGroup, HostTreeSnapshot,
-    KnownHostEntry,
+    normalize_env_color, sanitize_startup_command, CredentialMeta, ExportedCredentialSecret,
+    HostConfig, HostGroup, HostTreeSnapshot, KnownHostEntry,
 };
 use ssh_core::error::{CoreError, ErrorPayload};
 use ssh_core::secret::{SecretStore, VaultStatus};
@@ -26,6 +26,14 @@ pub struct GroupUpsertRequest {
     pub sort_order: Option<i32>,
 }
 
+fn deserialize_optional_nullable<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostUpsertRequest {
@@ -37,13 +45,17 @@ pub struct HostUpsertRequest {
     pub username: String,
     pub credential_id: Option<String>,
     pub jump_host_id: Option<String>,
-    pub proxy_json: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub proxy_json: Option<Option<String>>,
     pub proxy_password: Option<String>,
     pub clear_proxy_password: Option<bool>,
     pub keepalive_sec: Option<u32>,
     pub history_enabled: Option<bool>,
     pub tags: Option<Vec<String>>,
     pub notes: Option<String>,
+    pub startup_command: Option<String>,
+    pub env_color: Option<String>,
+    pub auto_reconnect: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -106,61 +118,91 @@ pub fn host_upsert(
     let proxy_secret_key = format!("proxy:{host_id}");
 
     // Normalize & validate proxy_json; proxy passwords are ONLY persisted in SecretStore.
-    let normalized_proxy_json = match request
-        .proxy_json
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(raw) => {
-            let mut proxy_cfg: ProxyConfig = serde_json::from_str(raw).map_err(|e| {
-                ErrorPayload::from(&CoreError::InvalidArgument(format!(
-                    "invalid proxy configuration JSON: {e}"
-                )))
-            })?;
-            proxy_cfg.host = proxy_cfg.host.trim().to_string();
-            proxy_cfg.username = proxy_cfg
-                .username
-                .map(|u| u.trim().to_string())
-                .filter(|u| !u.is_empty());
-            proxy_cfg.validate().map_err(|e| ErrorPayload::from(&e))?;
+    // Distinguishes omitted `proxyJson` (preserve existing proxy & secret) from explicit
+    // `null`/empty string (clear proxy & delete stored proxy password).
+    let normalized_proxy_json = match request.proxy_json {
+        None => state
+            .db
+            .get_host(&host_id)
+            .ok()
+            .flatten()
+            .and_then(|h| h.proxy_json),
+        Some(maybe_raw) => match maybe_raw
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => {
+                let mut proxy_cfg: ProxyConfig = serde_json::from_str(raw).map_err(|e| {
+                    ErrorPayload::from(&CoreError::InvalidArgument(format!(
+                        "invalid proxy configuration JSON: {e}"
+                    )))
+                })?;
+                proxy_cfg.host = proxy_cfg.host.trim().to_string();
+                proxy_cfg.username = proxy_cfg
+                    .username
+                    .map(|u| u.trim().to_string())
+                    .filter(|u| !u.is_empty());
+                proxy_cfg.validate().map_err(|e| ErrorPayload::from(&e))?;
 
-            if request.clear_proxy_password.unwrap_or(false) {
-                let _ = state.secrets.delete(&proxy_secret_key);
-                proxy_cfg.has_password = false;
-            } else if let Some(pwd) = request.proxy_password.as_deref().filter(|p| !p.is_empty()) {
-                state
-                    .secrets
-                    .set(&proxy_secret_key, pwd.as_bytes())
-                    .map_err(|e| ErrorPayload::from(&e))?;
-                proxy_cfg.has_password = true;
-            } else {
-                let existing_has_pwd = state
-                    .secrets
-                    .get(&proxy_secret_key)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|b| !b.is_empty())
-                    || state
-                        .db
-                        .get_host(&host_id)
+                if request.clear_proxy_password.unwrap_or(false) {
+                    let _ = state.secrets.delete(&proxy_secret_key);
+                    proxy_cfg.has_password = false;
+                } else if let Some(pwd) =
+                    request.proxy_password.as_deref().filter(|p| !p.is_empty())
+                {
+                    state
+                        .secrets
+                        .set(&proxy_secret_key, pwd.as_bytes())
+                        .map_err(|e| ErrorPayload::from(&e))?;
+                    proxy_cfg.has_password = true;
+                } else {
+                    let existing_has_pwd = state
+                        .secrets
+                        .get(&proxy_secret_key)
                         .ok()
                         .flatten()
-                        .and_then(|h| h.proxy_json)
-                        .and_then(|j| serde_json::from_str::<ProxyConfig>(&j).ok())
-                        .is_some_and(|p| p.has_password);
-                proxy_cfg.has_password = existing_has_pwd;
-            }
+                        .is_some_and(|b| !b.is_empty())
+                        || state
+                            .db
+                            .get_host(&host_id)
+                            .ok()
+                            .flatten()
+                            .and_then(|h| h.proxy_json)
+                            .and_then(|j| serde_json::from_str::<ProxyConfig>(&j).ok())
+                            .is_some_and(|p| p.has_password);
+                    proxy_cfg.has_password = existing_has_pwd;
+                }
 
-            let serialized = serde_json::to_string(&proxy_cfg)
-                .map_err(|e| ErrorPayload::from(&CoreError::Database(e.to_string())))?;
-            Some(serialized)
-        }
-        None => {
-            let _ = state.secrets.delete(&proxy_secret_key);
-            None
-        }
+                let serialized = serde_json::to_string(&proxy_cfg)
+                    .map_err(|e| ErrorPayload::from(&CoreError::Database(e.to_string())))?;
+                Some(serialized)
+            }
+            None => {
+                let _ = state.secrets.delete(&proxy_secret_key);
+                None
+            }
+        },
     };
+
+    let existing_host = state.db.get_host(&host_id).ok().flatten();
+    let startup_command = match request.startup_command {
+        Some(raw) => sanitize_startup_command(&raw),
+        None => existing_host
+            .as_ref()
+            .map(|h| h.startup_command.clone())
+            .unwrap_or_default(),
+    };
+    let env_color = match request.env_color {
+        Some(raw) => normalize_env_color(&raw),
+        None => existing_host
+            .as_ref()
+            .map(|h| h.env_color.clone())
+            .unwrap_or_default(),
+    };
+    let auto_reconnect = request
+        .auto_reconnect
+        .unwrap_or_else(|| existing_host.as_ref().is_some_and(|h| h.auto_reconnect));
 
     let config = HostConfig {
         id: host_id,
@@ -176,6 +218,9 @@ pub fn host_upsert(
         history_enabled: request.history_enabled.unwrap_or(false),
         tags: request.tags.unwrap_or_default(),
         notes: request.notes.unwrap_or_default(),
+        startup_command,
+        env_color,
+        auto_reconnect,
         created_at: 0,
         updated_at: 0,
     };
@@ -353,6 +398,9 @@ pub fn import_ssh_hosts_commit(
             history_enabled: false,
             tags: vec!["imported".into()],
             notes: note_parts.join(" | "),
+            startup_command: String::new(),
+            env_color: String::new(),
+            auto_reconnect: false,
             created_at: 0,
             updated_at: 0,
         };
@@ -517,6 +565,15 @@ pub fn settings_set(
     value_json: String,
     state: State<'_, AppState>,
 ) -> Result<(), ErrorPayload> {
+    if key == "app_preferences_v1" {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&value_json) {
+            if let Some(mins) = val.get("vaultAutoLockMinutes").and_then(|v| v.as_u64()) {
+                let _ = state
+                    .secrets
+                    .set_fallback_idle_timeout_minutes(mins.min(1440) as u32);
+            }
+        }
+    }
     state
         .db
         .set_setting(&key, &value_json)
@@ -617,4 +674,41 @@ pub fn export_session_log(
     mobile_fs::write_bytes(&app, &file_path, content.as_bytes())
         .map_err(|e| ErrorPayload::from(&e))?;
     Ok(bytes)
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), ErrorPayload> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(ErrorPayload::from(&CoreError::InvalidArgument(
+            "only valid http:// or https:// URLs can be opened externally".into(),
+        )));
+    }
+
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", trimmed])
+        .spawn();
+
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(trimmed).spawn();
+
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
+    let status = std::process::Command::new("xdg-open").arg(trimmed).spawn();
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let status: std::io::Result<std::process::Child> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "use mobile native bridge for external URLs",
+    ));
+
+    status
+        .map(|_| ())
+        .map_err(|e| ErrorPayload::from(&CoreError::Io(e)))
 }

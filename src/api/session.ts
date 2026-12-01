@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { quoteShellPath } from "@/completion/quoting";
 import type {
   ConnectRequest,
   ConnectResponse,
@@ -6,6 +7,7 @@ import type {
   HostKeyDecision,
   ServerTelemetry,
   TerminalEvent,
+  TmuxProbeResult,
 } from "@/types/session";
 
 const utf8Encoder = new TextEncoder();
@@ -95,4 +97,21 @@ export async function sessionTelemetry(
   sessionId: string,
 ): Promise<ServerTelemetry> {
   return invoke<ServerTelemetry>("session_telemetry", { sessionId });
+}
+
+export async function sessionListTmux(
+  sessionId: string,
+): Promise<TmuxProbeResult> {
+  return invoke<TmuxProbeResult>("session_list_tmux", { sessionId });
+}
+
+/**
+ * Builds a single-line, shell-injection-safe command to attach to a remote tmux session.
+ */
+export function buildTmuxAttachCommand(sessionName: string): string {
+  const safeName = sessionName.replace(/[\r\n\x00-\x1f]/g, "").trim();
+  if (!safeName) {
+    return "tmux attach-session";
+  }
+  return `tmux attach-session -t ${quoteShellPath(safeName, "none")}`;
 }

@@ -23,23 +23,33 @@ class KeepAliveService : Service() {
         const val ACTION_STOP = "com.pppolf.termpulse.action.STOP_KEEPALIVE"
         const val EXTRA_SESSION_COUNT = "session_count"
 
-        fun start(context: Context, sessionCount: Int = 1) {
+        fun start(context: Context, sessionCount: Int = 1): Boolean {
             val intent = Intent(context, KeepAliveService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_SESSION_COUNT, sessionCount.coerceAtLeast(1))
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (_: Exception) {
+                // Guard against Android 12+ ForegroundServiceStartNotAllowedException
+                // or OEM background restriction exceptions.
+                false
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, KeepAliveService::class.java).apply {
-                action = ACTION_STOP
+            try {
+                // Use stopService instead of startService(ACTION_STOP) so stopping from
+                // background on Android 8+ never throws IllegalStateException.
+                context.stopService(Intent(context, KeepAliveService::class.java))
+            } catch (_: Exception) {
+                // Ignore if service is already stopped
             }
-            context.startService(intent)
         }
     }
 
@@ -65,7 +75,20 @@ class KeepAliveService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        return START_STICKY
+        // Do not respawn an empty notification if the OS kills the app process and sockets.
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 (API 35) enforces a time limit on dataSync foreground services;
+        // stop cleanly instead of letting the system throw RemoteServiceException.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     private fun ensureNotificationChannel() {

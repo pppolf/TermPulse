@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractUploadFileName,
   isNewerSemver,
   parseNativeKeyboardState,
   resolveAndroidManifestUrl,
+  syncNativeKeepAlive,
 } from "./mobile";
 
 describe("mobile updater version & manifest helpers", () => {
@@ -77,5 +78,35 @@ describe("mobile URI filename extraction", () => {
   it("falls back safely on empty or root paths", () => {
     expect(extractUploadFileName("")).toBe("upload");
     expect(extractUploadFileName("/")).toBe("upload");
+  });
+});
+
+describe("Android KeepAlive native bridge sync", () => {
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  it("returns false cleanly when TermPulseNative bridge is absent", () => {
+    expect(syncNativeKeepAlive(true, 2)).toBe(false);
+  });
+
+  it("forwards enabled state and clamped connected session count to TermPulseNative", () => {
+    const setKeepAliveActive = vi.fn();
+    (globalThis as { window?: unknown }).window = {
+      TermPulseNative: { setKeepAliveActive },
+    };
+
+    expect(syncNativeKeepAlive(true, 3)).toBe(true);
+    expect(setKeepAliveActive).toHaveBeenLastCalledWith(true, 3);
+
+    // Disabling setting stops service even if sessions are connected
+    expect(syncNativeKeepAlive(false, 3)).toBe(true);
+    expect(setKeepAliveActive).toHaveBeenLastCalledWith(false, 0);
+
+    // Zero or negative connected sessions stops service even if setting is enabled
+    expect(syncNativeKeepAlive(true, 0)).toBe(true);
+    expect(setKeepAliveActive).toHaveBeenLastCalledWith(false, 0);
+    expect(syncNativeKeepAlive(true, -2)).toBe(true);
+    expect(setKeepAliveActive).toHaveBeenLastCalledWith(false, 0);
   });
 });

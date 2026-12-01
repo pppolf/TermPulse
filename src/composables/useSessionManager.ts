@@ -2,6 +2,7 @@ import { nextTick, ref } from "vue";
 import { completionRecordHistory } from "@/api/completion";
 import { isTauriRuntime } from "@/api/health";
 import {
+  buildTmuxAttachCommand,
   encodeTerminalInput,
   formatIpcError,
   sessionAck,
@@ -10,6 +11,7 @@ import {
   sessionDisconnect,
   sessionHostKeyDecision,
   sessionInput,
+  sessionListTmux,
   sessionResize,
 } from "@/api/session";
 import type {
@@ -42,6 +44,85 @@ export interface PendingAuthPromptState {
   };
 }
 
+export const AUTO_RECONNECT_MAX_ATTEMPTS = 3;
+export const AUTO_RECONNECT_BASE_DELAY_MS = 2000;
+export const STARTUP_COMMAND_DELAY_MS = 450;
+
+const NON_RETRYABLE_RECONNECT_CODES = new Set([
+  "VAULT_LOCKED",
+  "AUTH_FAILED",
+  "KEY_DECODE_FAILED",
+  "HOST_KEY_CHANGED",
+  "HOST_KEY_REJECTED",
+  "INVALID_ARGUMENT",
+]);
+
+/**
+ * Computes exponential backoff delay (2s -> 4s -> 8s) for automatic reconnect attempts.
+ * Returns null once attempts >= maxAttempts.
+ */
+export function computeAutoReconnectDelayMs(
+  attemptIndex: number,
+  maxAttempts = AUTO_RECONNECT_MAX_ATTEMPTS,
+  baseDelayMs = AUTO_RECONNECT_BASE_DELAY_MS,
+): number | null {
+  if (attemptIndex < 0 || attemptIndex >= maxAttempts) {
+    return null;
+  }
+  return baseDelayMs * 2 ** attemptIndex;
+}
+
+/**
+ * Decides whether a closed session event should trigger automatic reconnect.
+ * Skips user-initiated disconnects and clean shell exits (exitStatus === 0).
+ */
+export function shouldScheduleAutoReconnect(params: {
+  autoReconnect: boolean;
+  manualDisconnect: boolean;
+  exitStatus: number | null;
+  attemptsSoFar: number;
+  maxAttempts?: number;
+}): boolean {
+  if (!params.autoReconnect || params.manualDisconnect) {
+    return false;
+  }
+  if (params.exitStatus === 0) {
+    return false;
+  }
+  return params.attemptsSoFar < (params.maxAttempts ?? AUTO_RECONNECT_MAX_ATTEMPTS);
+}
+
+export function isRetryableReconnectErrorCode(code: string | undefined): boolean {
+  if (!code) {
+    return true;
+  }
+  return !NON_RETRYABLE_RECONNECT_CODES.has(code);
+}
+
+export function buildHostCredentialUpdatePayload(
+  savedHost: HostConfig,
+  credentialId: string,
+) {
+  return {
+    id: savedHost.id,
+    groupId: savedHost.groupId,
+    name: savedHost.name,
+    hostname: savedHost.hostname,
+    port: savedHost.port,
+    username: savedHost.username,
+    credentialId,
+    jumpHostId: savedHost.jumpHostId,
+    proxyJson: savedHost.proxyJson,
+    keepaliveSec: savedHost.keepaliveSec,
+    historyEnabled: savedHost.historyEnabled,
+    tags: [...savedHost.tags],
+    notes: savedHost.notes,
+    startupCommand: savedHost.startupCommand,
+    envColor: savedHost.envColor,
+    autoReconnect: savedHost.autoReconnect,
+  };
+}
+
 export function useSessionManager(options: {
   onVaultLocked: () => void;
   onRevealWorkspace?: (workspaceId: string) => void;
@@ -51,6 +132,106 @@ export function useSessionManager(options: {
 
   const terminalRefs = new Map<string, InstanceType<typeof TerminalView>>();
   const pendingAuthPrompt = ref<PendingAuthPromptState | null>(null);
+  const connectionEpoch = new Map<string, number>();
+  const manualDisconnectTabIds = new Set<string>();
+  const startupCommandTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const autoReconnectState = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout> | null; attempts: number }
+  >();
+
+  function cancelStartupCommand(tabId: string) {
+    const timer = startupCommandTimers.get(tabId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      startupCommandTimers.delete(tabId);
+    }
+  }
+
+  function cancelAutoReconnect(tabId: string) {
+    const entry = autoReconnectState.get(tabId);
+    if (entry?.timer) {
+      clearTimeout(entry.timer);
+    }
+    autoReconnectState.delete(tabId);
+  }
+
+  function scheduleStartupCommand(
+    tabId: string,
+    sessionId: string,
+    epoch: number,
+    startupCmd: string,
+  ) {
+    cancelStartupCommand(tabId);
+    const timer = setTimeout(() => {
+      startupCommandTimers.delete(tabId);
+      const live = sessions.getTab(tabId);
+      if (
+        !live ||
+        live.sessionId !== sessionId ||
+        live.state !== "connected" ||
+        live.isAlternateScreen ||
+        connectionEpoch.get(tabId) !== epoch
+      ) {
+        return;
+      }
+      terminalRefs
+        .get(tabId)
+        ?.writeSystemLine(`[TermPulse] 已执行启动命令：${startupCmd}`);
+      void sessionInput(sessionId, encodeTerminalInput(`${startupCmd}\r`)).catch(
+        () => {},
+      );
+    }, STARTUP_COMMAND_DELAY_MS);
+    startupCommandTimers.set(tabId, timer);
+  }
+
+  function scheduleAutoReconnect(tabId: string) {
+    const prev = autoReconnectState.get(tabId);
+    if (prev?.timer) {
+      clearTimeout(prev.timer);
+    }
+    const attemptIndex = prev?.attempts ?? 0;
+    const delayMs = computeAutoReconnectDelayMs(attemptIndex);
+    if (delayMs === null) {
+      autoReconnectState.delete(tabId);
+      const tab = sessions.getTab(tabId);
+      if (tab) {
+        tab.errorBanner = `自动重连已达上限 (${AUTO_RECONNECT_MAX_ATTEMPTS}/${AUTO_RECONNECT_MAX_ATTEMPTS})，请手动重连。（命令草稿已保留）`;
+      }
+      return;
+    }
+
+    const attemptNumber = attemptIndex + 1;
+    const delaySec = Math.round(delayMs / 1000);
+    const tab = sessions.getTab(tabId);
+    if (tab) {
+      tab.errorBanner = `连接意外断开，${delaySec}s 后自动重连 (${attemptNumber}/${AUTO_RECONNECT_MAX_ATTEMPTS})…（命令草稿已保留）`;
+    }
+    terminalRefs
+      .get(tabId)
+      ?.writeSystemLine(
+        `[TermPulse] 连接意外断开，${delaySec}s 后自动重连 (${attemptNumber}/${AUTO_RECONNECT_MAX_ATTEMPTS})…`,
+      );
+
+    const timer = setTimeout(() => {
+      const current = autoReconnectState.get(tabId);
+      if (current) {
+        current.timer = null;
+      }
+      const live = sessions.getTab(tabId);
+      if (
+        !live ||
+        live.state !== "disconnected" ||
+        !live.autoReconnect ||
+        manualDisconnectTabIds.has(tabId)
+      ) {
+        return;
+      }
+      void launchConnection(live, true, true);
+    }, delayMs);
+
+    autoReconnectState.set(tabId, { timer, attempts: attemptNumber });
+  }
 
   function setTerminalRef(tabId: string, el: unknown) {
     if (el) {
@@ -114,7 +295,11 @@ export function useSessionManager(options: {
     terminalRefs.get(tabId)?.writeSystemLine(line);
   }
 
-  async function launchConnection(tab: SessionTab, isReconnect = false) {
+  async function launchConnection(
+    tab: SessionTab,
+    isReconnect = false,
+    isAutoReconnectAttempt = false,
+  ) {
     const liveTab = sessions.getTab(tab.tabId) ?? tab;
     if (!isTauriRuntime()) {
       liveTab.errorBanner =
@@ -122,10 +307,21 @@ export function useSessionManager(options: {
       return;
     }
 
+    const epoch = (connectionEpoch.get(liveTab.tabId) ?? 0) + 1;
+    connectionEpoch.set(liveTab.tabId, epoch);
+    cancelStartupCommand(liveTab.tabId);
+    if (!isAutoReconnectAttempt) {
+      cancelAutoReconnect(liveTab.tabId);
+    }
+
     liveTab.errorBanner = null;
     liveTab.isReconnectSession = isReconnect;
     liveTab.state = "connecting";
     liveTab.sessionId = null;
+    liveTab.tmuxAvailable = false;
+    liveTab.tmuxSessions = [];
+    liveTab.tmuxBannerDismissed = false;
+    liveTab.telemetryHistory = [];
 
     await nextTick();
     const term = terminalRefs.get(liveTab.tabId);
@@ -142,6 +338,9 @@ export function useSessionManager(options: {
     );
 
     const onEvent = (event: TerminalEvent) => {
+      if (connectionEpoch.get(liveTab.tabId) !== epoch) {
+        return;
+      }
       const targetTab = sessions.getTab(liveTab.tabId);
       if (!targetTab) {
         return;
@@ -189,12 +388,25 @@ export function useSessionManager(options: {
           break;
         }
         case "closed": {
+          cancelStartupCommand(targetTab.tabId);
           targetTab.state = "disconnected";
           targetTab.sessionId = null;
           targetTab.isAlternateScreen = false;
           const codeInfo =
             event.exitStatus !== null ? ` (exit=${event.exitStatus})` : "";
           targetTerm?.writeSystemLine(`[TermPulse] 会话已关闭${codeInfo}`);
+          const attemptsSoFar =
+            autoReconnectState.get(targetTab.tabId)?.attempts ?? 0;
+          if (
+            shouldScheduleAutoReconnect({
+              autoReconnect: targetTab.autoReconnect,
+              manualDisconnect: manualDisconnectTabIds.has(targetTab.tabId),
+              exitStatus: event.exitStatus,
+              attemptsSoFar,
+            })
+          ) {
+            scheduleAutoReconnect(targetTab.tabId);
+          }
           break;
         }
       }
@@ -209,13 +421,27 @@ export function useSessionManager(options: {
         },
         onEvent,
       );
-      const currentTab = sessions.getTab(liveTab.tabId) ?? liveTab;
+      const currentTab = sessions.getTab(liveTab.tabId);
+      if (!currentTab || connectionEpoch.get(liveTab.tabId) !== epoch) {
+        void sessionDisconnect(res.sessionId).catch(() => {});
+        return;
+      }
+      cancelAutoReconnect(currentTab.tabId);
       currentTab.sessionId = res.sessionId;
       currentTab.state = "connected";
+      currentTab.errorBanner = null;
       if (sessions.activeTabId === currentTab.tabId) {
         term?.focus();
       }
+      void probeTmuxForTab(currentTab.tabId, res.sessionId, false);
+      const startupCmd = currentTab.startupCommand.trim();
+      if (startupCmd) {
+        scheduleStartupCommand(currentTab.tabId, res.sessionId, epoch, startupCmd);
+      }
     } catch (err) {
+      if (connectionEpoch.get(liveTab.tabId) !== epoch) {
+        return;
+      }
       const currentTab = sessions.getTab(liveTab.tabId) ?? liveTab;
       if (sessions.pendingPrompt?.tabId === currentTab.tabId) {
         sessions.pendingPrompt = null;
@@ -230,6 +456,17 @@ export function useSessionManager(options: {
       term?.writeSystemLine(`[TermPulse] 连接失败：${msg}`);
 
       const payload = err as Partial<ErrorPayload> | undefined;
+      if (
+        isAutoReconnectAttempt &&
+        currentTab.autoReconnect &&
+        !manualDisconnectTabIds.has(currentTab.tabId) &&
+        isRetryableReconnectErrorCode(payload?.code)
+      ) {
+        scheduleAutoReconnect(currentTab.tabId);
+        return;
+      }
+      cancelAutoReconnect(currentTab.tabId);
+
       if (payload?.code === "VAULT_LOCKED") {
         options.onVaultLocked();
       } else if (
@@ -305,6 +542,9 @@ export function useSessionManager(options: {
       title: host.name,
       hostId: host.id,
       historyEnabled: host.historyEnabled,
+      envColor: host.envColor,
+      startupCommand: host.startupCommand,
+      autoReconnect: host.autoReconnect,
       connectRequest: {
         hostId: host.id,
         credentialId: host.credentialId ?? undefined,
@@ -346,6 +586,9 @@ export function useSessionManager(options: {
       title: sourceTab.title,
       hostId: sourceTab.hostId,
       historyEnabled: sourceTab.historyEnabled,
+      envColor: sourceTab.envColor,
+      startupCommand: sourceTab.startupCommand,
+      autoReconnect: sourceTab.autoReconnect,
       connectRequest: { ...sourceTab.connectRequest },
     });
     if (!cloned) {
@@ -396,20 +639,9 @@ export function useSessionManager(options: {
             result.authType === "private_key" ? result.passphrase ?? null : null,
         });
         boundCredentialId = cred.id;
-        await hostsStore.saveHost({
-          id: savedHost.id,
-          groupId: savedHost.groupId,
-          name: savedHost.name,
-          hostname: savedHost.hostname,
-          port: savedHost.port,
-          username: savedHost.username,
-          credentialId: cred.id,
-          jumpHostId: savedHost.jumpHostId,
-          keepaliveSec: savedHost.keepaliveSec,
-          historyEnabled: savedHost.historyEnabled,
-          tags: savedHost.tags,
-          notes: savedHost.notes,
-        });
+        await hostsStore.saveHost(
+          buildHostCredentialUpdatePayload(savedHost, cred.id),
+        );
       } catch {
         boundCredentialId = undefined;
       }
@@ -451,6 +683,9 @@ export function useSessionManager(options: {
       title: target.title,
       hostId: savedHost?.id ?? null,
       historyEnabled: savedHost?.historyEnabled ?? false,
+      envColor: savedHost?.envColor ?? "",
+      startupCommand: savedHost?.startupCommand ?? "",
+      autoReconnect: savedHost?.autoReconnect ?? false,
       connectRequest: nextReq,
     };
 
@@ -482,6 +717,9 @@ export function useSessionManager(options: {
   }
 
   async function handleReconnectTab(tab: SessionTab) {
+    cancelAutoReconnect(tab.tabId);
+    cancelStartupCommand(tab.tabId);
+    manualDisconnectTabIds.add(tab.tabId);
     if (tab.sessionId) {
       try {
         await sessionDisconnect(tab.sessionId);
@@ -490,10 +728,14 @@ export function useSessionManager(options: {
       }
       tab.sessionId = null;
     }
+    manualDisconnectTabIds.delete(tab.tabId);
     await launchConnection(tab, true);
   }
 
   async function handleCloseTab(tab: SessionTab) {
+    cancelAutoReconnect(tab.tabId);
+    cancelStartupCommand(tab.tabId);
+    manualDisconnectTabIds.add(tab.tabId);
     if (tab.sessionId) {
       try {
         await sessionDisconnect(tab.sessionId);
@@ -502,11 +744,16 @@ export function useSessionManager(options: {
       }
     }
     sessions.removeTab(tab.tabId);
+    manualDisconnectTabIds.delete(tab.tabId);
+    connectionEpoch.delete(tab.tabId);
   }
 
   async function handleCloseWorkspace(workspaceId: string) {
     const wsTabs = sessions.getWorkspaceTabs(workspaceId);
     for (const tab of wsTabs) {
+      cancelAutoReconnect(tab.tabId);
+      cancelStartupCommand(tab.tabId);
+      manualDisconnectTabIds.add(tab.tabId);
       if (tab.sessionId) {
         try {
           await sessionDisconnect(tab.sessionId);
@@ -516,6 +763,10 @@ export function useSessionManager(options: {
       }
     }
     sessions.removeWorkspace(workspaceId);
+    for (const tab of wsTabs) {
+      manualDisconnectTabIds.delete(tab.tabId);
+      connectionEpoch.delete(tab.tabId);
+    }
   }
 
   async function handleHostKeyDecision(
@@ -616,9 +867,51 @@ export function useSessionManager(options: {
     terminalRefs.get(tab.tabId)?.focus();
   }
 
+  const tmuxProbingTabId = ref<string | null>(null);
+
+  async function probeTmuxForTab(
+    tabId: string,
+    sessionId: string,
+    revealIfFound = true,
+  ) {
+    if (!isTauriRuntime()) {
+      return;
+    }
+    tmuxProbingTabId.value = tabId;
+    try {
+      const res = await sessionListTmux(sessionId);
+      const target = sessions.getTab(tabId);
+      if (!target || target.sessionId !== sessionId || target.state !== "connected") {
+        return;
+      }
+      target.tmuxAvailable = res.available;
+      target.tmuxSessions = res.sessions;
+      if (revealIfFound && res.sessions.length > 0) {
+        target.tmuxBannerDismissed = false;
+      }
+    } catch {
+      // Ignore transient probe errors; tmux detection is strictly best-effort
+    } finally {
+      if (tmuxProbingTabId.value === tabId) {
+        tmuxProbingTabId.value = null;
+      }
+    }
+  }
+
+  async function attachTmuxSession(tab: SessionTab, sessionName: string) {
+    if (!tab.sessionId || tab.state !== "connected" || tab.isAlternateScreen) {
+      return;
+    }
+    const cmd = buildTmuxAttachCommand(sessionName);
+    await sessionInput(tab.sessionId, encodeTerminalInput(`${cmd}\r`));
+    tab.tmuxBannerDismissed = true;
+    terminalRefs.get(tab.tabId)?.focus();
+  }
+
   return {
     terminalRefs,
     pendingAuthPrompt,
+    tmuxProbingTabId,
     setTerminalRef,
     focusActiveTerminal,
     openSearchInActiveTerminal,
@@ -631,6 +924,8 @@ export function useSessionManager(options: {
     launchConnection,
     connectSavedHost,
     splitClonePane,
+    probeTmuxForTab,
+    attachTmuxSession,
     handleAuthPromptSubmit,
     handleQuickConnectSubmit,
     handleReconnectTab,

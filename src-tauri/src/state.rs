@@ -69,6 +69,15 @@ impl AppState {
         let legacy_fallback_key = format!("termpulse-local-fallback-{}", data_dir.to_string_lossy());
         let secrets = Arc::new(HybridSecretStore::open(vault_path, legacy_fallback_key)?);
 
+        // Apply persisted vault idle auto-lock preference if configured (defaults to 15 min)
+        if let Ok(Some(raw_prefs)) = db.get_setting("app_preferences_v1") {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw_prefs) {
+                if let Some(mins) = val.get("vaultAutoLockMinutes").and_then(|v| v.as_u64()) {
+                    let _ = secrets.set_fallback_idle_timeout_minutes(mins.min(1440) as u32);
+                }
+            }
+        }
+
         let history_index = Arc::new(HistoryIndex::new());
         history_index.reload_from_db(&db)?;
 

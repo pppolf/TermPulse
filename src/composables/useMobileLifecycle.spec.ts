@@ -32,6 +32,16 @@ function makeTab(overrides: Partial<SessionTab> = {}): SessionTab {
     sftpError: null,
     telemetry: null,
     telemetryError: null,
+    telemetryHistory: [],
+    tmuxAvailable: false,
+    tmuxSessions: [],
+    tmuxBannerDismissed: false,
+    shellIntegrated: false,
+    lastExitCode: null,
+    lastCommandText: null,
+    envColor: "",
+    startupCommand: "",
+    autoReconnect: false,
     ...overrides,
   };
 }

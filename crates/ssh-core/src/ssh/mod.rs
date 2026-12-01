@@ -3,6 +3,7 @@ pub mod forward;
 pub mod host_key;
 pub mod proxy;
 pub mod session;
+pub mod tmux;
 
 pub use backpressure::{BackpressureConfig, FlowController};
 pub use forward::{
@@ -18,6 +19,7 @@ pub use session::{
     AuthMethod, AuthPrompter, ConnectConfig, JumpHopConfig, KeyboardInteractiveChallenge,
     KeyboardInteractivePromptField, SessionEvent, SessionState, SshSession,
 };
+pub use tmux::{probe_tmux_sessions, TmuxProbeResult, TmuxSessionInfo};
 
 use crate::error::CoreError;
 

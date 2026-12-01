@@ -7,6 +7,7 @@ import {
   Check,
   CircleAlert,
   Clock,
+  Container,
   Copy,
   Cpu,
   Gauge,
@@ -22,9 +23,17 @@ import {
   ScrollText,
   Search,
   Server,
+  SquareTerminal,
   Unplug,
 } from "@lucide/vue";
-import type { RunningService, ServerTelemetry } from "@/types/session";
+import { quoteShellPath } from "@/completion/quoting";
+import type {
+  ContainerInfo,
+  RunningService,
+  ServerTelemetry,
+  TelemetrySamplePoint,
+} from "@/types/session";
+import { buildSparklineGeometry } from "@/utils/sparkline";
 
 const props = defineProps<{
   connected: boolean;
@@ -32,6 +41,7 @@ const props = defineProps<{
   hostAddress?: string | null;
   hostPort?: number | null;
   telemetry: ServerTelemetry | null;
+  history?: TelemetrySamplePoint[];
   error: string | null;
   loading: boolean;
   paused: boolean;
@@ -44,8 +54,78 @@ const emit = defineEmits<{
 }>();
 
 const serviceFilter = ref("");
+const containerFilter = ref("");
 const copiedIp = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+const SPARK_W = 220;
+const SPARK_H = 30;
+
+const cpuSparkline = computed(() =>
+  buildSparklineGeometry(
+    (props.history ?? []).map((p) => p.cpuPercent),
+    SPARK_W,
+    SPARK_H,
+    { fixedMax: 100 },
+  ),
+);
+
+const memSparkline = computed(() =>
+  buildSparklineGeometry(
+    (props.history ?? []).map((p) => p.memPercent),
+    SPARK_W,
+    SPARK_H,
+    { fixedMax: 100 },
+  ),
+);
+
+const netSparkPeak = computed(() => {
+  const vals = (props.history ?? []).flatMap((p) => [
+    p.netRxBps ?? 0,
+    p.netTxBps ?? 0,
+  ]);
+  return Math.max(1024, ...vals);
+});
+
+const netRxSparkline = computed(() =>
+  buildSparklineGeometry(
+    (props.history ?? []).map((p) => p.netRxBps),
+    SPARK_W,
+    SPARK_H,
+    { fixedMax: netSparkPeak.value },
+  ),
+);
+
+const netTxSparkline = computed(() =>
+  buildSparklineGeometry(
+    (props.history ?? []).map((p) => p.netTxBps),
+    SPARK_W,
+    SPARK_H,
+    { fixedMax: netSparkPeak.value },
+  ),
+);
+
+const filteredContainers = computed(() => {
+  const list = props.telemetry?.containers ?? [];
+  const q = containerFilter.value.trim().toLowerCase();
+  if (!q) {
+    return list;
+  }
+  return list.filter(
+    (c) =>
+      c.name.toLowerCase().includes(q) ||
+      c.image.toLowerCase().includes(q) ||
+      c.status.toLowerCase().includes(q),
+  );
+});
+
+function inspectContainerLogs(container: ContainerInfo) {
+  emit("fillCommand", `docker logs -f --tail 100 ${quoteShellPath(container.name, "none")}`);
+}
+
+function inspectContainerShell(container: ContainerInfo) {
+  emit("fillCommand", `docker exec -it ${quoteShellPath(container.name, "none")} sh`);
+}
 
 async function copyHostAddress() {
   const ip = props.hostAddress?.trim();
@@ -342,6 +422,23 @@ function inspectServiceLogs(svc: RunningService) {
             :data-level="meterLevel(props.telemetry.cpuPercent)"
             :style="meterStyle(props.telemetry.cpuPercent)"
           />
+          <svg
+            v-if="cpuSparkline"
+            class="sparkline"
+            :data-level="meterLevel(props.telemetry.cpuPercent)"
+            :viewBox="`0 0 ${SPARK_W} ${SPARK_H}`"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path class="spark-area" :d="cpuSparkline.areaPath" />
+            <polyline class="spark-line" :points="cpuSparkline.linePoints" />
+            <circle
+              class="spark-dot"
+              :cx="cpuSparkline.lastX"
+              :cy="cpuSparkline.lastY"
+              r="2.2"
+            />
+          </svg>
         </section>
 
         <!-- Memory & Swap -->
@@ -371,6 +468,23 @@ function inspectServiceLogs(svc: RunningService) {
             :data-level="meterLevel(props.telemetry.memPercent)"
             :style="meterStyle(props.telemetry.memPercent)"
           />
+          <svg
+            v-if="memSparkline"
+            class="sparkline"
+            :data-level="meterLevel(props.telemetry.memPercent)"
+            :viewBox="`0 0 ${SPARK_W} ${SPARK_H}`"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path class="spark-area" :d="memSparkline.areaPath" />
+            <polyline class="spark-line" :points="memSparkline.linePoints" />
+            <circle
+              class="spark-dot"
+              :cx="memSparkline.lastX"
+              :cy="memSparkline.lastY"
+              r="2.2"
+            />
+          </svg>
           <template v-if="props.telemetry.swapTotalBytes > 0">
             <div class="sub-row swap-row">
               <span class="sub-label">Swap</span>
@@ -449,6 +563,21 @@ function inspectServiceLogs(svc: RunningService) {
               <strong class="cell-val">{{ formatRate(props.telemetry.netTxBps) }}</strong>
             </div>
           </div>
+          <svg
+            v-if="netRxSparkline || netTxSparkline"
+            class="sparkline sparkline-net"
+            :viewBox="`0 0 ${SPARK_W} ${SPARK_H}`"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <template v-if="netRxSparkline">
+              <path class="spark-area is-rx" :d="netRxSparkline.areaPath" />
+              <polyline class="spark-line is-rx" :points="netRxSparkline.linePoints" />
+            </template>
+            <template v-if="netTxSparkline">
+              <polyline class="spark-line is-tx" :points="netTxSparkline.linePoints" />
+            </template>
+          </svg>
         </section>
 
         <!-- Load average -->
@@ -476,6 +605,79 @@ function inspectServiceLogs(svc: RunningService) {
             :data-level="meterLevel(loadPercent(props.telemetry))"
             :style="meterStyle(loadPercent(props.telemetry))"
           />
+        </section>
+
+        <!-- Running Docker Containers -->
+        <section
+          v-if="(props.telemetry.containers?.length ?? 0) > 0"
+          class="metric-card services-card"
+        >
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><Container /></span>
+              Docker 容器
+            </span>
+            <span class="badge badge-accent badge-pill svc-count">
+              {{ props.telemetry.containers.length }} 运行中
+            </span>
+          </div>
+
+          <div
+            v-if="props.telemetry.containers.length > 4"
+            class="svc-search input-icon-wrap"
+          >
+            <Search aria-hidden="true" />
+            <label for="sidebar-docker-filter" class="visually-hidden">筛选容器</label>
+            <input
+              id="sidebar-docker-filter"
+              v-model="containerFilter"
+              type="search"
+              placeholder="筛选容器名或镜像…"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            />
+          </div>
+
+          <ul v-if="filteredContainers.length > 0" class="svc-list">
+            <li
+              v-for="ctr in filteredContainers"
+              :key="ctr.id"
+              class="svc-item"
+            >
+              <span class="status-dot svc-dot" data-state="connected" aria-hidden="true" />
+              <div class="svc-main">
+                <div class="svc-top">
+                  <strong class="svc-name" :title="`${ctr.name} (${ctr.image})`">{{ ctr.name }}</strong>
+                  <span class="badge svc-state" :title="ctr.status">{{ ctr.status }}</span>
+                </div>
+                <span class="svc-desc mono" :title="ctr.ports ? `${ctr.image} · ${ctr.ports}` : ctr.image">
+                  {{ ctr.image }}<template v-if="ctr.ports"> · {{ ctr.ports }}</template>
+                </span>
+              </div>
+              <div class="svc-ops">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  :title="`填入命令栏：docker logs -f --tail 100 ${ctr.name}`"
+                  :aria-label="`填入查看容器 ${ctr.name} 日志命令`"
+                  @click="inspectContainerLogs(ctr)"
+                >
+                  <ScrollText />
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  :title="`填入命令栏：docker exec -it ${ctr.name} sh`"
+                  :aria-label="`填入进入容器 ${ctr.name} 终端命令`"
+                  @click="inspectContainerShell(ctr)"
+                >
+                  <SquareTerminal />
+                </button>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="svc-empty">没有匹配的运行中容器</p>
         </section>
 
         <!-- Running Background Services -->
@@ -566,6 +768,54 @@ function inspectServiceLogs(svc: RunningService) {
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+}
+
+/* ---------- Live sparklines ---------- */
+.sparkline {
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin-top: 6px;
+  overflow: visible;
+  --spark-stroke: var(--accent);
+}
+
+.sparkline[data-level="warn"] {
+  --spark-stroke: var(--warn);
+}
+
+.sparkline[data-level="danger"] {
+  --spark-stroke: var(--danger);
+}
+
+.spark-area {
+  fill: color-mix(in srgb, var(--spark-stroke) 16%, transparent);
+}
+
+.spark-line {
+  fill: none;
+  stroke: var(--spark-stroke);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.spark-dot {
+  fill: var(--spark-stroke);
+}
+
+.spark-area.is-rx {
+  fill: color-mix(in srgb, var(--success) 14%, transparent);
+}
+
+.spark-line.is-rx {
+  stroke: var(--success);
+}
+
+.spark-line.is-tx {
+  stroke: var(--info);
+  stroke-dasharray: 3 2;
 }
 
 /* ---------- Empty / loading ---------- */

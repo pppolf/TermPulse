@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { portForwardListActive } from "@/api/forwards";
 import { isTauriRuntime } from "@/api/health";
 import { vaultLock } from "@/api/hosts";
-import { fetchPlatformInfo, promptBiometricAuth, syncNativeSystemBars } from "@/api/mobile";
+import {
+  fetchPlatformInfo,
+  promptBiometricAuth,
+  syncNativeKeepAlive,
+  syncNativeSystemBars,
+} from "@/api/mobile";
+import { sessionDisconnect } from "@/api/session";
 import { useMobileLifecycle } from "@/composables/useMobileLifecycle";
 import { useMobileViewport } from "@/composables/useMobileViewport";
 import { useSessionManager } from "@/composables/useSessionManager";
@@ -17,7 +24,8 @@ import {
 } from "@/stores/sessions";
 import { useTransfersStore } from "@/stores/transfers";
 import { useUpdaterStore } from "@/stores/updater";
-import type { HostConfig } from "@/types/host";
+import { HOST_ENV_COLOR_META, type HostConfig } from "@/types/host";
+import type { PaletteItem } from "@/utils/commandPalette";
 import {
   encodeAuxKey,
   toggleModifierMode,
@@ -40,6 +48,9 @@ import PortForwardsModal from "@/components/hosts/PortForwardsModal.vue";
 import AuthPromptModal from "@/components/hosts/AuthPromptModal.vue";
 import SplitWorkspace from "@/components/terminal/SplitWorkspace.vue";
 import CommandBar from "@/components/terminal/CommandBar.vue";
+import TmuxBanner from "@/components/terminal/TmuxBanner.vue";
+import CommandPaletteModal from "@/components/common/CommandPaletteModal.vue";
+import { buildTmuxAttachCommand } from "@/api/session";
 import FilePanel from "@/components/sftp/FilePanel.vue";
 import ConflictModal from "@/components/sftp/ConflictModal.vue";
 import RemoteFileEditorModal from "@/components/sftp/RemoteFileEditorModal.vue";
@@ -148,6 +159,7 @@ const isMac =
   /Mac|iPhone|iPad/i.test(navigator.userAgent);
 const modKey = isMac ? "⌘" : "Ctrl";
 const shortcutHints = {
+  palette: [modKey, "K"],
   newTab: isMac ? ["⌘", "T"] : ["Ctrl", "Shift", "T"],
   closeTab: isMac ? ["⌘", "W"] : ["Ctrl", "Shift", "W"],
   switchTab: isMac ? ["⌘", "1-9"] : ["Alt", "1-9"],
@@ -251,6 +263,202 @@ const quickConnectOpen = ref(false);
 const portForwardsOpen = ref(false);
 const portForwardsTargetHost = ref<HostConfig | null>(null);
 const activeForwardCount = ref(0);
+const commandPaletteOpen = ref(false);
+const closeConfirmDialogRef = ref<HTMLDialogElement | null>(null);
+const closingConfirmed = ref(false);
+let unlistenWindowClose: (() => void) | null = null;
+
+function adjustTerminalFontSize(delta: number | "reset") {
+  const cur = hostsStore.settings;
+  const nextSize =
+    delta === "reset"
+      ? 14
+      : Math.min(24, Math.max(11, cur.fontSize + delta));
+  if (nextSize === cur.fontSize) {
+    return;
+  }
+  void hostsStore.saveSettings({
+    ...cur,
+    fontSize: nextSize,
+  });
+}
+
+async function confirmAndExitWindow() {
+  closingConfirmed.value = true;
+  closeConfirmDialogRef.value?.close();
+  // Gracefully close active SSH sessions before exiting desktop window
+  const connected = sessions.tabs.filter((t) => t.sessionId);
+  await Promise.allSettled(
+    connected.map((t) => sessionDisconnect(t.sessionId!)),
+  );
+  if (isTauriRuntime()) {
+    try {
+      await getCurrentWindow().destroy();
+    } catch {
+      closingConfirmed.value = false;
+    }
+  }
+}
+
+const paletteItems = computed<PaletteItem[]>(() => {
+  const items: PaletteItem[] = [];
+
+  for (const tab of sessions.tabs) {
+    items.push({
+      id: `sess-${tab.tabId}`,
+      category: "session",
+      title: tab.title,
+      subtitle: `${tab.username}@${tab.hostname}:${tab.port}`,
+      badge: stateBadgeText(tab),
+      keywords: [tab.hostname, tab.username, "tab", "session"],
+      run: () => {
+        sessions.selectTab(tab.tabId);
+        const ws = sessions.findWorkspaceByTabId(tab.tabId);
+        if (ws) {
+          revealWorkspaceTab(ws.workspaceId);
+        }
+        if (isMobileLayout.value) {
+          mobileView.value = "terminal";
+        }
+        void nextTick(() => focusActiveTerminal());
+      },
+    });
+  }
+
+  for (const host of hostsStore.hosts) {
+    const grp = host.groupId
+      ? hostsStore.groups.find((g) => g.id === host.groupId)?.name
+      : undefined;
+    const envMeta = host.envColor ? HOST_ENV_COLOR_META[host.envColor] : null;
+    items.push({
+      id: `host-${host.id}`,
+      category: "host",
+      title: host.name,
+      subtitle: `${host.username}@${host.hostname}:${host.port}`,
+      badge: envMeta ? envMeta.shortLabel : grp,
+      keywords: [...host.tags, host.notes, grp ?? "", host.envColor, envMeta?.label ?? ""],
+      run: () => {
+        handleConnectSavedHost(host);
+      },
+    });
+  }
+
+  for (const snip of hostsStore.snippets) {
+    items.push({
+      id: `snip-${snip.id}`,
+      category: "snippet",
+      title: snip.title,
+      subtitle: snip.command,
+      keywords: [...snip.tags, "snippet"],
+      run: () => {
+        handleUseSnippetOrHistory(snip.command);
+      },
+    });
+  }
+
+  items.push(
+    {
+      id: "act-quick-connect",
+      category: "action",
+      title: "快速临时连接",
+      subtitle: "输入服务器地址快速打开 SSH 会话",
+      shortcut: shortcutHints.newTab.join("+"),
+      keywords: ["quick", "connect", "ssh", "new"],
+      run: () => {
+        quickConnectOpen.value = true;
+      },
+    },
+    {
+      id: "act-new-host",
+      category: "action",
+      title: "新建保存主机",
+      subtitle: "添加服务器、跳板机与代理配置",
+      keywords: ["add", "host", "server"],
+      run: () => {
+        openNewHostModal(null);
+      },
+    },
+    {
+      id: "act-port-forwards",
+      category: "action",
+      title: "SSH 端口转发工作台（-L / -R / -D）",
+      subtitle: "管理本地/远程转发与动态 SOCKS5 隧道",
+      keywords: ["tunnel", "forward", "socks5", "port"],
+      run: () => {
+        openPortForwardsForActiveSession();
+      },
+    },
+    {
+      id: "act-settings",
+      category: "action",
+      title: "终端与补全设置",
+      subtitle: "字号、主题、WebGL、安全保险库与移动端偏好",
+      keywords: ["settings", "preferences", "theme", "font"],
+      run: () => {
+        settingsOpen.value = true;
+      },
+    },
+    {
+      id: "act-toggle-theme",
+      category: "action",
+      title: isDarkAppearance.value ? "切换到浅色界面" : "切换到深色界面",
+      subtitle: "立即切换 TermPulse 外观主题",
+      keywords: ["dark", "light", "appearance", "theme"],
+      run: () => {
+        toggleAppearance();
+      },
+    },
+    {
+      id: "act-known-hosts",
+      category: "action",
+      title: "管理已知主机指纹（known_hosts）",
+      subtitle: "查看或删除已信任的服务器 SHA256 指纹",
+      keywords: ["known_hosts", "fingerprint", "security"],
+      run: () => {
+        knownHostsOpen.value = true;
+      },
+    },
+  );
+
+  const cur = activeTab.value;
+  if (cur && cur.state === "connected" && cur.sessionId) {
+    const sid = cur.sessionId;
+    items.push(
+      {
+        id: "act-tmux-probe",
+        category: "action",
+        title: "检测 / 恢复远端 tmux 会话",
+        subtitle: `在 ${cur.title} 上重新探测活跃 tmux 会话`,
+        keywords: ["tmux", "attach", "restore"],
+        run: () => {
+          void probeTmuxForTab(cur.tabId, sid, true);
+        },
+      },
+      {
+        id: "act-split-right",
+        category: "action",
+        title: "向右分屏（左右双窗格）",
+        shortcut: shortcutHints.splitRight.join("+"),
+        keywords: ["split", "pane", "horizontal"],
+        run: () => {
+          void splitClonePane(cur, "horizontal");
+        },
+      },
+      {
+        id: "act-split-down",
+        category: "action",
+        title: "向下分屏（上下双窗格）",
+        shortcut: shortcutHints.splitDown.join("+"),
+        keywords: ["split", "pane", "vertical"],
+        run: () => {
+          void splitClonePane(cur, "vertical");
+        },
+      },
+    );
+  }
+
+  return items;
+});
 
 const commandBarRef = ref<InstanceType<typeof CommandBar> | null>(null);
 const filePanelRef = ref<InstanceType<typeof FilePanel> | null>(null);
@@ -288,6 +496,7 @@ const sessionManager = useSessionManager({
 
 const {
   pendingAuthPrompt,
+  tmuxProbingTabId,
   setTerminalRef,
   focusActiveTerminal,
   openSearchInActiveTerminal,
@@ -299,6 +508,8 @@ const {
   writeSystemLineToTab,
   connectSavedHost,
   splitClonePane,
+  probeTmuxForTab,
+  attachTmuxSession,
   handleAuthPromptSubmit,
   handleQuickConnectSubmit,
   handleReconnectTab,
@@ -355,6 +566,9 @@ useMobileLifecycle({
     );
   },
   onResumeAfterLongBackground: async () => {
+    if (hostsStore.vault?.usingFallback) {
+      await hostsStore.refreshVaultStatus();
+    }
     if (
       !isNativeMobileApp.value ||
       !hostsStore.settings.mobileBiometricUnlock ||
@@ -402,6 +616,27 @@ watch(
       sidebarMode.value = "hosts";
     }
   },
+);
+
+const connectedSessionCount = computed(
+  () =>
+    sessions.tabs.filter((t) => t.state === "connected" && Boolean(t.sessionId))
+      .length,
+);
+
+// Android: keep the foreground KeepAlive service in sync with active SSH sessions & user preference.
+watch(
+  [() => hostsStore.settings.mobileKeepAliveNotification, connectedSessionCount],
+  ([enabled, count]) => {
+    syncNativeKeepAlive(enabled, count);
+  },
+  { immediate: true },
+);
+
+const sidebarVisible = computed(() =>
+  isMobileLayout.value
+    ? mobileView.value === "hosts" || mobileView.value === "monitor"
+    : showSidebar.value,
 );
 
 const activeTab = computed(() => sessions.activeTab);
@@ -501,12 +736,16 @@ function workspaceDisplayInfo(ws: WorkspaceGroup) {
       : focused
         ? `${focused.username}@${focused.hostname}:${focused.port}`
         : title;
+  const envColor =
+    focused?.envColor ||
+    (panes.some((p) => p.envColor === "prod") ? "prod" : "");
   return {
     title,
     state,
     paneCount: panes.length,
     tooltip,
     broadcastEnabled: ws.broadcastEnabled,
+    envColor,
   };
 }
 
@@ -532,6 +771,17 @@ function hasOpenModal(): boolean {
 function handleGlobalShortcut(event: KeyboardEvent) {
   const key = event.key.toLowerCase();
 
+  // Ctrl/Cmd + K opens global Command Palette
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "k") {
+    event.preventDefault();
+    if (commandPaletteOpen.value) {
+      commandPaletteOpen.value = false;
+    } else if (!hasOpenModal()) {
+      commandPaletteOpen.value = true;
+    }
+    return;
+  }
+
   // Ctrl/Cmd + / toggles and focuses CommandBar
   if ((event.ctrlKey || event.metaKey) && event.key === "/") {
     event.preventDefault();
@@ -544,6 +794,25 @@ function handleGlobalShortcut(event: KeyboardEvent) {
 
   if (hasOpenModal()) {
     return;
+  }
+
+  // Terminal font zoom: Ctrl/Cmd + = / - / 0
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    if (event.key === "=" || event.key === "+") {
+      event.preventDefault();
+      adjustTerminalFontSize(1);
+      return;
+    }
+    if (event.key === "-") {
+      event.preventDefault();
+      adjustTerminalFontSize(-1);
+      return;
+    }
+    if (event.key === "0" && !event.shiftKey) {
+      event.preventDefault();
+      adjustTerminalFontSize("reset");
+      return;
+    }
   }
 
   // Split active pane horizontally (left | right): Ctrl/Cmd + Shift + D
@@ -676,11 +945,35 @@ onMounted(async () => {
     updateCheckTimer = setTimeout(() => {
       void updaterStore.checkForUpdates({ silent: true });
     }, 3500);
+
+    // Desktop close guard: prompt before closing when active SSH sessions or transfers exist
+    try {
+      const platform = await fetchPlatformInfo();
+      if (!platform.isMobile) {
+        unlistenWindowClose = await getCurrentWindow().onCloseRequested((event) => {
+          if (closingConfirmed.value) {
+            return;
+          }
+          if (connectedSessionCount.value > 0 || activeTransferCount.value > 0) {
+            event.preventDefault();
+            const dialog = closeConfirmDialogRef.value;
+            if (dialog && !dialog.open) {
+              dialog.showModal();
+            }
+          }
+        });
+      }
+    } catch {
+      // Ignore on environments without desktop window close hook
+    }
   }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleGlobalShortcut);
+  syncNativeKeepAlive(false, 0);
+  unlistenWindowClose?.();
+  unlistenWindowClose = null;
   if (updateCheckTimer) {
     clearTimeout(updateCheckTimer);
     updateCheckTimer = null;
@@ -798,6 +1091,18 @@ function openEditHostModal(host: HostConfig) {
   defaultGroupIdForNewHost.value = host.groupId;
   hostEditorOpen.value = true;
 }
+
+function handleHostSaved(saved: HostConfig) {
+  for (const tab of sessions.tabs) {
+    if (tab.hostId === saved.id) {
+      tab.title = saved.name;
+      tab.historyEnabled = saved.historyEnabled;
+      tab.envColor = saved.envColor;
+      tab.startupCommand = saved.startupCommand;
+      tab.autoReconnect = saved.autoReconnect;
+    }
+  }
+}
 </script>
 
 <template>
@@ -846,8 +1151,24 @@ function openEditHostModal(host: HostConfig) {
         </div>
       </div>
 
-      <div v-if="activeTab" class="topbar-center" aria-hidden="true">
+      <div
+        v-if="activeTab"
+        class="topbar-center"
+        :class="{ 'is-env-prod': activeTab.envColor === 'prod' }"
+        aria-hidden="true"
+      >
         <span class="status-dot" :data-state="activeTab.state" />
+        <span
+          v-if="activeTab.envColor"
+          class="badge badge-pill crumb-env-badge"
+          :class="`badge-${HOST_ENV_COLOR_META[activeTab.envColor].tone}`"
+        >
+          {{
+            activeTab.envColor === "prod"
+              ? "生产环境"
+              : HOST_ENV_COLOR_META[activeTab.envColor].shortLabel
+          }}
+        </span>
         <span class="crumb-host">{{ activeTab.title }}</span>
         <span class="crumb-addr">
           {{ activeTab.username }}@{{ activeTab.hostname }}:{{ activeTab.port }}
@@ -881,6 +1202,16 @@ function openEditHostModal(host: HostConfig) {
         >
           <CloudDownload :size="14" aria-hidden="true" />
           <span>更新 v{{ updaterStore.targetVersion }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm palette-trigger-btn"
+          :title="`快速切换主机与命令面板 (${shortcutHints.palette.join('+')})`"
+          @click="commandPaletteOpen = true"
+        >
+          <Search :size="14" aria-hidden="true" />
+          <span>快速跳转</span>
+          <kbd class="kbd">{{ shortcutHints.palette.join("") }}</kbd>
         </button>
         <button
           type="button"
@@ -927,12 +1258,9 @@ function openEditHostModal(host: HostConfig) {
 
     <div class="main-body">
       <HostSidebar
-        v-show="
-          isMobileLayout
-            ? mobileView === 'hosts' || mobileView === 'monitor'
-            : showSidebar
-        "
+        v-show="sidebarVisible"
         v-model:mode="sidebarMode"
+        :visible="sidebarVisible"
         :mobile-mode="isMobileLayout"
         @connect-host="(host) => handleConnectSavedHost(host)"
         @connect-host-split="(host, dir) => handleConnectSavedHost(host, { direction: dir })"
@@ -966,6 +1294,7 @@ function openEditHostModal(host: HostConfig) {
               :key="ws.workspaceId"
               class="tab-wrap"
               :class="{ 'is-active': ws.workspaceId === sessions.activeWorkspaceId }"
+              :data-env="workspaceDisplayInfo(ws).envColor || undefined"
             >
               <button
                 :id="`tab-${ws.workspaceId}`"
@@ -982,6 +1311,13 @@ function openEditHostModal(host: HostConfig) {
                   :data-state="workspaceDisplayInfo(ws).state"
                   aria-hidden="true"
                 />
+                <span
+                  v-if="workspaceDisplayInfo(ws).envColor"
+                  class="badge tab-env-badge"
+                  :class="`badge-${HOST_ENV_COLOR_META[workspaceDisplayInfo(ws).envColor as keyof typeof HOST_ENV_COLOR_META].tone}`"
+                >
+                  {{ HOST_ENV_COLOR_META[workspaceDisplayInfo(ws).envColor as keyof typeof HOST_ENV_COLOR_META].shortLabel }}
+                </span>
                 <span class="tab-title">{{ workspaceDisplayInfo(ws).title }}</span>
                 <span
                   v-if="workspaceDisplayInfo(ws).paneCount > 1"
@@ -1020,6 +1356,20 @@ function openEditHostModal(host: HostConfig) {
           <div v-if="activeTab" class="tab-meta" role="status" aria-live="polite">
             <span class="badge badge-pill" :class="stateBadgeVariant(activeTab)">
               {{ stateBadgeText(activeTab) }}
+            </span>
+            <span
+              v-if="activeTab.envColor === 'prod'"
+              class="badge badge-pill badge-danger"
+              title="生产环境主机，请谨慎执行破坏性命令"
+            >
+              生产环境
+            </span>
+            <span
+              v-if="activeTab.autoReconnect"
+              class="badge badge-pill"
+              title="意外断线时按 2s → 4s → 8s 自动重连（最多 3 次）"
+            >
+              自动重连
             </span>
             <span v-if="activeTab.isAlternateScreen" class="badge badge-pill badge-accent">
               全屏程序
@@ -1225,6 +1575,26 @@ function openEditHostModal(host: HostConfig) {
 
         <!-- Active split-pane terminal workspace (flat-mounted for zero scrollback loss) -->
         <template v-else>
+          <TmuxBanner
+            v-if="
+              (!isMobileLayout || mobileView === 'terminal') &&
+              activeTab &&
+              activeTab.state === 'connected' &&
+              !activeTab.tmuxBannerDismissed &&
+              activeTab.tmuxSessions.length > 0
+            "
+            :sessions="activeTab.tmuxSessions"
+            :loading="tmuxProbingTabId === activeTab.tabId"
+            :is-alternate-screen="activeTab.isAlternateScreen"
+            @attach="(name) => activeTab && void attachTmuxSession(activeTab, name)"
+            @fill-command="(name) => handleUseSnippetOrHistory(buildTmuxAttachCommand(name))"
+            @refresh="
+              activeTab?.sessionId &&
+                void probeTmuxForTab(activeTab.tabId, activeTab.sessionId, true)
+            "
+            @dismiss="activeTab && (activeTab.tmuxBannerDismissed = true)"
+          />
+
           <SplitWorkspace
             v-show="!isMobileLayout || mobileView === 'terminal'"
             :set-terminal-ref="setTerminalRef"
@@ -1283,9 +1653,13 @@ function openEditHostModal(host: HostConfig) {
             :is-alternate-screen="activeTab.isAlternateScreen"
             :history-enabled="activeTab.historyEnabled"
             :remote-cwd="activeTab.remoteCwd"
+            :os-hint="activeTab.telemetry?.osName ?? null"
+            :last-exit-code="activeTab.lastExitCode"
+            :last-command-text="activeTab.lastCommandText"
             :mobile="isMobileLayout"
             @fill="handleCommandFill"
             @save-snippet="handleOpenSaveSnippet"
+            @open-settings="settingsOpen = true"
             @return-focus="focusActiveTerminal()"
           />
 
@@ -1332,6 +1706,7 @@ function openEditHostModal(host: HostConfig) {
                 v-model:current-dir="activeTab.sftpDir"
                 v-model:follow-terminal-cwd="activeTab.followTerminalCwd"
                 :tab-id="activeTab.tabId"
+                :host-scope-key="activeTab.hostId ?? activeTab.hostname"
                 :session-id="activeTab.sessionId"
                 :is-connected="activeTab.state === 'connected'"
                 :remote-cwd="activeTab.remoteCwd"
@@ -1377,6 +1752,7 @@ function openEditHostModal(host: HostConfig) {
       :editing-host="editingHost"
       :default-group-id="defaultGroupIdForNewHost"
       @close="hostEditorOpen = false"
+      @saved="handleHostSaved"
       @open-credentials="credentialsOpen = true"
     />
 
@@ -1479,6 +1855,62 @@ function openEditHostModal(host: HostConfig) {
       @saved="() => filePanelRef?.refresh()"
     />
 
+    <CommandPaletteModal
+      :open="commandPaletteOpen"
+      :items="paletteItems"
+      @close="commandPaletteOpen = false"
+    />
+
+    <dialog
+      ref="closeConfirmDialogRef"
+      class="modal-dialog modal-sm"
+      aria-labelledby="exit-guard-title"
+    >
+      <header class="modal-header">
+        <div class="modal-header-icon is-warn" aria-hidden="true">
+          <CircleAlert />
+        </div>
+        <div class="modal-heading">
+          <h1 id="exit-guard-title" class="modal-title">确认退出 TermPulse？</h1>
+          <p class="modal-subtitle">当前仍有活动连接或传输任务</p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon btn-sm modal-close"
+          aria-label="取消退出"
+          @click="closeConfirmDialogRef?.close()"
+        >
+          <X />
+        </button>
+      </header>
+      <div class="modal-body">
+        <p class="exit-guard-text">
+          检测到
+          <strong v-if="connectedSessionCount > 0">{{ connectedSessionCount }} 个已连接的 SSH 会话</strong>
+          <template v-if="connectedSessionCount > 0 && activeTransferCount > 0">和 </template>
+          <strong v-if="activeTransferCount > 0">{{ activeTransferCount }} 个进行中的 SFTP 传输</strong>
+          。退出将断开所有会话并中止未完成传输。
+        </p>
+      </div>
+      <div class="modal-actions">
+        <button
+          type="button"
+          class="btn"
+          autofocus
+          @click="closeConfirmDialogRef?.close()"
+        >
+          留在这里
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          @click="void confirmAndExitWindow()"
+        >
+          断开并退出
+        </button>
+      </div>
+    </dialog>
+
     <UpdateModal />
   </div>
 </template>
@@ -1571,6 +2003,19 @@ function openEditHostModal(host: HostConfig) {
   overflow: hidden;
 }
 
+.topbar-center.is-env-prod {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border-subtle));
+  background: color-mix(in srgb, var(--danger-bg) 55%, var(--bg-surface));
+}
+
+.crumb-env-badge {
+  height: 18px;
+  padding: 0 7px;
+  font-size: 10px;
+  font-weight: 700;
+  flex: none;
+}
+
 .crumb-host {
   font-weight: 600;
   white-space: nowrap;
@@ -1585,6 +2030,28 @@ function openEditHostModal(host: HostConfig) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.palette-trigger-btn {
+  gap: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.palette-trigger-btn:hover {
+  border-color: var(--border-color);
+  background: var(--bg-hover);
+}
+
+.exit-guard-text {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.exit-guard-text strong {
+  color: var(--text-primary);
 }
 
 .topbar-sep {
@@ -1651,6 +2118,36 @@ function openEditHostModal(host: HostConfig) {
 .tab-wrap:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.tab-wrap[data-env="prod"] {
+  box-shadow: inset 0 2px 0 var(--danger);
+}
+
+.tab-wrap[data-env="staging"] {
+  box-shadow: inset 0 2px 0 var(--warn);
+}
+
+.tab-wrap[data-env="dev"] {
+  box-shadow: inset 0 2px 0 var(--success);
+}
+
+.tab-wrap[data-env="test"] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tab-wrap.is-active[data-env="prod"] {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border-color));
+  box-shadow: inset 0 2px 0 var(--danger), var(--shadow-sm);
+}
+
+.tab-env-badge {
+  height: 15px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex: none;
 }
 
 .tab-wrap.is-active {

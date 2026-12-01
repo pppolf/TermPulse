@@ -11,6 +11,7 @@ import {
 } from "@lucide/vue";
 import TerminalView from "@/components/terminal/TerminalView.vue";
 import { useHostsStore } from "@/stores/hosts";
+import { HOST_ENV_COLOR_META } from "@/types/host";
 import {
   MAX_PANES_PER_WORKSPACE,
   useSessionsStore,
@@ -276,6 +277,7 @@ function splitterStyle(bar: SplitterBar) {
         :class="{
           'is-focused': tab.tabId === sessions.activeTabId,
           'is-multi': layout.paneCount > 1,
+          'is-env-prod': tab.envColor === 'prod',
           'is-broadcast':
             Boolean(activeWorkspace?.broadcastEnabled) &&
             layout.paneCount > 1 &&
@@ -290,6 +292,14 @@ function splitterStyle(bar: SplitterBar) {
             <span class="status-dot" :data-state="tab.state" aria-hidden="true" />
             <span class="pane-title" :title="`${tab.username}@${tab.hostname}:${tab.port}`">
               {{ tab.title }}
+            </span>
+            <span
+              v-if="tab.envColor"
+              class="badge pane-env-badge"
+              :class="`badge-${HOST_ENV_COLOR_META[tab.envColor].tone}`"
+              :title="HOST_ENV_COLOR_META[tab.envColor].label"
+            >
+              {{ HOST_ENV_COLOR_META[tab.envColor].shortLabel }}
             </span>
             <span class="pane-addr">{{ tab.username }}@{{ tab.hostname }}</span>
             <span v-if="tab.isAlternateScreen" class="badge badge-accent">全屏</span>
@@ -385,6 +395,15 @@ function splitterStyle(bar: SplitterBar) {
             @resize="(size) => emit('terminalResize', tab, size)"
             @alternate-screen-change="(v) => (tab.isAlternateScreen = v)"
             @cwd-change="(cwd) => (tab.remoteCwd = cwd)"
+            @shell-command-finish="
+              (info) => {
+                tab.shellIntegrated = true;
+                tab.lastExitCode = info.exitCode;
+                if (info.command) {
+                  tab.lastCommandText = info.command;
+                }
+              }
+            "
             @split-right="emit('splitPane', tab, 'horizontal')"
             @split-down="emit('splitPane', tab, 'vertical')"
             @open-port-forwards="emit('openPortForwards', tab)"
@@ -479,6 +498,19 @@ function splitterStyle(bar: SplitterBar) {
 .pane-slot.is-multi.is-focused {
   border-color: color-mix(in srgb, var(--accent) 62%, var(--border-color));
   z-index: 2;
+}
+
+.pane-slot.is-multi.is-env-prod {
+  border-top: 2px solid var(--danger);
+}
+
+.pane-env-badge {
+  height: 15px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  flex: none;
 }
 
 .pane-slot.is-multi.is-broadcast {

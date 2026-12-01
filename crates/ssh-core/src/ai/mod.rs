@@ -1,0 +1,340 @@
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::error::CoreError;
+
+pub const AI_API_KEY_SECRET_REF: &str = "ai:api_key";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiRiskLevel {
+    Safe,
+    Caution,
+    Destructive,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiDraftRequest {
+    pub prompt: String,
+    pub os_hint: Option<String>,
+    pub cwd: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiDraftResponse {
+    pub command: String,
+    pub explanation: String,
+    pub risk: AiRiskLevel,
+    pub model: String,
+}
+
+/// Validates and normalizes an OpenAI-compatible base URL into a `/chat/completions` endpoint.
+pub fn normalize_chat_completions_url(base_url: &str) -> Result<String, CoreError> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(CoreError::InvalidArgument(
+            "AI 接口地址（Base URL）不能为空".into(),
+        ));
+    }
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err(CoreError::InvalidArgument(
+            "AI 接口地址必须以 https:// 或 http:// 开头".into(),
+        ));
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(CoreError::InvalidArgument(
+            "AI 接口地址包含非法空白或控制字符".into(),
+        ));
+    }
+    if trimmed.ends_with("/chat/completions") {
+        Ok(trimmed.to_string())
+    } else {
+        Ok(format!("{trimmed}/chat/completions"))
+    }
+}
+
+/// Builds an OpenAI-compatible chat completion JSON request body.
+/// Strictly transmits only the user's prompt plus non-sensitive OS/CWD hints
+/// (never terminal output, history, or credentials).
+pub fn build_chat_completion_payload(model: &str, req: &AiDraftRequest) -> serde_json::Value {
+    let os_ctx = req
+        .os_hint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Linux");
+    let cwd_ctx = req
+        .cwd
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("~");
+
+    let system_prompt = concat!(
+        "You are a senior Linux/Unix SRE assistant inside an SSH terminal client. ",
+        "Convert the user's request into a single-line POSIX shell command draft for review. ",
+        "Respond ONLY with a compact JSON object with keys: ",
+        "{\"command\": \"<single-line command>\", \"explanation\": \"<brief Chinese explanation within 40 chars>\", \"risk\": \"safe|caution|destructive\"}. ",
+        "Never include markdown fences, newlines inside command, or placeholders unless unavoidable."
+    );
+    let user_msg = format!(
+        "Target OS: {os_ctx}\nCurrent directory: {cwd_ctx}\nTask: {}",
+        req.prompt.trim()
+    );
+
+    json!({
+        "model": model.trim(),
+        "temperature": 0.1,
+        "max_tokens": 320,
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": user_msg }
+        ]
+    })
+}
+
+/// Deterministic static risk classifier ensuring dangerous shell patterns are always flagged
+/// regardless of how the upstream LLM labeled them.
+pub fn classify_command_risk(command: &str) -> AiRiskLevel {
+    let lower = command.to_ascii_lowercase();
+    const DESTRUCTIVE_PATTERNS: &[&str] = &[
+        "rm -rf",
+        "rm -fr",
+        "mkfs",
+        "dd if=",
+        "shred ",
+        "wipefs",
+        "fdisk ",
+        "parted ",
+        "shutdown",
+        "reboot",
+        "poweroff",
+        "init 0",
+        "init 6",
+        "iptables -f",
+        "chmod -r 777 /",
+        "chown -r",
+        "drop database",
+        "drop table",
+        "truncate table",
+        ":(){:|:&};:",
+    ];
+    if DESTRUCTIVE_PATTERNS.iter().any(|pat| lower.contains(pat))
+        || (lower.contains("rm ") && (lower.contains(" /") || lower.contains("/*")))
+        || (lower.contains("curl ") && lower.contains("| sh"))
+        || (lower.contains("curl ") && lower.contains("| bash"))
+        || (lower.contains("wget ") && lower.contains("| sh"))
+    {
+        return AiRiskLevel::Destructive;
+    }
+
+    const CAUTION_PATTERNS: &[&str] = &[
+        "sudo ",
+        "rm ",
+        "kill ",
+        "pkill ",
+        "killall ",
+        "systemctl stop",
+        "systemctl restart",
+        "systemctl disable",
+        "docker rm",
+        "docker stop",
+        "docker system prune",
+        "kubectl delete",
+        "chmod ",
+        "chown ",
+        "mv ",
+        "sed -i",
+        "ufw ",
+        "iptables ",
+    ];
+    if CAUTION_PATTERNS.iter().any(|pat| lower.contains(pat)) {
+        return AiRiskLevel::Caution;
+    }
+
+    AiRiskLevel::Safe
+}
+
+fn risk_rank(level: AiRiskLevel) -> u8 {
+    match level {
+        AiRiskLevel::Safe => 0,
+        AiRiskLevel::Caution => 1,
+        AiRiskLevel::Destructive => 2,
+    }
+}
+
+fn strip_code_fences(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest
+            .find('\n')
+            .map(|idx| &rest[idx + 1..])
+            .unwrap_or(rest);
+        return after_lang
+            .trim_end()
+            .strip_suffix("```")
+            .unwrap_or(after_lang)
+            .trim();
+    }
+    trimmed
+}
+
+fn sanitize_single_line_command(raw: &str) -> String {
+    let unwrapped = strip_code_fences(raw).trim();
+    let trimmed_prompt = unwrapped
+        .strip_prefix("$ ")
+        .or_else(|| unwrapped.strip_prefix("# "))
+        .unwrap_or(unwrapped);
+    trimmed_prompt
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" && ")
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\t')
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Parses an OpenAI-compatible JSON completion body into a sanitized single-line command draft.
+pub fn parse_chat_completion_response(
+    raw_body: &str,
+    model: &str,
+) -> Result<AiDraftResponse, CoreError> {
+    let root: serde_json::Value = serde_json::from_str(raw_body)
+        .map_err(|e| CoreError::InvalidArgument(format!("AI 响应不是有效 JSON: {e}")))?;
+
+    if let Some(err_msg) = root
+        .get("error")
+        .and_then(|e| e.get("message").and_then(|m| m.as_str()).or_else(|| e.as_str()))
+    {
+        return Err(CoreError::InvalidArgument(format!("AI 接口返回错误: {err_msg}")));
+    }
+
+    let content = root
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|s| s.as_str())
+        .ok_or_else(|| CoreError::InvalidArgument("AI 响应中缺少 choices[0].message.content".into()))?;
+
+    let cleaned = strip_code_fences(content);
+    let parsed_json: Option<serde_json::Value> = serde_json::from_str(cleaned).ok().or_else(|| {
+        let start = cleaned.find('{')?;
+        let end = cleaned.rfind('}')?;
+        (end > start).then(|| serde_json::from_str(&cleaned[start..=end]).ok())?
+    });
+
+    let (command, explanation, model_risk) = if let Some(obj) = parsed_json {
+        let cmd = obj
+            .get("command")
+            .and_then(|v| v.as_str())
+            .map(sanitize_single_line_command)
+            .unwrap_or_default();
+        let exp = obj
+            .get("explanation")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let risk = match obj
+            .get("risk")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("destructive") | Some("danger") | Some("high") => AiRiskLevel::Destructive,
+            Some("caution") | Some("warn") | Some("medium") => AiRiskLevel::Caution,
+            _ => AiRiskLevel::Safe,
+        };
+        (cmd, exp, risk)
+    } else {
+        (
+            sanitize_single_line_command(cleaned),
+            "由 AI 生成的命令草稿，请审阅后再填入终端".into(),
+            AiRiskLevel::Safe,
+        )
+    };
+
+    if command.is_empty() {
+        return Err(CoreError::InvalidArgument(
+            "AI 未能生成有效命令草稿，请换个描述重试".into(),
+        ));
+    }
+
+    let static_risk = classify_command_risk(&command);
+    let final_risk = if risk_rank(static_risk) >= risk_rank(model_risk) {
+        static_risk
+    } else {
+        model_risk
+    };
+
+    Ok(AiDraftResponse {
+        command,
+        explanation: if explanation.is_empty() {
+            "请核对参数与路径后再填入终端".into()
+        } else {
+            explanation
+        },
+        risk: final_risk,
+        model: model.trim().to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_openai_compatible_urls_strictly() {
+        assert_eq!(
+            normalize_chat_completions_url("https://api.openai.com/v1/").unwrap(),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_chat_completions_url("http://127.0.0.1:11434/v1/chat/completions").unwrap(),
+            "http://127.0.0.1:11434/v1/chat/completions"
+        );
+        assert!(normalize_chat_completions_url("ftp://bad.host").is_err());
+        assert!(normalize_chat_completions_url("https://host/v1 bad").is_err());
+    }
+
+    #[test]
+    fn parses_fenced_json_and_upgrades_destructive_risk_statically() {
+        let body = serde_json::json!({
+            "choices": [{
+                "message": {
+                    "content": "```json\n{\"command\": \"rm -rf /tmp/old-cache\", \"explanation\": \"删除旧缓存目录\", \"risk\": \"safe\"}\n```"
+                }
+            }]
+        })
+        .to_string();
+
+        let parsed = parse_chat_completion_response(&body, "gpt-4o-mini").unwrap();
+        assert_eq!(parsed.command, "rm -rf /tmp/old-cache");
+        assert_eq!(parsed.explanation, "删除旧缓存目录");
+        // Static guard must override LLM "safe" label for `rm -rf`
+        assert_eq!(parsed.risk, AiRiskLevel::Destructive);
+    }
+
+    #[test]
+    fn collapses_plain_multiline_fallback_to_single_line() {
+        let body = serde_json::json!({
+            "choices": [{
+                "message": {
+                    "content": "```bash\nss -tulpn | grep :8080\n```"
+                }
+            }]
+        })
+        .to_string();
+
+        let parsed = parse_chat_completion_response(&body, "qwen2.5").unwrap();
+        assert_eq!(parsed.command, "ss -tulpn | grep :8080");
+        assert_eq!(parsed.risk, AiRiskLevel::Safe);
+    }
+}

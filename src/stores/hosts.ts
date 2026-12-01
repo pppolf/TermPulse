@@ -55,6 +55,7 @@ export const useHostsStore = defineStore("hosts", () => {
         h.name.toLowerCase().includes(q) ||
         h.hostname.toLowerCase().includes(q) ||
         h.username.toLowerCase().includes(q) ||
+        h.envColor.toLowerCase().includes(q) ||
         h.tags.some((t) => t.toLowerCase().includes(q)),
     );
   });

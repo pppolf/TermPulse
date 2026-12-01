@@ -332,6 +332,9 @@ mod tests {
             history_enabled: true,
             tags: vec![],
             notes: String::new(),
+            startup_command: String::new(),
+            env_color: String::new(),
+            auto_reconnect: false,
             created_at: 0,
             updated_at: 0,
         })

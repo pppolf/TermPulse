@@ -46,6 +46,8 @@ pub struct SftpEntry {
     pub size: Option<u64>,
     pub permissions: Option<u32>,
     pub modified_at: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_target: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

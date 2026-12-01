@@ -12,6 +12,7 @@ export interface SftpEntry {
   size: number | null;
   permissions: number | null;
   modifiedAt: number | null;
+  linkTarget?: string | null;
 }
 
 export interface RemotePathListResponse {
