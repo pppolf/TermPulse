@@ -108,6 +108,10 @@ function setupResponsiveNavbar() {
 function detectPlatform() {
   const ua = (navigator.userAgent || "").toLowerCase();
   const plat = (navigator.platform || "").toLowerCase();
+  // Check Android before Linux because Android UAs include "Linux; Android ..."
+  if (ua.includes("android")) {
+    return "android";
+  }
   if (ua.includes("win") || plat.includes("win")) {
     return "windows";
   }
@@ -125,13 +129,21 @@ function highlightCurrentPlatform() {
   if (!os) {
     return;
   }
-  const card = document.querySelector(`.download-card[data-platform="${os}"]`);
+  const card = document.querySelector(`[data-platform="${os}"]`);
   const badge = document.querySelector(`[data-rec="${os}"]`);
   if (card) {
     card.classList.add("is-recommended");
   }
   if (badge) {
     badge.hidden = false;
+  }
+  // On Android devices, move the Android card first in DOM order so visual & focus order stay in sync
+  if (os === "android") {
+    const stack = document.getElementById("downloads-stack");
+    const mobileWrap = document.getElementById("mobile-card-wrap");
+    if (stack && mobileWrap) {
+      stack.prepend(mobileWrap);
+    }
   }
 }
 
@@ -168,6 +180,9 @@ function classifyAssetKey(filename) {
   if (name.endsWith(".deb")) {
     return "linux-deb";
   }
+  if (name.endsWith(".apk")) {
+    return "android-arm64";
+  }
   return null;
 }
 
@@ -197,7 +212,9 @@ function applyReleaseData(data) {
 
   const assetsMap = data.assets || {};
   const allButtons = Array.from(document.querySelectorAll("a[data-asset]"));
+  const desktopButtons = allButtons.filter((b) => b.dataset.asset !== "android-arm64");
   let readyCount = 0;
+  let desktopReadyCount = 0;
 
   for (const btn of allButtons) {
     const key = btn.dataset.asset;
@@ -217,6 +234,19 @@ function applyReleaseData(data) {
         btn.title = `${item.name} (${tag} · ${sizeText})`;
       }
       readyCount += 1;
+      if (key !== "android-arm64") {
+        desktopReadyCount += 1;
+      }
+    } else if (key === "android-arm64") {
+      btn.href = `${GITHUB_ACTIONS_PAGE}/workflows/build-mobile.yml`;
+      btn.target = "_blank";
+      btn.rel = "noopener noreferrer";
+      btn.removeAttribute("download");
+      btn.removeAttribute("aria-disabled");
+      if (verEl) {
+        verEl.textContent = "测试包 ↗";
+      }
+      btn.title = "Android APK 随下一正式版同步开放本站直链；点击可前往 GitHub Actions 获取最新构建";
     } else {
       btn.href = GITHUB_RELEASES_PAGE;
       btn.target = "_blank";
@@ -275,7 +305,7 @@ function applyReleaseData(data) {
       link.rel = "noopener noreferrer";
       link.textContent = "查看实时构建进度 ↗";
       banner.append(link);
-    } else if (readyCount < allButtons.length) {
+    } else if (desktopReadyCount < desktopButtons.length) {
       banner.hidden = false;
       banner.replaceChildren();
       banner.append(

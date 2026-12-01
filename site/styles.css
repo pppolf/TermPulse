@@ -261,6 +261,22 @@ button:focus-visible {
   background: #f8fafc;
 }
 
+@media (max-width: 560px) {
+  .header-inner {
+    gap: 10px;
+  }
+
+  .brand-text small,
+  .repo-extra {
+    display: none;
+  }
+
+  .repo-link {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+}
+
 /* Main */
 main {
   flex: 1 0 auto;
@@ -358,9 +374,15 @@ main {
   text-underline-offset: 2px;
 }
 
-/* Download Cards Grid with True CSS Subgrid Alignment */
-.cards-grid {
+/* Download Cards Stack + Desktop Subgrid + Adaptive Mobile Card */
+.downloads-stack {
   margin-block-start: clamp(28px, 4vh, 42px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.cards-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
@@ -376,7 +398,7 @@ main {
 
 @media (max-width: 640px) {
   .cards-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -573,12 +595,141 @@ main {
   align-self: end;
 }
 
+/* Mobile Android Horizontal Showcase Card */
+.mobile-card-wrap {
+  container: mobile-card / inline-size;
+  text-align: start;
+}
+
+.mobile-download-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.mobile-download-card.is-recommended {
+  border-color: #9dc2ff;
+  box-shadow:
+    0 0 0 1px rgba(22, 104, 255, 0.1),
+    0 14px 36px rgba(22, 104, 255, 0.09),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+@media (hover: hover) {
+  .mobile-download-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 38px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+}
+
+.mobile-card-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-inline-size: 0;
+}
+
+.os-tile.is-android {
+  background: #e8f8ef;
+  color: #15803d;
+}
+
+.mobile-card-copy {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.mobile-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mobile-card-copy h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.mobile-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: #e8f8ef;
+  color: #15803d;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.mobile-card-copy p {
+  margin: 5px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.mobile-card-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex: none;
+}
+
+.mobile-ios-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@container mobile-card (inline-size > 680px) {
+  .mobile-download-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 20px 24px;
+  }
+
+  .mobile-card-lead {
+    align-items: center;
+  }
+
+  .mobile-card-actions {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .mobile-dl-btn {
+    inline-size: auto;
+    min-inline-size: 246px;
+  }
+
+  .mobile-ios-note {
+    white-space: nowrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .download-card,
+  .mobile-download-card,
   .dl-btn {
     transition: none;
   }
   .download-card:hover,
+  .mobile-download-card:hover,
   .dl-btn:hover {
     transform: none;
   }
@@ -671,14 +822,14 @@ main {
 }
 
 @media (max-width: 720px) {
-  .feature-grid,
-  .guide-grid {
-    grid-template-columns: 1fr;
+  .feature-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .feature-card,
 .guide-card {
+  min-inline-size: 0;
   padding: 22px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -702,18 +853,31 @@ main {
 
 .guide-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
+}
+
+@media (max-width: 900px) {
+  .guide-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .guide-card pre {
   margin: 12px 0 0;
   padding: 12px 14px;
+  max-inline-size: 100%;
   border-radius: var(--radius-sm);
   background: var(--bg-code);
   color: #e2e8f0;
   overflow-x: auto;
   font-size: 13px;
+}
+
+.steps-strip code,
+.feature-card code,
+.guide-card p code {
+  overflow-wrap: anywhere;
 }
 
 .guide-card pre code {
@@ -723,6 +887,7 @@ main {
 }
 
 .checksum-box {
+  min-inline-size: 0;
   margin-block-start: 20px;
   padding: 20px 22px;
   border: 1px solid var(--border-subtle);

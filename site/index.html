@@ -6,7 +6,7 @@
     <title>TermPulse — 跨平台开源 SSH 终端与实时服务器监控下载</title>
     <meta
       name="description"
-      content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、多窗格分屏与广播、SSH 端口转发、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与云端自动更新。"
+      content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、多窗格分屏与广播、SSH 端口转发、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与 Android。"
     />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="stylesheet" href="./styles.css?v=1.1.0" />
@@ -52,7 +52,7 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span>GitHub 开源仓库</span>
+            <span>GitHub<span class="repo-extra"> 开源仓库</span></span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M7 17 17 7" />
               <path d="M7 7h10v10" />
@@ -87,13 +87,14 @@
               </svg>
             </a>
             <span class="hero-dot" aria-hidden="true">·</span>
-            <span id="release-meta">免费开源（MIT）· Windows / macOS / Linux 三端原生客户端</span>
+            <span id="release-meta">免费开源（MIT）· Windows / macOS / Linux / Android 跨平台客户端</span>
           </p>
 
           <p id="status-banner" class="status-banner" role="status" hidden></p>
         </div>
 
-        <div class="cards-grid" aria-label="各平台安装包下载">
+        <div class="downloads-stack" id="downloads-stack">
+        <div class="cards-grid" aria-label="桌面端安装包下载">
           <!-- Windows Card -->
           <article class="download-card" data-platform="windows">
             <div class="card-top">
@@ -235,6 +236,46 @@
           </article>
         </div>
 
+        <!-- Mobile Android Card (container-query adaptive horizontal card; moves first in DOM on Android devices) -->
+        <div class="mobile-card-wrap" id="mobile-card-wrap">
+          <article class="mobile-download-card" data-platform="android" aria-label="Android 移动端下载">
+            <div class="mobile-card-lead">
+              <span class="os-tile is-android" aria-hidden="true">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M17.53 8.95 19.3 5.9a.55.55 0 0 0-.2-.75.55.55 0 0 0-.75.2l-1.8 3.1A10.97 10.97 0 0 0 12 7.5c-1.63 0-3.17.34-4.55.95l-1.8-3.1a.55.55 0 0 0-.75-.2.55.55 0 0 0-.2.75l1.77 3.05C3.65 10.5 1.85 13.3 1.5 16.6h21c-.35-3.3-2.15-6.1-4.97-7.65ZM7.5 14a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm9 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
+                </svg>
+              </span>
+
+              <div class="mobile-card-copy">
+                <div class="mobile-card-title-row">
+                  <h2>Android 版</h2>
+                  <span class="mobile-chip">移动端</span>
+                  <span class="rec-badge" data-rec="android" hidden>推荐 · 当前系统</span>
+                </div>
+                <p>
+                  适用于 Android 10 及以上（ARM64 手机 / 平板）· 独立触屏终端、粘滞 Ctrl/Esc 辅助键栏、SAF 文件传输与弱网断线保草稿。
+                </p>
+              </div>
+            </div>
+
+            <footer class="mobile-card-actions">
+              <a class="dl-btn is-primary mobile-dl-btn" data-asset="android-arm64" href="#download" aria-disabled="true">
+                <span class="dl-main">
+                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span class="dl-label">下载 Android APK</span>
+                </span>
+                <span class="dl-ver" data-ver-tag>ARM64</span>
+              </a>
+              <span class="mobile-ios-note">iOS 端筹备中</span>
+            </footer>
+          </article>
+        </div>
+        </div>
+
         <ol class="steps-strip" aria-label="快速上手步骤">
           <li><span>01</span> 下载并安装客户端</li>
           <li><span>02</span> 添加主机或导入 <code>~/.ssh/config</code></li>
@@ -288,7 +329,7 @@
       <section class="content-section" id="guide" aria-labelledby="guide-title">
         <div class="section-head">
           <p class="section-eyebrow">安装与校验指南</p>
-          <h2 id="guide-title">三端首次运行说明与 SHA-256 校验值</h2>
+          <h2 id="guide-title">各平台首次运行说明与 SHA-256 校验值</h2>
         </div>
 
         <div class="guide-grid">
@@ -302,6 +343,13 @@
             <h3>Linux AppImage 运行方式</h3>
             <p>下载完成后赋予可执行权限即可直接启动（也可用 <code>sudo dpkg -i *.deb</code> 安装 Debian/Ubuntu 包）：</p>
             <pre><code>chmod +x TermPulse_*.AppImage &amp;&amp; ./TermPulse_*.AppImage</code></pre>
+          </article>
+
+          <article class="guide-card">
+            <h3>Android APK 安装与数据迁移</h3>
+            <p>
+              下载 <code>*_android_arm64.apk</code> 后直接点击安装；若系统提示「禁止安装未知来源应用」，允许浏览器或文件管理器安装即可。跨端同步主机与凭据可使用应用内「加密配置包导出/导入」。
+            </p>
           </article>
         </div>
 

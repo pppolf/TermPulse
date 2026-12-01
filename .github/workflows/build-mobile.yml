@@ -4,13 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       build_mode:
-        description: "Android APK build mode (debug = ready to sideload; release = unsigned/signed release)"
+        description: "Android APK build mode (release = small optimized signed APK; debug = debug symbols)"
         required: false
-        default: "debug"
+        default: "release"
         type: choice
         options:
-          - debug
           - release
+          - debug
+      publish_tag:
+        description: "Optional existing GitHub Release tag (e.g. v1.1.0) to attach this APK and sync to website mirror"
+        required: false
+        default: ""
+        type: string
   push:
     branches: [main]
     paths:
@@ -24,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-apk:
@@ -68,11 +73,13 @@ jobs:
             yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
             NDK_ROOT="${SDK_ROOT}/ndk/27.2.12479018"
           fi
+          BUILD_TOOLS_DIR="$(ls -d "${SDK_ROOT}/build-tools/"* 2>/dev/null | sort -V | tail -n 1 || true)"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "NDK_HOME=${NDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK_HOME=${NDK_ROOT}" >> "${GITHUB_ENV}"
-          echo "Resolved ANDROID_HOME=${SDK_ROOT}, NDK_HOME=${NDK_ROOT}"
+          echo "ANDROID_BUILD_TOOLS=${BUILD_TOOLS_DIR}" >> "${GITHUB_ENV}"
+          echo "Resolved ANDROID_HOME=${SDK_ROOT}, NDK_HOME=${NDK_ROOT}, BUILD_TOOLS=${BUILD_TOOLS_DIR}"
 
       - name: Install frontend dependencies and build dist
         run: |
@@ -88,33 +95,178 @@ jobs:
 
       - name: Build Android ARM64 APK
         env:
-          BUILD_MODE: ${{ inputs.build_mode || 'debug' }}
+          BUILD_MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           set -euo pipefail
-          if [[ "${BUILD_MODE}" == "release" ]]; then
-            pnpm tauri android build --apk --target aarch64 --ci
-          else
+          if [[ "${BUILD_MODE}" == "debug" ]]; then
             pnpm tauri android build --apk --debug --target aarch64 --ci
+          else
+            pnpm tauri android build --apk --target aarch64 --ci
           fi
 
-      - name: Collect built APK artifact
+      - name: Align, sign, and stage APK artifact
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'release' }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          mkdir -p mobile-artifacts
-          APK_PATH="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
-          if [[ -z "${APK_PATH}" ]]; then
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ -n "${PUBLISH_TAG:-}" ]]; then
+            VERSION="${PUBLISH_TAG#v}"
+          fi
+
+          RAW_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          if [[ -z "${RAW_APK}" ]]; then
             echo "::error::No APK produced under src-tauri/gen/android/app/build/outputs/apk"
             exit 1
           fi
-          cp "${APK_PATH}" "mobile-artifacts/TermPulse-android-arm64.apk"
+
+          mkdir -p mobile-artifacts
+          FINAL_APK="mobile-artifacts/TermPulse_${VERSION}_android_arm64.apk"
+
+          if [[ "${BUILD_MODE}" == "debug" ]]; then
+            cp "${RAW_APK}" "${FINAL_APK}"
+          else
+            ALIGNED_APK="mobile-artifacts/aligned.apk"
+            "${ANDROID_BUILD_TOOLS}/zipalign" -f -p 4 "${RAW_APK}" "${ALIGNED_APK}"
+            if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" ]]; then
+              KEYSTORE_FILE="$(mktemp)"
+              printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+              "${ANDROID_BUILD_TOOLS}/apksigner" sign \
+                --ks "${KEYSTORE_FILE}" \
+                --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+                --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+                --key-pass "pass:${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}" \
+                --out "${FINAL_APK}" \
+                "${ALIGNED_APK}"
+              rm -f "${KEYSTORE_FILE}"
+            else
+              COMMUNITY_KS="$(mktemp --suffix=.keystore)"
+              rm -f "${COMMUNITY_KS}"
+              keytool -genkeypair -v \
+                -keystore "${COMMUNITY_KS}" \
+                -storepass "termpulse-community" \
+                -alias "termpulse" \
+                -keypass "termpulse-community" \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=TermPulse Community, O=pppolf, C=CN" >/dev/null 2>&1
+              "${ANDROID_BUILD_TOOLS}/apksigner" sign \
+                --ks "${COMMUNITY_KS}" \
+                --ks-pass "pass:termpulse-community" \
+                --ks-key-alias "termpulse" \
+                --key-pass "pass:termpulse-community" \
+                --out "${FINAL_APK}" \
+                "${ALIGNED_APK}"
+              rm -f "${COMMUNITY_KS}"
+            fi
+            rm -f "${ALIGNED_APK}"
+            "${ANDROID_BUILD_TOOLS}/apksigner" verify "${FINAL_APK}"
+          fi
+
+          echo "APK_FILE=${FINAL_APK}" >> "${GITHUB_ENV}"
           ls -lh mobile-artifacts/
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TermPulse-android-arm64-apk
-          path: mobile-artifacts/TermPulse-android-arm64.apk
+          path: mobile-artifacts/*.apk
           retention-days: 14
+
+      - name: Attach APK to GitHub Release & sync cloud download mirror (optional)
+        if: inputs.publish_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.publish_tag }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+        run: |
+          set -euo pipefail
+          gh release upload "${RELEASE_TAG}" "${APK_FILE}" --clobber
+
+          if [[ -z "${DEPLOY_SSH_KEY:-}" || -z "${DEPLOY_HOST:-}" ]]; then
+            echo "DEPLOY_SSH_KEY / DEPLOY_HOST not configured; skipping cloud mirror sync."
+            exit 0
+          fi
+
+          WORK_DIR="$(mktemp -d)"
+          ASSETS_DIR="${WORK_DIR}/${RELEASE_TAG}"
+          mkdir -p "${ASSETS_DIR}"
+          gh release download "${RELEASE_TAG}" --dir "${ASSETS_DIR}" --clobber
+
+          python3 - "${ASSETS_DIR}" "${WORK_DIR}/downloads.json" "${RELEASE_TAG}" <<'PY'
+          import datetime, hashlib, json, os, sys
+
+          assets_dir, dst, tag = sys.argv[1], sys.argv[2], sys.argv[3]
+          version = tag.lstrip("v")
+
+          def classify(name: str):
+              low = name.lower()
+              if low.endswith((".sig", ".json", ".tar.gz")):
+                  return None
+              if low.endswith("-setup.exe") or low.endswith(".exe"):
+                  return "windows-nsis"
+              if low.endswith(".msi"):
+                  return "windows-msi"
+              if low.endswith(".dmg"):
+                  return "macos-arm64" if ("aarch64" in low or "arm64" in low) else "macos-x64"
+              if low.endswith(".appimage"):
+                  return "linux-appimage"
+              if low.endswith(".deb"):
+                  return "linux-deb"
+              if low.endswith(".apk"):
+                  return "android-arm64"
+              return None
+
+          assets = {}
+          for fname in sorted(os.listdir(assets_dir)):
+              fpath = os.path.join(assets_dir, fname)
+              if not os.path.isfile(fpath):
+                  continue
+              key = classify(fname)
+              if not key or key in assets:
+                  continue
+              h = hashlib.sha256()
+              with open(fpath, "rb") as fp:
+                  for chunk in iter(lambda: fp.read(1024 * 1024), b""):
+                      h.update(chunk)
+              assets[key] = {
+                  "name": fname,
+                  "size": os.path.getsize(fpath),
+                  "sha256": h.hexdigest(),
+                  "url": f"./releases/{tag}/{fname}",
+              }
+
+          payload = {
+              "tag": tag,
+              "version": version,
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "assets": assets,
+          }
+          with open(dst, "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+
+          SSH_USER="${DEPLOY_USER:-termpulse-deploy}"
+          REMOTE_DIR="${DEPLOY_DIR:-/var/www/termpulse-releases}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          SSH_OPTS="-i ${HOME}/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
+          ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "mkdir -p '${REMOTE_DIR}/${RELEASE_TAG}'"
+          rsync -avz --chmod=F644,D755 -e "ssh ${SSH_OPTS}" "${APK_FILE}" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/${RELEASE_TAG}/"
+          scp ${SSH_OPTS} "${WORK_DIR}/downloads.json" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/downloads.json.tmp"
+          ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "chmod 644 '${REMOTE_DIR}/downloads.json.tmp' && mv -f '${REMOTE_DIR}/downloads.json.tmp' '${REMOTE_DIR}/downloads.json'"
+          rm -rf "${WORK_DIR}" ~/.ssh/deploy_key
 
   ios-core-check:
     name: Verify iOS ARM64 Rust Core Compilation
