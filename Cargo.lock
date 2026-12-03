@@ -5041,7 +5041,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-core"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -5703,7 +5703,7 @@ dependencies = [
 
 [[package]]
 name = "termpulse"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "reqwest",
  "rustls",

@@ -4,6 +4,10 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-03
+
+Persistent Android release signing, pre-install APK certificate compatibility verification, and one-time upgrade migration guidance.
+
 ### Android Release Signing & Upgrade Reliability
 - **Strict Persistent Android Signing in CI (`.github/workflows/release-desktop.yml`, `.github/workflows/build-mobile.yml`)**: Removed the silent ephemeral-keystore fallback from official tag releases and `publish_tag` runs, added pre-build keystore/alias verification and optional `ANDROID_CERT_SHA256` certificate fingerprint pinning, passed signing passwords via `env:`, and verified `apksigner verify --verbose --print-certs` output against the configured release certificate.
 - **Pre-Install APK Signature Compatibility Check (`mobile/android/AndroidUpdater.kt`, `src/stores/updater.ts`, `UpdateModal.vue`)**: Compares the downloaded APK's signing certificate (supporting APK Signature Scheme v3 rotation lineage) against the currently installed TermPulse package before invoking Android `PackageInstaller`, surfacing guided backup-and-reinstall instructions with a direct browser-download action on `signature_mismatch` instead of failing silently in the system installer.

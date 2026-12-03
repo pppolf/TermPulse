@@ -879,6 +879,10 @@ main {
   color: var(--text-secondary);
 }
 
+.guide-card p + p {
+  margin-top: 10px;
+}
+
 .guide-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

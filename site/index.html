@@ -9,7 +9,7 @@
       content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、多窗格分屏与广播、SSH 端口转发、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与 Android。"
     />
     <link rel="icon" type="image/png" href="./favicon.png" />
-    <link rel="stylesheet" href="./styles.css?v=1.2.1" />
+    <link rel="stylesheet" href="./styles.css?v=1.2.2" />
   </head>
   <body>
     <header class="site-header" id="site-header">
@@ -70,7 +70,7 @@
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               <path d="m9 12 2 2 4-4" />
             </svg>
-            <span>TermPulse · 官方云端直链下载 · <strong id="pill-version">v1.2.1</strong></span>
+            <span>TermPulse · 官方云端直链下载 · <strong id="pill-version">v1.2.2</strong></span>
           </p>
 
           <h1 id="hero-title" class="hero-title">
@@ -121,7 +121,7 @@
                   </svg>
                   <span class="dl-label">下载 EXE 安装包</span>
                 </span>
-                <span class="dl-ver" data-ver-tag>v1.2.1</span>
+                <span class="dl-ver" data-ver-tag>v1.2.2</span>
               </a>
               <a class="dl-btn is-secondary" data-asset="windows-msi" href="#download" aria-disabled="true">
                 <span class="dl-main">
@@ -132,7 +132,7 @@
                   </svg>
                   <span class="dl-label">MSI 企业安装包</span>
                 </span>
-                <span class="dl-ver" data-ver-tag>v1.2.1</span>
+                <span class="dl-ver" data-ver-tag>v1.2.2</span>
               </a>
             </footer>
 
@@ -167,7 +167,7 @@
                   </svg>
                   <span class="dl-label">Apple 芯片版 (M1–M4)</span>
                 </span>
-                <span class="dl-ver" data-ver-tag>v1.2.1</span>
+                <span class="dl-ver" data-ver-tag>v1.2.2</span>
               </a>
               <a class="dl-btn is-secondary" data-asset="macos-x64" href="#download" aria-disabled="true">
                 <span class="dl-main">
@@ -178,7 +178,7 @@
                   </svg>
                   <span class="dl-label">Intel 芯片版 (x64)</span>
                 </span>
-                <span class="dl-ver" data-ver-tag>v1.2.1</span>
+                <span class="dl-ver" data-ver-tag>v1.2.2</span>
               </a>
             </footer>
 
@@ -215,7 +215,7 @@
                   </svg>
                   <span class="dl-label">AppImage 通用版</span>
                 </span>
-                <span class="dl-ver" data-ver-tag>v1.2.1</span>
+                <span class="dl-ver" data-ver-tag>v1.2.2</span>
               </a>
               <a class="dl-btn is-secondary" data-asset="linux-deb" href="#download" aria-disabled="true">
                 <span class="dl-main">
@@ -226,7 +226,7 @@
                   </svg>
                   <span class="dl-label">DEB 安装包</span>
                 </span>
-                <span class="dl-ver" data-ver-tag>v1.2.1</span>
+                <span class="dl-ver" data-ver-tag>v1.2.2</span>
               </a>
             </footer>
 
@@ -489,10 +489,13 @@
             </div>
           </article>
 
-          <article class="guide-card">
-            <h3>Android APK 安装与数据迁移</h3>
+          <article class="guide-card" id="android-guide">
+            <h3>Android APK 安装与签名迁移</h3>
             <p>
-              下载 <code>*_android_arm64.apk</code> 后直接点击安装；若系统提示「禁止安装未知来源应用」，允许浏览器或文件管理器安装即可。跨端同步主机与凭据可使用应用内「加密配置包导出/导入」。
+              下载 <code>*_android_arm64.apk</code> 后直接点击安装；若系统提示「禁止安装未知来源应用」，允许浏览器或文件管理器安装即可。自 <code>v1.2.2</code> 起已启用长期固定发布签名，后续版本支持应用内一键覆盖升级。
+            </p>
+            <p>
+              <strong>已安装 <code>v1.2.1</code> 及更早版本的用户（仅需迁移一次）：</strong>因早期版本未固定签名证书，Android 系统无法直接覆盖安装。请先在旧版「导入/导出」中导出<strong>加密配置包</strong>，通过浏览器下载新版 APK，卸载旧版后安装新版再导入恢复。
             </p>
           </article>
         </div>
@@ -500,7 +503,7 @@
         <div class="checksum-box" id="checksum-box" hidden>
           <div class="checksum-head">
             <h3>当前版本安装包校验（SHA-256）</h3>
-            <span id="checksum-ver" class="mono-badge">v1.2.1</span>
+            <span id="checksum-ver" class="mono-badge">v1.2.2</span>
           </div>
           <div class="checksum-table-wrap">
             <table class="checksum-table">
@@ -531,6 +534,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=1.2.1"></script>
+    <script type="module" src="./app.js?v=1.2.2"></script>
   </body>
 </html>
