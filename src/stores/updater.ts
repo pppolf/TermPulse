@@ -58,6 +58,7 @@ export const useUpdaterStore = defineStore("updater", () => {
   const totalBytes = ref<number | null>(null);
   const permissionMessage = ref<string | null>(null);
   const errorMessage = ref<string | null>(null);
+  const errorCode = ref<string | null>(null);
   const modalOpen = ref(false);
   const lastCheckedAt = ref<number | null>(null);
   const dismissedVersion = ref<string | null>(null);
@@ -129,6 +130,7 @@ export const useUpdaterStore = defineStore("updater", () => {
               ? detail.totalBytes
               : androidUpdate.value?.size ?? null;
           errorMessage.value = null;
+          errorCode.value = null;
           permissionMessage.value = null;
           break;
         case "download_progress":
@@ -147,15 +149,21 @@ export const useUpdaterStore = defineStore("updater", () => {
             detail.message ||
             "请在系统设置中允许 TermPulse「安装未知应用」，开启后返回即可自动继续安装。";
           errorMessage.value = null;
+          errorCode.value = null;
           break;
         case "installer_launched":
           status.value = "installer-launched";
           permissionMessage.value = null;
           errorMessage.value = null;
+          errorCode.value = null;
           break;
         case "error":
           status.value = "error";
           permissionMessage.value = null;
+          errorCode.value =
+            typeof detail.code === "string" && detail.code.trim()
+              ? detail.code.trim()
+              : null;
           errorMessage.value = detail.error || "更新下载或安装失败，请重试。";
           break;
       }
@@ -415,6 +423,7 @@ export const useUpdaterStore = defineStore("updater", () => {
 
     status.value = "checking";
     errorMessage.value = null;
+    errorCode.value = null;
     permissionMessage.value = null;
 
     try {
@@ -480,6 +489,7 @@ export const useUpdaterStore = defineStore("updater", () => {
         ensureNativeListener();
         status.value = "downloading";
         errorMessage.value = null;
+        errorCode.value = null;
         permissionMessage.value = null;
         downloadedBytes.value = 0;
         totalBytes.value = mobileMeta.size;
@@ -507,6 +517,7 @@ export const useUpdaterStore = defineStore("updater", () => {
 
     status.value = "downloading";
     errorMessage.value = null;
+    errorCode.value = null;
     downloadedBytes.value = 0;
     totalBytes.value = null;
 
@@ -593,6 +604,7 @@ export const useUpdaterStore = defineStore("updater", () => {
     totalBytes,
     permissionMessage,
     errorMessage,
+    errorCode,
     modalOpen,
     lastCheckedAt,
     androidUpdate,

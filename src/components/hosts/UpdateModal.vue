@@ -55,7 +55,7 @@ const progressText = computed(() => {
     return "正在连接云端更新源…";
   }
   if (updater.status === "verifying") {
-    return "下载完成，正在校验安装包 SHA-256…";
+    return "下载完成，正在校验安装包完整性与签名…";
   }
   if (updater.status === "installing") {
     return "下载完成，正在校验签名并安装更新…";
@@ -265,6 +265,7 @@ function handleClose() {
             updater.isMobileUpdater &&
             updater.hasNativeAndroidInstaller &&
             updater.status === 'error' &&
+            updater.errorCode !== 'signature_mismatch' &&
             updater.androidUpdate
           "
           type="button"
@@ -284,6 +285,22 @@ function handleClose() {
         >
           <RotateCw :size="14" aria-hidden="true" />
           立即重启
+        </button>
+
+        <button
+          v-else-if="
+            updater.isMobileUpdater &&
+            updater.status === 'error' &&
+            updater.errorCode === 'signature_mismatch' &&
+            updater.androidUpdate
+          "
+          type="button"
+          class="btn btn-primary"
+          autofocus
+          @click="updater.openDownloadFallback()"
+        >
+          <ExternalLink :size="14" aria-hidden="true" />
+          浏览器下载新版 APK
         </button>
 
         <button

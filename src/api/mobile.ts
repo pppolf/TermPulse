@@ -95,6 +95,7 @@ export type NativeUpdateEvent =
   | {
       type: "error";
       error: string;
+      code?: string;
     };
 
 /** Event dispatched on `window` by the Android host whenever the IME shows/hides. */

@@ -43,6 +43,86 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Verify Android signing secrets
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'release' }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+          REQUIRE_PERSISTENT_SIGNING: ${{ inputs.publish_tag != '' || (github.repository == 'pppolf/TermPulse' && github.event_name != 'pull_request') }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${PUBLISH_TAG:-}" && "${BUILD_MODE}" != "release" ]]; then
+            echo "::error::Refusing to publish a debug-signed APK to release '${PUBLISH_TAG}'. Re-run with build_mode=release."
+            exit 1
+          fi
+
+          HAS_ANY=0
+          HAS_ALL=1
+          for v in "${ANDROID_KEYSTORE_BASE64:-}" "${ANDROID_KEYSTORE_PASSWORD:-}" "${ANDROID_KEY_ALIAS:-}"; do
+            if [[ -n "${v}" ]]; then
+              HAS_ANY=1
+            else
+              HAS_ALL=0
+            fi
+          done
+
+          if [[ "${HAS_ANY}" -eq 1 && "${HAS_ALL}" -eq 0 ]]; then
+            echo "::error::Android release signing secrets are partially configured. Provide all of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+
+          if [[ "${BUILD_MODE}" == "release" && "${REQUIRE_PERSISTENT_SIGNING}" == "true" && "${HAS_ALL}" -eq 0 ]]; then
+            echo "::error::Persistent Android release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS) are required on official builds and release publishing. Ensure they are configured as Repository Secrets (not Environment Secrets)."
+            exit 1
+          fi
+
+          if [[ "${BUILD_MODE}" != "release" || "${HAS_ALL}" -eq 0 ]]; then
+            exit 0
+          fi
+
+          KEYSTORE_FILE="$(mktemp)"
+          trap 'rm -f "${KEYSTORE_FILE}"' EXIT
+          if ! printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64."
+            exit 1
+          fi
+
+          if ! KEYTOOL_OUT="$(keytool -list -v -J-Duser.language=en -keystore "${KEYSTORE_FILE}" -alias "${ANDROID_KEY_ALIAS}" -storepass:env ANDROID_KEYSTORE_PASSWORD 2>&1)"; then
+            echo "::error::Failed to open Android release keystore or locate alias '${ANDROID_KEY_ALIAS}'."
+            printf '%s\n' "${KEYTOOL_OUT}"
+            exit 1
+          fi
+
+          CERT_SHA256="$(printf '%s\n' "${KEYTOOL_OUT}" | python3 -c 'import re, sys; m = re.search(r"(?m)^\s*SHA-?256:\s*([0-9A-Fa-f:]+)\s*$", sys.stdin.read()); print(re.sub(r"[^0-9a-f]", "", m.group(1).lower()) if m else "")')"
+          if [[ ! "${CERT_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not extract certificate SHA-256 fingerprint from Android release keystore."
+            exit 1
+          fi
+
+          EXPECTED_SHA256="$(printf '%s' "${ANDROID_CERT_SHA256:-}" | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')"
+          if [[ -n "${EXPECTED_SHA256}" ]]; then
+            if [[ "${#EXPECTED_SHA256}" -ne 64 ]]; then
+              echo "::error::ANDROID_CERT_SHA256 must contain a 64-character hex SHA-256 fingerprint."
+              exit 1
+            fi
+            if [[ "${CERT_SHA256}" != "${EXPECTED_SHA256}" ]]; then
+              echo "::error::Android release keystore certificate SHA-256 (${CERT_SHA256}) does not match pinned ANDROID_CERT_SHA256 (${EXPECTED_SHA256})."
+              exit 1
+            fi
+            echo "Android release keystore verified and matched pinned SHA-256: ${CERT_SHA256}"
+          else
+            echo "::notice::Android release keystore verified (cert SHA-256: ${CERT_SHA256}). Set Repository Variable ANDROID_CERT_SHA256=${CERT_SHA256} to pin this certificate."
+          fi
+
+          echo "ANDROID_KEYSTORE_CERT_SHA256=${CERT_SHA256}" >> "${GITHUB_ENV}"
+
+      - name: Confirm ANDROID_CERT_SHA256 pin is active
+        if: vars.ANDROID_CERT_SHA256 != ''
+        run: echo "Pinned certificate SHA-256 repository variable is active and verified."
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -112,6 +192,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
@@ -129,43 +210,67 @@ jobs:
           FINAL_APK="mobile-artifacts/TermPulse_${VERSION}_android_arm64.apk"
 
           if [[ "${BUILD_MODE}" == "debug" ]]; then
+            if [[ -n "${PUBLISH_TAG:-}" ]]; then
+              echo "::error::Refusing to publish a debug-signed APK to release '${PUBLISH_TAG}'."
+              exit 1
+            fi
             cp "${RAW_APK}" "${FINAL_APK}"
           else
             ALIGNED_APK="mobile-artifacts/aligned.apk"
+            TEMP_KS=""
+            trap 'rm -f "${ALIGNED_APK}" "${TEMP_KS}"' EXIT
             "${ANDROID_BUILD_TOOLS}/zipalign" -f -p 4 "${RAW_APK}" "${ALIGNED_APK}"
             if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" ]]; then
-              KEYSTORE_FILE="$(mktemp)"
-              printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+              TEMP_KS="$(mktemp)"
+              printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${TEMP_KS}"
+              export ANDROID_KEY_PASS_RESOLVED="${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}"
               "${ANDROID_BUILD_TOOLS}/apksigner" sign \
-                --ks "${KEYSTORE_FILE}" \
-                --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+                --ks "${TEMP_KS}" \
+                --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
                 --ks-key-alias "${ANDROID_KEY_ALIAS}" \
-                --key-pass "pass:${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}" \
+                --key-pass "env:ANDROID_KEY_PASS_RESOLVED" \
                 --out "${FINAL_APK}" \
                 "${ALIGNED_APK}"
-              rm -f "${KEYSTORE_FILE}"
+              VERIFY_OUT="$("${ANDROID_BUILD_TOOLS}/apksigner" verify --verbose --print-certs "${FINAL_APK}")"
+              printf '%s\n' "${VERIFY_OUT}"
+              SIGNED_SHA256="$(printf '%s\n' "${VERIFY_OUT}" | python3 -c 'import re, sys; m = re.search(r"(?m)^Signer #1 certificate SHA-256 digest:\s*([0-9A-Fa-f:]+)\s*$", sys.stdin.read()); print(re.sub(r"[^0-9a-f]", "", m.group(1).lower()) if m else "")')"
+              if [[ ! "${SIGNED_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::Could not extract signed APK certificate SHA-256 digest from apksigner output."
+                exit 1
+              fi
+              if [[ -n "${ANDROID_KEYSTORE_CERT_SHA256:-}" && "${SIGNED_SHA256}" != "${ANDROID_KEYSTORE_CERT_SHA256}" ]]; then
+                echo "::error::Signed APK certificate SHA-256 (${SIGNED_SHA256}) differs from verified keystore (${ANDROID_KEYSTORE_CERT_SHA256})."
+                exit 1
+              fi
+              EXPECTED_SHA256="$(printf '%s' "${ANDROID_CERT_SHA256:-}" | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')"
+              if [[ -n "${EXPECTED_SHA256}" && "${SIGNED_SHA256}" != "${EXPECTED_SHA256}" ]]; then
+                echo "::error::Signed APK certificate SHA-256 (${SIGNED_SHA256}) does not match pinned ANDROID_CERT_SHA256 (${EXPECTED_SHA256})."
+                exit 1
+              fi
+              echo "Signed APK verified with persistent release certificate SHA-256: ${SIGNED_SHA256}"
+            elif [[ -n "${PUBLISH_TAG:-}" ]]; then
+              echo "::error::Refusing to sign release '${PUBLISH_TAG}' with an ephemeral community key. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS secrets."
+              exit 1
             else
-              COMMUNITY_KS="$(mktemp --suffix=.keystore)"
-              rm -f "${COMMUNITY_KS}"
+              TEMP_KS="$(mktemp --suffix=.keystore)"
+              rm -f "${TEMP_KS}"
               keytool -genkeypair -v \
-                -keystore "${COMMUNITY_KS}" \
+                -keystore "${TEMP_KS}" \
                 -storepass "termpulse-community" \
                 -alias "termpulse" \
                 -keypass "termpulse-community" \
                 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=TermPulse Community, O=pppolf, C=CN" >/dev/null 2>&1
               "${ANDROID_BUILD_TOOLS}/apksigner" sign \
-                --ks "${COMMUNITY_KS}" \
+                --ks "${TEMP_KS}" \
                 --ks-pass "pass:termpulse-community" \
                 --ks-key-alias "termpulse" \
                 --key-pass "pass:termpulse-community" \
                 --out "${FINAL_APK}" \
                 "${ALIGNED_APK}"
-              rm -f "${COMMUNITY_KS}"
-              echo "::warning::ANDROID_KEYSTORE_BASE64 is not configured; signed APK with an ephemeral community key (in-app upgrades require a persistent release keystore)."
+              "${ANDROID_BUILD_TOOLS}/apksigner" verify --print-certs "${FINAL_APK}"
+              echo "::warning::ANDROID_KEYSTORE_BASE64 is not configured; signed non-release CI artifact with an ephemeral community key (release publishing requires persistent signing secrets)."
             fi
-            rm -f "${ALIGNED_APK}"
-            "${ANDROID_BUILD_TOOLS}/apksigner" verify "${FINAL_APK}"
           fi
 
           echo "APK_FILE=${FINAL_APK}" >> "${GITHUB_ENV}"

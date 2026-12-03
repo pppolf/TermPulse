@@ -2,6 +2,9 @@ package com.pppolf.termpulse
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -194,6 +197,19 @@ class AndroidUpdater(
           if (!partFile.renameTo(finalFile)) {
             partFile.copyTo(finalFile, overwrite = true)
             partFile.delete()
+          }
+
+          val signatureFailure = checkApkSignatureCompatibility(finalFile)
+          if (signatureFailure != null) {
+            finalFile.delete()
+            pendingInstallApk = null
+            emitEvent(
+              JSONObject()
+                .put("type", "error")
+                .put("code", signatureFailure.code)
+                .put("error", signatureFailure.message),
+            )
+            return@Thread
           }
 
           pendingInstallApk = finalFile
@@ -505,6 +521,110 @@ class AndroidUpdater(
     webView.post { webView.evaluateJavascript(js, null) }
   }
 
+  private fun checkApkSignatureCompatibility(apkFile: File): SignatureCheckFailure? {
+    return try {
+      val pm = activity.packageManager
+      val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        PackageManager.GET_SIGNING_CERTIFICATES
+      } else {
+        @Suppress("DEPRECATION")
+        PackageManager.GET_SIGNATURES
+      }
+
+      @Suppress("DEPRECATION")
+      val installedInfo = pm.getPackageInfo(activity.packageName, flags)
+      @Suppress("DEPRECATION")
+      val candidateInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return null
+
+      val candidatePkg = candidateInfo.packageName
+      if (!candidatePkg.isNullOrBlank() && candidatePkg != activity.packageName) {
+        return SignatureCheckFailure(
+          code = "package_mismatch",
+          message = "下载的安装包包名（$candidatePkg）与当前应用不一致，已中止安装。",
+        )
+      }
+
+      val installed = extractSigningSummary(installedInfo) ?: return null
+      val candidate = extractSigningSummary(candidateInfo) ?: return null
+      if (!isSigningCompatible(
+          installedCurrent = installed.currentSigners,
+          installedMultiple = installed.hasMultipleSigners,
+          candidateCurrent = candidate.currentSigners,
+          candidateLineage = candidate.lineageSigners,
+          candidateMultiple = candidate.hasMultipleSigners,
+        )
+      ) {
+        return SignatureCheckFailure(
+          code = "signature_mismatch",
+          message = "检测到新版安装包与当前已安装版本的签名证书不一致，Android 系统不支持直接覆盖安装。" +
+            "请先在「导入/导出」中导出加密配置包备份，点击下方按钮通过浏览器下载新版 APK，" +
+            "卸载旧版后安装新版并重新导入配置包恢复数据。",
+        )
+      }
+      null
+    } catch (ignored: Exception) {
+      // Fail open on unexpected OEM PackageManager quirks so PackageInstaller can still decide.
+      null
+    }
+  }
+
+  private fun extractSigningSummary(info: PackageInfo): SigningSummary? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val signingInfo = info.signingInfo ?: return null
+      val hasMultiple = signingInfo.hasMultipleSigners()
+      val current = digestSignatures(signingInfo.apkContentsSigners)
+      if (current.isEmpty()) {
+        return null
+      }
+      val lineage = if (hasMultiple) {
+        current
+      } else {
+        val history = digestSignatures(signingInfo.signingCertificateHistory)
+        if (history.isEmpty()) current else history
+      }
+      return SigningSummary(
+        currentSigners = current,
+        lineageSigners = lineage,
+        hasMultipleSigners = hasMultiple,
+      )
+    }
+
+    @Suppress("DEPRECATION")
+    val legacy = digestSignatures(info.signatures)
+    if (legacy.isEmpty()) {
+      return null
+    }
+    return SigningSummary(
+      currentSigners = legacy,
+      lineageSigners = legacy,
+      hasMultipleSigners = legacy.size > 1,
+    )
+  }
+
+  private fun digestSignatures(signatures: Array<Signature>?): Set<String> {
+    if (signatures == null || signatures.isEmpty()) {
+      return emptySet()
+    }
+    val digest = MessageDigest.getInstance("SHA-256")
+    val out = LinkedHashSet<String>(signatures.size)
+    for (sig in signatures) {
+      digest.reset()
+      out.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
+    }
+    return out
+  }
+
+  private data class SigningSummary(
+    val currentSigners: Set<String>,
+    val lineageSigners: Set<String>,
+    val hasMultipleSigners: Boolean,
+  )
+
+  private data class SignatureCheckFailure(
+    val code: String,
+    val message: String,
+  )
+
   private data class ReleaseCandidate(
     val version: String,
     val pubDate: String?,
@@ -580,6 +700,25 @@ class AndroidUpdater(
       val rPre = remote.contains('-')
       val cPre = current.contains('-')
       return !rPre && cPre
+    }
+
+    fun isSigningCompatible(
+      installedCurrent: Set<String>,
+      installedMultiple: Boolean,
+      candidateCurrent: Set<String>,
+      candidateLineage: Set<String>,
+      candidateMultiple: Boolean,
+    ): Boolean {
+      if (installedCurrent.isEmpty() || candidateCurrent.isEmpty()) {
+        return true
+      }
+      if (installedCurrent == candidateCurrent) {
+        return true
+      }
+      if (!installedMultiple && !candidateMultiple) {
+        return installedCurrent.all { it in candidateLineage }
+      }
+      return false
     }
 
     private fun parseNumericParts(version: String): List<Int> {

@@ -110,6 +110,14 @@ jobs:
             - **Linux (x64)**: 下载 `.AppImage`（支持自动更新）或 `.deb`
             - **Android (ARM64)**: 下载 `*_android_arm64.apk`（Android 10+ 手机/平板直装）
 
+            ### Android 升级与签名切换说明（`v1.2.1` 及更早版本必看）
+            自 `v1.2.2` 起，Android APK 已启用**长期固定发布签名证书**，后续版本均支持应用内一键下载并直接覆盖升级。
+            - **若手机上已安装 `v1.2.1` 或更早版本**（因早期版本未使用固定证书，Android 系统会拒绝直接覆盖安装，仅需迁移一次）：
+              1. 在旧版 TermPulse 中打开「导入/导出」→ 导出**加密配置包**（牢记解密口令）；
+              2. 通过浏览器下载新版 `*_android_arm64.apk` 到手机本地（避免卸载旧版时清理应用缓存目录）；
+              3. 卸载旧版 TermPulse，安装新版 APK，随后导入加密配置包即可完整恢复主机、凭据与片段。
+            - **新安装或已是 `v1.2.2+` 的用户**：直接安装或在应用内一键升级即可。
+
             ### macOS 首次启动教程
             开源构建版暂未购买 Apple 付费公证证书，首次打开若提示 **“APP 已被修改 / 已损坏，无法打开”** 或 **“无法验证开发者”**（并非安装包异常），按以下 3 步操作一次即可：
             1. 打开 `.dmg` 后将 `TermPulse.app` 拖入「应用程序（`/Applications`）」文件夹（请勿直接在 `.dmg` 内双击运行）；
@@ -136,6 +144,59 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Verify Android release signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" ]]; then
+            echo "::error::Missing required Android release signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS (plus optional ANDROID_KEY_PASSWORD) in GitHub Actions Secrets before publishing a release."
+            exit 1
+          fi
+
+          KEYSTORE_FILE="$(mktemp)"
+          trap 'rm -f "${KEYSTORE_FILE}"' EXIT
+          if ! printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64."
+            exit 1
+          fi
+
+          if ! KEYTOOL_OUT="$(keytool -list -v -J-Duser.language=en -keystore "${KEYSTORE_FILE}" -alias "${ANDROID_KEY_ALIAS}" -storepass:env ANDROID_KEYSTORE_PASSWORD 2>&1)"; then
+            echo "::error::Failed to open Android release keystore or locate alias '${ANDROID_KEY_ALIAS}'. Verify ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS."
+            printf '%s\n' "${KEYTOOL_OUT}"
+            exit 1
+          fi
+
+          CERT_SHA256="$(printf '%s\n' "${KEYTOOL_OUT}" | python3 -c 'import re, sys; m = re.search(r"(?m)^\s*SHA-?256:\s*([0-9A-Fa-f:]+)\s*$", sys.stdin.read()); print(re.sub(r"[^0-9a-f]", "", m.group(1).lower()) if m else "")')"
+          if [[ ! "${CERT_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not extract certificate SHA-256 fingerprint from Android release keystore."
+            exit 1
+          fi
+
+          EXPECTED_SHA256="$(printf '%s' "${ANDROID_CERT_SHA256:-}" | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')"
+          if [[ -n "${EXPECTED_SHA256}" ]]; then
+            if [[ "${#EXPECTED_SHA256}" -ne 64 ]]; then
+              echo "::error::ANDROID_CERT_SHA256 must contain a 64-character hex SHA-256 fingerprint."
+              exit 1
+            fi
+            if [[ "${CERT_SHA256}" != "${EXPECTED_SHA256}" ]]; then
+              echo "::error::Android release keystore certificate SHA-256 (${CERT_SHA256}) does not match pinned ANDROID_CERT_SHA256 (${EXPECTED_SHA256}). Aborting to prevent breaking Android in-place upgrades."
+              exit 1
+            fi
+            echo "Android release keystore verified and matched pinned SHA-256: ${CERT_SHA256}"
+          else
+            echo "::notice::Android release keystore verified (cert SHA-256: ${CERT_SHA256}). Set Repository Variable ANDROID_CERT_SHA256=${CERT_SHA256} to pin this certificate permanently."
+          fi
+
+          echo "ANDROID_KEYSTORE_CERT_SHA256=${CERT_SHA256}" >> "${GITHUB_ENV}"
+
+      - name: Confirm ANDROID_CERT_SHA256 pin is active
+        if: vars.ANDROID_CERT_SHA256 != ''
+        run: echo "Pinned certificate SHA-256 repository variable is active and verified."
 
       - uses: pnpm/action-setup@v4
         with:
@@ -191,8 +252,14 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 || secrets.ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" ]]; then
+            echo "::error::Missing required Android release signing secrets. Official releases never fall back to an ephemeral signing key."
+            exit 1
+          fi
+
           VERSION="$(node -p "require('./package.json').version")"
           RAW_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           if [[ -z "${RAW_APK}" ]]; then
@@ -204,43 +271,42 @@ jobs:
           ALIGNED_APK="mobile-release-out/aligned.apk"
           FINAL_APK="mobile-release-out/TermPulse_${VERSION}_android_arm64.apk"
 
+          KEYSTORE_FILE="$(mktemp)"
+          trap 'rm -f "${KEYSTORE_FILE}" "${ALIGNED_APK}"' EXIT
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"
+
           "${ANDROID_BUILD_TOOLS}/zipalign" -f -p 4 "${RAW_APK}" "${ALIGNED_APK}"
 
-          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" ]]; then
-            KEYSTORE_FILE="$(mktemp)"
-            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
-            "${ANDROID_BUILD_TOOLS}/apksigner" sign \
-              --ks "${KEYSTORE_FILE}" \
-              --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
-              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
-              --key-pass "pass:${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}" \
-              --out "${FINAL_APK}" \
-              "${ALIGNED_APK}"
-            rm -f "${KEYSTORE_FILE}"
-            echo "Signed APK with configured release keystore."
-          else
-            COMMUNITY_KS="$(mktemp --suffix=.keystore)"
-            rm -f "${COMMUNITY_KS}"
-            keytool -genkeypair -v \
-              -keystore "${COMMUNITY_KS}" \
-              -storepass "termpulse-community" \
-              -alias "termpulse" \
-              -keypass "termpulse-community" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=TermPulse Community, O=pppolf, C=CN" >/dev/null 2>&1
-            "${ANDROID_BUILD_TOOLS}/apksigner" sign \
-              --ks "${COMMUNITY_KS}" \
-              --ks-pass "pass:termpulse-community" \
-              --ks-key-alias "termpulse" \
-              --key-pass "pass:termpulse-community" \
-              --out "${FINAL_APK}" \
-              "${ALIGNED_APK}"
-            rm -f "${COMMUNITY_KS}"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not configured; signed APK with an ephemeral community key. Configure ANDROID_KEYSTORE_BASE64/ANDROID_KEYSTORE_PASSWORD/ANDROID_KEY_ALIAS secrets so Android in-app APK upgrades preserve signature compatibility."
+          export ANDROID_KEY_PASS_RESOLVED="${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}"
+          "${ANDROID_BUILD_TOOLS}/apksigner" sign \
+            --ks "${KEYSTORE_FILE}" \
+            --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+            --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+            --key-pass "env:ANDROID_KEY_PASS_RESOLVED" \
+            --out "${FINAL_APK}" \
+            "${ALIGNED_APK}"
+
+          VERIFY_OUT="$("${ANDROID_BUILD_TOOLS}/apksigner" verify --verbose --print-certs "${FINAL_APK}")"
+          printf '%s\n' "${VERIFY_OUT}"
+
+          SIGNED_SHA256="$(printf '%s\n' "${VERIFY_OUT}" | python3 -c 'import re, sys; m = re.search(r"(?m)^Signer #1 certificate SHA-256 digest:\s*([0-9A-Fa-f:]+)\s*$", sys.stdin.read()); print(re.sub(r"[^0-9a-f]", "", m.group(1).lower()) if m else "")')"
+          if [[ ! "${SIGNED_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not extract signed APK certificate SHA-256 digest from apksigner output."
+            exit 1
           fi
 
-          rm -f "${ALIGNED_APK}"
-          "${ANDROID_BUILD_TOOLS}/apksigner" verify "${FINAL_APK}"
+          if [[ -n "${ANDROID_KEYSTORE_CERT_SHA256:-}" && "${SIGNED_SHA256}" != "${ANDROID_KEYSTORE_CERT_SHA256}" ]]; then
+            echo "::error::Signed APK certificate SHA-256 (${SIGNED_SHA256}) differs from verified keystore (${ANDROID_KEYSTORE_CERT_SHA256})."
+            exit 1
+          fi
+
+          EXPECTED_SHA256="$(printf '%s' "${ANDROID_CERT_SHA256:-}" | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')"
+          if [[ -n "${EXPECTED_SHA256}" && "${SIGNED_SHA256}" != "${EXPECTED_SHA256}" ]]; then
+            echo "::error::Signed APK certificate SHA-256 (${SIGNED_SHA256}) does not match pinned ANDROID_CERT_SHA256 (${EXPECTED_SHA256})."
+            exit 1
+          fi
+
+          echo "Signed APK verified with persistent release certificate SHA-256: ${SIGNED_SHA256}"
           ls -lh "${FINAL_APK}"
 
       - name: Upload signed Android APK for release assembly

@@ -16,6 +16,9 @@ src-tauri/gen/schemas/
 *.sqlite-shm
 *.sqlite-wal
 vault.enc
+*.p12
+*.jks
+*.keystore
 
 # Docker test ephemeral keys
 tests/docker/.runtime/

@@ -118,7 +118,8 @@
 ### 自动更新机制
 TermPulse 内置桌面端与 Android 双轨签名/校验自动更新：
 - **桌面端**（`tauri-plugin-updater`）：启动后静默检测云端更新清单（**云端镜像主源 + GitHub Releases 自动兜底**），下载安装包后严格校验内置 Minisign 公钥签名，校验通过方可自动安装并重启；
-- **Android 端**（`AndroidUpdater.kt`）：自动检查云端 `downloads.json`（GitHub Releases 兜底），在允许列表 HTTPS 域名流式下载 APK 并实时计算 **SHA-256** 校验，校验通过后经 `FileProvider` 调起系统安装器。
+- **Android 端**（`AndroidUpdater.kt`）：自动检查云端 `downloads.json`（GitHub Releases 兜底），在允许列表 HTTPS 域名流式下载 APK 并实时计算 **SHA-256** 校验，同时在调起系统安装器前核对安装包签名证书兼容性（若遇跨证书冲突将引导先导出加密配置包再迁移）。
+  > **Android 老版本迁移提示**：自 `v1.2.2` 起启用长期固定发布签名证书；若当前安装的是 `v1.2.1` 及更早版本，请先在应用内「导入/导出」导出加密配置包，卸载旧版后再安装新版并导入恢复（此后版本均支持直接覆盖升级）。
 
 ---
 
@@ -226,10 +227,12 @@ cargo test --workspace
   - macOS：`pnpm tauri build`
   - Linux：`pnpm tauri build --bundles deb,appimage`
 - **自动化发布（CI/CD）**：
-  推送形如 `v1.0.1` 的 Tag 即可触发 [.github/workflows/release-desktop.yml](.github/workflows/release-desktop.yml)：
-  1. 并行编译并签名 Windows (NSIS/MSI)、macOS (Apple Silicon & Intel)、Linux (AppImage/deb) 与 `latest.json`；
+  推送形如 `v1.2.2` 的 Tag 即可触发 [.github/workflows/release-desktop.yml](.github/workflows/release-desktop.yml)：
+  1. 并行编译并签名 Windows (NSIS/MSI)、macOS (Apple Silicon & Intel)、Linux (AppImage/deb)、Android (ARM64 APK) 与 `latest.json`；
+     - 桌面自动更新需配置 `TAURI_SIGNING_PRIVATE_KEY`（及可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）；
+     - Android 正式发版强制要求配置固定发布密钥 Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`（及可选 `ANDROID_KEY_PASSWORD`），并建议在 Repository Variables 中配置 `ANDROID_CERT_SHA256` 钉死证书指纹，CI 会在构建前与签名后双重校验，绝不回退临时密钥；
   2. 所有平台构建完成后自动公开 GitHub Release；
-  3. 若配置了云端同步 Secrets（`DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_SSH_KEY` / `DEPLOY_DIR` / `DEPLOY_BASE_URL`），自动将安装包与重写直链后的 `latest.json` 同步至自建 HTTPS 静态更新服务器。
+  3. 若配置了云端同步 Secrets（`DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_SSH_KEY` / `DEPLOY_DIR` / `DEPLOY_BASE_URL`），自动将安装包与重写直链后的 `latest.json`、`downloads.json` 同步至自建 HTTPS 静态更新服务器。
 
 ---
 
