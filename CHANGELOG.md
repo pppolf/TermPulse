@@ -4,6 +4,15 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+Full English & Simplified Chinese internationalization (i18n), automatic system-locale initialization with English fallback for non-Chinese locales, and live language switching across desktop and mobile.
+
+### Internationalization & Locale Initialization
+- **Automatic System-Locale Detection (`crates/ssh-core/src/lib.rs`, `src-tauri/src/lib.rs`, `src/i18n/locale.ts`)**: Added POSIX / GNU gettext environment-variable locale detection (`LC_ALL` → `LANGUAGE` unless `C`/`POSIX` → `LC_MESSAGES` → `LANG`) via `app_platform_info.systemLocale`, combined with `navigator.languages` / `navigator.language` and pre-paint `<html lang>` resolution in `index.html`. Defaults to **English (`en`)** on non-Chinese locales (including `C` / `POSIX`, `en_*`, and other languages) while automatically keeping **Simplified Chinese (`zh-CN`)** on Chinese locales.
+- **Instant, Persisted Language Switching (`src/i18n/`, `SettingsModal.vue`, `App.vue`, `MobileSessionSheet.vue`)**: Added `Follow System` / `English` / `简体中文` selection in **Settings → Appearance & Language**, a one-click `EN / 中文` switcher in the desktop top bar, language commands in the **Command Palette (`Ctrl/Cmd+K`)**, and a mobile quick-toggle in `MobileSessionSheet`. Preferences persist in `localStorage` and apply reactively without reloading or interrupting live SSH/SFTP sessions.
+- **Full Bilingual UI, Completion & Bundle Metadata (`src/i18n/messages/en.ts`, `zh-CN.ts`, `tauri.conf.json`)**: Localized all frontend stores, APIs, composables, command-completion specs/tags, host/monitor/settings/vault/updater modals, terminal/SFTP/editor/mobile components, and runtime error/progress messages in Rust. Updated Linux AppImage/bundle descriptions to English, ordered Windows NSIS languages as `["English", "SimpChinese"]`, and added unit tests covering locale normalization, POSIX env precedence, and strict English/Chinese catalog parity (`src/i18n/i18n.spec.ts`).
+
 ## [1.2.2] - 2026-12-03
 
 Persistent Android release signing, pre-install APK certificate compatibility verification, and one-time upgrade migration guidance.
