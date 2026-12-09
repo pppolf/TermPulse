@@ -23,6 +23,7 @@ import {
   importSshHostsCommit,
 } from "@/api/hosts";
 import { formatIpcError } from "@/api/session";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import type { ImportedSshHost } from "@/types/host";
 
@@ -34,6 +35,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const activeSection = ref<"ssh_config" | "bundle">("ssh_config");
@@ -42,7 +44,7 @@ const activeSection = ref<"ssh_config" | "bundle">("ssh_config");
 const customConfigPath = ref("");
 const previewHosts = ref<ImportedSshHost[]>([]);
 const selectedAliases = ref<Record<string, boolean>>({});
-const importGroupName = ref("导入自 SSH Config");
+const importGroupName = ref("");
 
 // Encrypted bundle state
 const bundlePassphrase = ref("");
@@ -61,6 +63,9 @@ watch(
     if (isOpen) {
       statusMsg.value = null;
       errorMsg.value = null;
+      if (!importGroupName.value.trim()) {
+        importGroupName.value = t("ie.defaultImportGroup");
+      }
       await nextTick();
       if (!dialog.open) {
         dialog.showModal();
@@ -91,8 +96,8 @@ async function loadSshConfig() {
     selectedAliases.value = map;
     statusMsg.value =
       parsed.length > 0
-        ? `解析到 ${parsed.length} 台主机，可勾选后导入。`
-        : "未在配置文件中发现具体主机项。";
+        ? t("ie.parsedCount", { count: parsed.length })
+        : t("ie.noHostsFound");
   } catch (err) {
     errorMsg.value = formatIpcError(err);
   }
@@ -111,13 +116,13 @@ async function commitSshConfigImport() {
   statusMsg.value = null;
   const chosen = previewHosts.value.filter((h) => selectedAliases.value[h.alias]);
   if (chosen.length === 0) {
-    errorMsg.value = "请至少勾选一台主机。";
+    errorMsg.value = t("ie.selectAtLeastOne");
     return;
   }
   try {
     const count = await importSshHostsCommit(chosen, importGroupName.value.trim() || undefined);
     await hostsStore.refreshAll();
-    statusMsg.value = `成功导入 ${count} 台主机。`;
+    statusMsg.value = t("ie.importedCount", { count });
   } catch (err) {
     errorMsg.value = formatIpcError(err);
   }
@@ -127,7 +132,7 @@ async function handleExportBundle() {
   errorMsg.value = null;
   statusMsg.value = null;
   if (bundlePassphrase.value.length < 4) {
-    errorMsg.value = "请设置至少 4 位加密口令用于保护配置包。";
+    errorMsg.value = t("ie.errPassShort");
     return;
   }
   try {
@@ -139,7 +144,7 @@ async function handleExportBundle() {
       return;
     }
     await exportEncryptedBundle(target, bundlePassphrase.value, includeSecrets.value);
-    statusMsg.value = `加密配置包已导出至：${target}`;
+    statusMsg.value = t("ie.exportedTo", { path: target });
   } catch (err) {
     errorMsg.value = formatIpcError(err);
   }
@@ -149,7 +154,7 @@ async function handleImportBundle() {
   errorMsg.value = null;
   statusMsg.value = null;
   if (!bundlePassphrase.value) {
-    errorMsg.value = "请先填写解密口令。";
+    errorMsg.value = t("ie.errPassRequired");
     return;
   }
   try {
@@ -163,7 +168,12 @@ async function handleImportBundle() {
     }
     const summary = await importEncryptedBundle(picked, bundlePassphrase.value);
     await hostsStore.refreshAll();
-    statusMsg.value = `导入成功：${summary.groupsImported} 个分组、${summary.hostsImported} 台主机、${summary.credentialsImported} 条凭据、${summary.snippetsImported} 条收藏片段。`;
+    statusMsg.value = t("ie.bundleImported", {
+      groups: summary.groupsImported,
+      hosts: summary.hostsImported,
+      creds: summary.credentialsImported,
+      snippets: summary.snippetsImported,
+    });
   } catch (err) {
     errorMsg.value = formatIpcError(err);
   }
@@ -182,14 +192,14 @@ async function handleImportBundle() {
         <ArrowDownUp />
       </div>
       <div class="modal-heading">
-        <h1 id="ie-title" class="modal-title">配置导入与加密迁移</h1>
-        <p class="modal-subtitle">从 SSH Config 批量导入主机，或通过加密配置包在设备间迁移</p>
+        <h1 id="ie-title" class="modal-title">{{ t("ie.title") }}</h1>
+        <p class="modal-subtitle">{{ t("ie.subtitle") }}</p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -197,7 +207,7 @@ async function handleImportBundle() {
     </header>
 
     <div class="tabbar">
-      <div class="segmented segmented-block" role="tablist" aria-label="导入导出模式">
+      <div class="segmented segmented-block" role="tablist" :aria-label="t('ie.modeAria')">
         <button
           type="button"
           role="tab"
@@ -206,7 +216,7 @@ async function handleImportBundle() {
           @click="activeSection = 'ssh_config'"
         >
           <FileCode aria-hidden="true" />
-          导入 ~/.ssh/config
+          {{ t("ie.tabSshConfig") }}
         </button>
         <button
           type="button"
@@ -216,7 +226,7 @@ async function handleImportBundle() {
           @click="activeSection = 'bundle'"
         >
           <Package aria-hidden="true" />
-          加密配置包（跨端迁移）
+          {{ t("ie.tabBundle") }}
         </button>
       </div>
     </div>
@@ -224,38 +234,38 @@ async function handleImportBundle() {
     <div class="modal-body">
       <section v-if="activeSection === 'ssh_config'" class="panel" role="tabpanel">
         <div class="field">
-          <label for="ie-path">SSH 配置文件路径</label>
+          <label for="ie-path">{{ t("ie.configPathLabel") }}</label>
           <div class="input-group">
             <input
               id="ie-path"
               v-model="customConfigPath"
               class="mono"
               type="text"
-              placeholder="默认 ~/.ssh/config"
+              :placeholder="t('ie.configPathPlaceholder')"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
             />
             <button type="button" class="btn" @click="pickSshConfigFile">
               <FolderOpen aria-hidden="true" />
-              选择文件
+              {{ t("ie.chooseFile") }}
             </button>
             <button type="button" class="btn btn-primary" @click="loadSshConfig">
               <FileSearch aria-hidden="true" />
-              解析预览
+              {{ t("ie.parsePreview") }}
             </button>
           </div>
-          <p class="field-hint">留空则读取默认 ~/.ssh/config，解析后可勾选需要导入的主机。</p>
+          <p class="field-hint">{{ t("ie.configPathHint") }}</p>
         </div>
 
         <div v-if="previewHosts.length > 0" class="preview-box">
           <div class="field">
-            <label for="ie-group">导入到分组</label>
+            <label for="ie-group">{{ t("ie.importGroupLabel") }}</label>
             <input id="ie-group" v-model="importGroupName" type="text" />
           </div>
 
           <div class="preview-head">
-            <h2 class="section-title">解析结果</h2>
+            <h2 class="section-title">{{ t("ie.parsedResults") }}</h2>
             <span class="badge badge-pill num">{{ previewHosts.length }}</span>
           </div>
           <ul class="list preview-list">
@@ -275,7 +285,7 @@ async function handleImportBundle() {
           <div class="preview-actions">
             <button type="button" class="btn btn-primary" @click="commitSshConfigImport">
               <Import aria-hidden="true" />
-              确认导入选中主机
+              {{ t("ie.commitImport") }}
             </button>
           </div>
         </div>
@@ -285,12 +295,12 @@ async function handleImportBundle() {
         <p class="callout callout-info">
           <ShieldCheck aria-hidden="true" />
           <span>
-            使用 Argon2id + AES-256-GCM 加密打包主机树、分组、收藏片段与（可选）凭据，便于在电脑或未来移动端之间安全迁移。
+            {{ t("ie.bundleInfo") }}
           </span>
         </p>
 
         <div class="field">
-          <label for="bundle-pw">加密 / 解密口令 *</label>
+          <label for="bundle-pw">{{ t("ie.bundlePassLabel") }}</label>
           <div class="input-icon-wrap">
             <Lock aria-hidden="true" />
             <input
@@ -298,10 +308,10 @@ async function handleImportBundle() {
               v-model="bundlePassphrase"
               type="password"
               autocomplete="new-password"
-              placeholder="请输入用于保护配置包的口令"
+              :placeholder="t('ie.bundlePassPlaceholder')"
             />
           </div>
-          <p class="field-hint">导出时至少 4 位；导入时需填写导出时使用的同一口令。</p>
+          <p class="field-hint">{{ t("ie.bundlePassHint") }}</p>
         </div>
 
         <div class="check-row">
@@ -311,19 +321,19 @@ async function handleImportBundle() {
             type="checkbox"
           />
           <label for="bundle-inc-secrets">
-            导出时包含已保存的密码/私钥
-            <small>凭据会经上述口令高强度加密后写入配置包</small>
+            {{ t("ie.includeSecrets") }}
+            <small>{{ t("ie.includeSecretsHint") }}</small>
           </label>
         </div>
 
         <div class="bundle-actions">
           <button type="button" class="btn btn-primary" @click="handleExportBundle">
             <FileUp aria-hidden="true" />
-            导出加密配置包…
+            {{ t("ie.exportBtn") }}
           </button>
           <button type="button" class="btn" @click="handleImportBundle">
             <FileDown aria-hidden="true" />
-            导入加密配置包…
+            {{ t("ie.importBtn") }}
           </button>
         </div>
       </section>
@@ -339,7 +349,7 @@ async function handleImportBundle() {
 
       <footer class="actions">
         <button type="button" class="btn" @click="emit('close')">
-          关闭
+          {{ t("common.close") }}
         </button>
       </footer>
     </div>

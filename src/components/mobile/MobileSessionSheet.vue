@@ -7,6 +7,7 @@ import {
   Copy,
   Eraser,
   FileDown,
+  Languages,
   Moon,
   Plus,
   RotateCw,
@@ -15,7 +16,10 @@ import {
   Sun,
   X,
 } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { SessionTab } from "@/stores/sessions";
+
+const { locale, t, toggleQuickLocale } = useI18n();
 
 const props = defineProps<{
   open: boolean;
@@ -74,15 +78,15 @@ function runAndClose(action: () => void) {
 function tabStateLabel(tab: SessionTab): string {
   switch (tab.state) {
     case "connecting":
-      return "连接中";
+      return t("state.connecting");
     case "verifying_host_key":
-      return "核对指纹";
+      return t("state.verifyingHostKey");
     case "authenticating":
-      return "认证中";
+      return t("state.authenticating");
     case "connected":
-      return tab.isReconnectSession ? "已连接 · 新会话" : "已连接";
+      return tab.isReconnectSession ? t("state.connectedNew") : t("state.connected");
     case "disconnected":
-      return "已断开";
+      return t("state.disconnected");
   }
 }
 </script>
@@ -97,15 +101,15 @@ function tabStateLabel(tab: SessionTab): string {
   >
     <header class="modal-header">
       <div class="modal-heading">
-        <h2 id="mobile-sheet-title" class="modal-title">会话与终端操作</h2>
+        <h2 id="mobile-sheet-title" class="modal-title">{{ t("mobileSheet.title") }}</h2>
         <p class="modal-subtitle">
-          共 {{ props.tabs.length }} 个打开的会话，切换时完整保留终端滚屏与草稿
+          {{ t("mobileSheet.subtitle", { count: props.tabs.length }) }}
         </p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        aria-label="关闭菜单"
+        :aria-label="t('mobileSheet.closeAria')"
         @click="emit('close')"
       >
         <X />
@@ -115,14 +119,14 @@ function tabStateLabel(tab: SessionTab): string {
     <div class="modal-body sheet-body">
       <section class="sheet-section">
         <div class="sheet-section-head">
-          <h3 class="section-title">活动会话</h3>
+          <h3 class="section-title">{{ t("mobileSheet.activeSessions") }}</h3>
           <button
             type="button"
             class="btn btn-primary btn-sm"
             @click="runAndClose(() => emit('quickConnect'))"
           >
             <Plus />
-            快速连接
+            {{ t("mobileSheet.quickConnect") }}
           </button>
         </div>
 
@@ -145,14 +149,14 @@ function tabStateLabel(tab: SessionTab): string {
                   {{ tab.username }}@{{ tab.hostname }}:{{ tab.port }} · {{ tabStateLabel(tab) }}
                 </span>
               </span>
-              <span v-if="tab.isAlternateScreen" class="badge badge-accent">全屏</span>
+              <span v-if="tab.isAlternateScreen" class="badge badge-accent">{{ t("mobileSheet.fullscreenBadge") }}</span>
             </button>
             <button
               v-if="tab.state === 'disconnected'"
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              aria-label="重新连接"
-              title="重新连接"
+              :aria-label="t('common.reconnect')"
+              :title="t('common.reconnect')"
               @click="runAndClose(() => emit('reconnectTab', tab))"
             >
               <RotateCw />
@@ -160,8 +164,8 @@ function tabStateLabel(tab: SessionTab): string {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              :aria-label="`关闭 ${tab.title}`"
-              title="关闭会话"
+              :aria-label="t('mobileSheet.closeTabAria', { title: tab.title })"
+              :title="t('mobileSheet.closeTabTitle')"
               @click="emit('closeTab', tab)"
             >
               <X />
@@ -169,11 +173,11 @@ function tabStateLabel(tab: SessionTab): string {
           </li>
         </ul>
 
-        <p v-else class="sheet-empty">暂无打开的 SSH 会话</p>
+        <p v-else class="sheet-empty">{{ t("mobileSheet.empty") }}</p>
       </section>
 
       <section v-if="props.activeTabId" class="sheet-section">
-        <h3 class="section-title">终端快捷工具</h3>
+        <h3 class="section-title">{{ t("mobileSheet.tools") }}</h3>
         <div class="sheet-action-grid">
           <button
             type="button"
@@ -182,7 +186,7 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('toggleCommandBar'))"
           >
             <Command aria-hidden="true" />
-            <span>{{ props.commandBarOpen ? "隐藏命令栏" : "显示命令栏" }}</span>
+            <span>{{ props.commandBarOpen ? t("mobileSheet.hideCmdBar") : t("mobileSheet.showCmdBar") }}</span>
           </button>
           <button
             type="button"
@@ -190,7 +194,7 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('pasteClipboard'))"
           >
             <ClipboardPaste aria-hidden="true" />
-            <span>粘贴剪贴板</span>
+            <span>{{ t("mobileSheet.paste") }}</span>
           </button>
           <button
             type="button"
@@ -198,7 +202,7 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('copySelection'))"
           >
             <Copy aria-hidden="true" />
-            <span>复制选中</span>
+            <span>{{ t("mobileSheet.copy") }}</span>
           </button>
           <button
             type="button"
@@ -206,7 +210,7 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('searchTerminal'))"
           >
             <Search aria-hidden="true" />
-            <span>终端搜索</span>
+            <span>{{ t("mobileSheet.search") }}</span>
           </button>
           <button
             type="button"
@@ -215,7 +219,7 @@ function tabStateLabel(tab: SessionTab): string {
           >
             <Cable aria-hidden="true" />
             <span>
-              端口转发
+              {{ t("mobileSheet.portForwards") }}
               <template v-if="props.activeForwardCount > 0">
                 ({{ props.activeForwardCount }})
               </template>
@@ -227,7 +231,7 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('clearTerminal'))"
           >
             <Eraser aria-hidden="true" />
-            <span>清空屏幕</span>
+            <span>{{ t("mobileSheet.clear") }}</span>
           </button>
           <button
             type="button"
@@ -235,13 +239,13 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('exportLog'))"
           >
             <FileDown aria-hidden="true" />
-            <span>导出日志</span>
+            <span>{{ t("mobileSheet.exportLog") }}</span>
           </button>
         </div>
       </section>
 
       <section class="sheet-section">
-        <h3 class="section-title">界面与偏好</h3>
+        <h3 class="section-title">{{ t("mobileSheet.appearancePrefs") }}</h3>
         <div class="sheet-action-grid is-two">
           <button
             type="button"
@@ -250,7 +254,15 @@ function tabStateLabel(tab: SessionTab): string {
           >
             <Sun v-if="props.isDark" aria-hidden="true" />
             <Moon v-else aria-hidden="true" />
-            <span>{{ props.isDark ? "切换浅色" : "切换深色" }}</span>
+            <span>{{ props.isDark ? t("mobileSheet.switchLight") : t("mobileSheet.switchDark") }}</span>
+          </button>
+          <button
+            type="button"
+            class="sheet-action-btn"
+            @click="toggleQuickLocale()"
+          >
+            <Languages aria-hidden="true" />
+            <span>{{ t("mobileSheet.switchLanguage", { lang: locale === "zh-CN" ? t("lang.zh-CN") : t("lang.en") }) }}</span>
           </button>
           <button
             type="button"
@@ -258,7 +270,7 @@ function tabStateLabel(tab: SessionTab): string {
             @click="runAndClose(() => emit('openSettings'))"
           >
             <Settings aria-hidden="true" />
-            <span>应用设置</span>
+            <span>{{ t("mobileSheet.appSettings") }}</span>
           </button>
         </div>
       </section>

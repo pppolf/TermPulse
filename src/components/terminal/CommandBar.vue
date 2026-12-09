@@ -36,8 +36,11 @@ import { parseRemotePathQuery } from "@/completion/prototypeRules";
 import { computeGhostTextSuffix } from "@/completion/shellIntegration";
 import { getRuleCandidates } from "@/completion/specs";
 import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import type { ErrorPayload } from "@/types/session";
+
+const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
@@ -195,11 +198,11 @@ async function runAiDraftGeneration() {
   }
   aiError.value = null;
   if (!hostsStore.settings.aiEnabled) {
-    aiError.value = "尚未启用 AI 命令草稿，请在「设置 → AI 自然语言草稿」中开启并配置模型。";
+    aiError.value = t("cmdbar.aiDisabled");
     return;
   }
   if (!isTauriRuntime()) {
-    aiError.value = "AI 命令草稿仅在桌面客户端中可用。";
+    aiError.value = t("cmdbar.aiDesktopOnly");
     return;
   }
   aiLoading.value = true;
@@ -311,7 +314,7 @@ watch(
               value: entry.isDir ? `${rawVal}/` : rawVal,
               label: entry.isDir ? `${entry.name}/` : entry.name,
               kind: "path",
-              description: entry.isDir ? "目录" : "文件",
+              description: entry.isDir ? t("cmdbar.pathDir") : t("cmdbar.pathFile"),
               sourceHost: props.targetLabel,
               isDir: entry.isDir,
               isPath: true,
@@ -321,8 +324,8 @@ watch(
         remoteCandidates.value = filtered;
         if (filtered.length === 0) {
           remoteHint.value = res.truncated
-            ? `目录 ${res.dirPath} 共 ${res.totalSeen} 项，前 200 项无匹配`
-            : `目录 ${res.dirPath} 下无匹配路径`;
+            ? t("cmdbar.pathTruncatedNone", { dir: res.dirPath, total: res.totalSeen })
+            : t("cmdbar.pathNone", { dir: res.dirPath });
         } else {
           remoteHint.value = null;
         }
@@ -340,16 +343,16 @@ watch(
         const payload = err as Partial<ErrorPayload> | undefined;
         switch (payload?.code) {
           case "SFTP_PERMISSION_DENIED":
-            remoteHint.value = `无读取权限：${pathQuery.dirPath}`;
+            remoteHint.value = t("cmdbar.pathPermDenied", { dir: pathQuery.dirPath });
             break;
           case "SFTP_UNAVAILABLE":
-            remoteHint.value = "远端未启用 SFTP，路径补全不可用";
+            remoteHint.value = t("cmdbar.pathSftpOff");
             break;
           case "SFTP_NOT_FOUND":
-            remoteHint.value = `目录不存在：${pathQuery.dirPath}`;
+            remoteHint.value = t("cmdbar.pathNotFound", { dir: pathQuery.dirPath });
             break;
           default:
-            remoteHint.value = "远程目录查询暂不可用";
+            remoteHint.value = t("cmdbar.pathQueryFailed");
             break;
         }
       } finally {
@@ -607,18 +610,18 @@ defineExpose({ focusInput });
   <section
     class="command-bar"
     :class="{ 'is-mobile': props.mobile }"
-    aria-label="智能命令栏"
+    :aria-label="t('cmdbar.aria')"
   >
     <div v-if="isAlternateLocked" class="callout callout-warn guard-bar" role="status">
       <Lock aria-hidden="true" />
-      <span class="guard-text">当前终端处于全屏程序（如 vim / top），已锁定填入以防误操作。</span>
+      <span class="guard-text">{{ t("cmdbar.altScreenLocked") }}</span>
       <button
         type="button"
         class="btn btn-sm"
         @click="overrideAlternateLock = true"
       >
         <LockOpen aria-hidden="true" />
-        临时解锁
+        {{ t("cmdbar.unlockOnce") }}
       </button>
     </div>
 
@@ -627,7 +630,7 @@ defineExpose({ focusInput });
       <span class="guard-text">{{ validation.reason }}</span>
       <button type="button" class="btn btn-sm" @click="convertToSingleLine">
         <TextWrap aria-hidden="true" />
-        转为单行
+        {{ t("cmdbar.toSingleLine") }}
       </button>
     </div>
 
@@ -640,12 +643,12 @@ defineExpose({ focusInput });
         class="btn btn-sm"
         @click="emit('openSettings')"
       >
-        前往设置
+        {{ t("cmdbar.openSettings") }}
       </button>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        aria-label="关闭提示"
+        :aria-label="t('cmdbar.dismissErrorAria')"
         @click="aiError = null"
       >
         <X :size="13" aria-hidden="true" />
@@ -669,10 +672,10 @@ defineExpose({ focusInput });
         <strong>
           {{
             aiDraftResult.risk === "destructive"
-              ? "高危命令 · 请务必审阅"
+              ? t("cmdbar.aiRiskDestructive")
               : aiDraftResult.risk === "caution"
-                ? "需留意 · AI 草稿待审"
-                : "AI 草稿待审（未执行）"
+                ? t("cmdbar.aiRiskCaution")
+                : t("cmdbar.aiRiskSafe")
           }}
         </strong>
         — {{ aiDraftResult.explanation }}
@@ -680,7 +683,7 @@ defineExpose({ focusInput });
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        aria-label="关闭 AI 说明"
+        :aria-label="t('cmdbar.dismissAiAria')"
         @click="aiDraftResult = null"
       >
         <X :size="13" aria-hidden="true" />
@@ -698,10 +701,10 @@ defineExpose({ focusInput });
           :hint="remoteHint"
           :title="
             props.remoteCwd
-              ? `智能补全 · ${props.remoteCwd}`
-              : '智能补全 · 规则 / 历史 / 路径'
+              ? t('cmdbar.menuTitleCwd', { cwd: props.remoteCwd })
+              : t('cmdbar.menuTitleDefault')
           "
-          footer-hint="↑↓ 选择 · Tab/→ 补全 · Enter 仅填入不执行 · # 描述唤起 AI 草稿"
+          :footer-hint="t('cmdbar.menuFooter')"
           :mobile="props.mobile"
           @select="acceptCandidate"
           @hover="(idx) => { userMovedSelection = true; selectedIndex = idx; }"
@@ -712,11 +715,11 @@ defineExpose({ focusInput });
           for="command-draft"
           class="draft-prompt"
           :class="{ 'is-ai': isAiPromptMode }"
-          :title="isAiPromptMode ? 'AI 自然语言草稿模式（仅生成草稿，不自动执行）' : '命令草稿'"
+          :title="isAiPromptMode ? t('cmdbar.promptAiTitle') : t('cmdbar.promptTitle')"
         >
           <Sparkles v-if="isAiPromptMode" aria-hidden="true" />
           <ChevronRight v-else aria-hidden="true" />
-          <span class="visually-hidden">命令草稿</span>
+          <span class="visually-hidden">{{ t("cmdbar.promptTitle") }}</span>
         </label>
         <div
           v-if="ghostSuffix"
@@ -739,10 +742,10 @@ defineExpose({ focusInput });
           class="draft-input mono"
           :placeholder="
             props.mobile
-              ? '输入命令或 / 补全路径…'
+              ? t('cmdbar.placeholderMobile')
               : hostsStore.settings.aiEnabled
-                ? '输入命令、/ 补全路径，或以 # 开头用自然语言生成 AI 草稿…'
-                : '输入命令，或以 / ./ 开头补全远程路径…'
+                ? t('cmdbar.placeholderAi')
+                : t('cmdbar.placeholderDefault')
           "
           autocorrect="off"
           autocapitalize="none"
@@ -761,8 +764,8 @@ defineExpose({ focusInput });
         v-if="props.draft.trim() && !isAiPromptMode"
         type="button"
         class="btn btn-ghost btn-icon btn-star"
-        title="收藏当前草稿为命令片段"
-        aria-label="收藏当前草稿为命令片段"
+        :title="t('cmdbar.saveSnippetTitle')"
+        :aria-label="t('cmdbar.saveSnippetTitle')"
         @click="emit('saveSnippet', props.draft.trim())"
       >
         <Star />
@@ -772,23 +775,27 @@ defineExpose({ focusInput });
         type="submit"
         class="btn btn-primary btn-fill"
         :disabled="!aiPromptText || aiLoading"
-        title="生成单行命令草稿到输入框（绝不自动执行）"
+        :title="t('cmdbar.aiGenerateTitle')"
       >
         <LoaderCircle v-if="aiLoading" class="spin" aria-hidden="true" />
         <Sparkles v-else aria-hidden="true" />
-        <span class="fill-label">{{ aiLoading ? "生成中…" : "AI 生成草稿" }}</span>
+        <span class="fill-label">{{ aiLoading ? t("cmdbar.aiGenerating") : t("cmdbar.aiGenerateBtn") }}</span>
       </button>
       <button
         v-else
         type="submit"
         class="btn btn-primary btn-fill"
         :disabled="!canFill"
-        :title="`填入 ${props.targetLabel || '终端'}（仅填入，不执行）`"
-        :aria-label="`填入 ${props.targetLabel || '终端'}（仅填入，不执行）`"
+        :title="t('cmdbar.fillTargetTitle', { target: props.targetLabel || t('cmdbar.fillDefaultTarget') })"
+        :aria-label="t('cmdbar.fillTargetTitle', { target: props.targetLabel || t('cmdbar.fillDefaultTarget') })"
       >
         <CornerDownLeft aria-hidden="true" />
         <span class="fill-label">
-          {{ props.mobile ? "填入" : `填入 ${props.targetLabel || "终端"}` }}
+          {{
+            props.mobile
+              ? t("cmdbar.fillMobile")
+              : t("cmdbar.fillDesktop", { target: props.targetLabel || t("cmdbar.fillDefaultTarget") })
+          }}
         </span>
       </button>
     </form>
@@ -810,8 +817,8 @@ defineExpose({ focusInput });
           :disabled="!props.lastCommandText"
           :title="
             props.lastCommandText
-              ? `上条命令退出码 ${props.lastExitCode}：${props.lastCommandText}（点击回填草稿）`
-              : `上条命令退出码 ${props.lastExitCode}`
+              ? t('cmdbar.exitCodeWithCmdTitle', { code: props.lastExitCode, cmd: props.lastCommandText })
+              : t('cmdbar.exitCodeTitle', { code: props.lastExitCode })
           "
           @click="handleRefillLastCommand"
         >
@@ -821,7 +828,7 @@ defineExpose({ focusInput });
         </button>
         <span v-if="remoteLoading" class="meta-status">
           <LoaderCircle class="spin" aria-hidden="true" />
-          <span class="meta-text">正在查询远程目录…</span>
+          <span class="meta-text">{{ t("cmdbar.queryingRemote") }}</span>
         </span>
         <span v-else-if="remoteHint" class="meta-status">
           <Info aria-hidden="true" />
@@ -829,19 +836,19 @@ defineExpose({ focusInput });
         </span>
         <span v-else class="meta-status">
           <span class="meta-text">
-            已匹配 <span class="num">{{ mergedCandidates.length }}</span> 项 · 聚焦输入框显示补全菜单
+            {{ t("cmdbar.matchedPrefix") }} <span class="num">{{ mergedCandidates.length }}</span> {{ t("cmdbar.matchedSuffix") }}
           </span>
         </span>
       </div>
 
       <div class="meta-right">
         <span class="kbd-hints">
-          <span class="kbd-hint"><kbd class="kbd">Tab</kbd>补全</span>
-          <span class="kbd-hint"><kbd class="kbd">Enter</kbd>填入</span>
+          <span class="kbd-hint"><kbd class="kbd">Tab</kbd>{{ t("cmdbar.kbdComplete") }}</span>
+          <span class="kbd-hint"><kbd class="kbd">Enter</kbd>{{ t("cmdbar.kbdInsert") }}</span>
           <span v-if="hostsStore.settings.ctrlEnterDirectRun" class="kbd-hint">
-            <kbd class="kbd">Ctrl</kbd><kbd class="kbd">Enter</kbd>执行
+            <kbd class="kbd">Ctrl</kbd><kbd class="kbd">Enter</kbd>{{ t("cmdbar.kbdRun") }}
           </span>
-          <span class="kbd-hint"><kbd class="kbd">Esc</kbd>返回终端</span>
+          <span class="kbd-hint"><kbd class="kbd">Esc</kbd>{{ t("cmdbar.kbdBackTerm") }}</span>
         </span>
 
         <div v-if="props.historyEnabled" class="check-row skip-hist">
@@ -851,7 +858,7 @@ defineExpose({ focusInput });
             type="checkbox"
             @change="emit('update:skipHistoryOnce', ($event.target as HTMLInputElement).checked)"
           />
-          <label for="skip-hist-once">跳过本次历史</label>
+          <label for="skip-hist-once">{{ t("cmdbar.skipHistoryOnce") }}</label>
         </div>
       </div>
     </div>

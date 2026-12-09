@@ -19,6 +19,7 @@ import type {
   AuthPromptTarget,
 } from "@/components/hosts/AuthPromptModal.vue";
 import type TerminalView from "@/components/terminal/TerminalView.vue";
+import { t } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import {
   MAX_PANES_PER_WORKSPACE,
@@ -177,7 +178,7 @@ export function useSessionManager(options: {
       }
       terminalRefs
         .get(tabId)
-        ?.writeSystemLine(`[TermPulse] 已执行启动命令：${startupCmd}`);
+        ?.writeSystemLine(t("session.startupExecuted", { command: startupCmd }));
       void sessionInput(sessionId, encodeTerminalInput(`${startupCmd}\r`)).catch(
         () => {},
       );
@@ -196,7 +197,9 @@ export function useSessionManager(options: {
       autoReconnectState.delete(tabId);
       const tab = sessions.getTab(tabId);
       if (tab) {
-        tab.errorBanner = `自动重连已达上限 (${AUTO_RECONNECT_MAX_ATTEMPTS}/${AUTO_RECONNECT_MAX_ATTEMPTS})，请手动重连。（命令草稿已保留）`;
+        tab.errorBanner = t("session.autoReconnectExhausted", {
+          max: AUTO_RECONNECT_MAX_ATTEMPTS,
+        });
       }
       return;
     }
@@ -205,12 +208,20 @@ export function useSessionManager(options: {
     const delaySec = Math.round(delayMs / 1000);
     const tab = sessions.getTab(tabId);
     if (tab) {
-      tab.errorBanner = `连接意外断开，${delaySec}s 后自动重连 (${attemptNumber}/${AUTO_RECONNECT_MAX_ATTEMPTS})…（命令草稿已保留）`;
+      tab.errorBanner = t("session.autoReconnectBanner", {
+        delay: delaySec,
+        attempt: attemptNumber,
+        max: AUTO_RECONNECT_MAX_ATTEMPTS,
+      });
     }
     terminalRefs
       .get(tabId)
       ?.writeSystemLine(
-        `[TermPulse] 连接意外断开，${delaySec}s 后自动重连 (${attemptNumber}/${AUTO_RECONNECT_MAX_ATTEMPTS})…`,
+        t("session.autoReconnectLog", {
+          delay: delaySec,
+          attempt: attemptNumber,
+          max: AUTO_RECONNECT_MAX_ATTEMPTS,
+        }),
       );
 
     const timer = setTimeout(() => {
@@ -302,8 +313,7 @@ export function useSessionManager(options: {
   ) {
     const liveTab = sessions.getTab(tab.tabId) ?? tab;
     if (!isTauriRuntime()) {
-      liveTab.errorBanner =
-        "当前处于浏览器预览模式，请通过 pnpm tauri dev 启动桌面端测试 SSH 连接。";
+      liveTab.errorBanner = t("session.previewModeBanner");
       return;
     }
 
@@ -334,7 +344,14 @@ export function useSessionManager(options: {
       : undefined;
     const viaNote = jumpHost ? ` via ${jumpHost.name}` : "";
     term?.writeSystemLine(
-      `[TermPulse] ${isReconnect ? "重新连接（新会话）" : "正在连接"} ${liveTab.username}@${liveTab.hostname}:${liveTab.port}${viaNote} (${size.cols}x${size.rows})…`,
+      t(isReconnect ? "session.reconnectingLog" : "session.connectingLog", {
+        user: liveTab.username,
+        host: liveTab.hostname,
+        port: liveTab.port,
+        via: viaNote,
+        cols: size.cols,
+        rows: size.rows,
+      }),
     );
 
     const onEvent = (event: TerminalEvent) => {
@@ -394,7 +411,7 @@ export function useSessionManager(options: {
           targetTab.isAlternateScreen = false;
           const codeInfo =
             event.exitStatus !== null ? ` (exit=${event.exitStatus})` : "";
-          targetTerm?.writeSystemLine(`[TermPulse] 会话已关闭${codeInfo}`);
+          targetTerm?.writeSystemLine(t("session.closedLog", { codeInfo }));
           const attemptsSoFar =
             autoReconnectState.get(targetTab.tabId)?.attempts ?? 0;
           if (
@@ -453,7 +470,7 @@ export function useSessionManager(options: {
       currentTab.sessionId = null;
       const msg = formatIpcError(err);
       currentTab.errorBanner = msg;
-      term?.writeSystemLine(`[TermPulse] 连接失败：${msg}`);
+      term?.writeSystemLine(t("session.failedLog", { message: msg }));
 
       const payload = err as Partial<ErrorPayload> | undefined;
       if (
@@ -487,8 +504,8 @@ export function useSessionManager(options: {
             username: currentTab.username,
             reason:
               payload.code === "KEY_DECODE_FAILED"
-                ? "私钥解析或口令验证失败，请重新输入私钥/口令或改用密码登录。"
-                : "服务器拒绝了当前凭据，请重新输入密码或更换认证方式。",
+                ? t("session.keyDecodeFailed")
+                : t("session.authRejected"),
             canRemember: Boolean(savedHost && isTauriRuntime()),
           },
         };
@@ -566,7 +583,9 @@ export function useSessionManager(options: {
       );
       if (!tab) {
         if (sessions.activeTab) {
-          sessions.activeTab.errorBanner = `单个工作区最多支持 ${MAX_PANES_PER_WORKSPACE} 个分屏窗格。`;
+          sessions.activeTab.errorBanner = t("session.maxPanesBanner", {
+            max: MAX_PANES_PER_WORKSPACE,
+          });
         }
         return;
       }
@@ -592,7 +611,9 @@ export function useSessionManager(options: {
       connectRequest: { ...sourceTab.connectRequest },
     });
     if (!cloned) {
-      sourceTab.errorBanner = `单个工作区最多支持 ${MAX_PANES_PER_WORKSPACE} 个分屏窗格。`;
+      sourceTab.errorBanner = t("session.maxPanesBanner", {
+        max: MAX_PANES_PER_WORKSPACE,
+      });
       return;
     }
     revealTabWorkspace(cloned.tabId);

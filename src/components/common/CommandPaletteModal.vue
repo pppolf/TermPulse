@@ -11,10 +11,13 @@ import {
 } from "@lucide/vue";
 import {
   filterPaletteItems,
-  PALETTE_CATEGORY_LABELS,
+  getPaletteCategoryLabel,
   type PaletteCategory,
   type PaletteItem,
 } from "@/utils/commandPalette";
+import { useI18n } from "@/i18n";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   open: boolean;
@@ -50,7 +53,7 @@ const groupedItems = computed(() => {
       byCategory.set(item.category, bucket);
       groups.push({
         category: item.category,
-        label: PALETTE_CATEGORY_LABELS[item.category],
+        label: getPaletteCategoryLabel(item.category),
         items: bucket,
       });
     }
@@ -154,14 +157,14 @@ function categoryIcon(category: PaletteCategory) {
     ref="dialogRef"
     class="modal-dialog palette-dialog"
     closedby="any"
-    aria-label="快速切换与命令面板"
+    :aria-label="t('palette.dialogLabel')"
     @close="handleDialogClose"
     @click="handleDialogClick"
   >
     <div class="palette-search-bar">
       <Search class="palette-search-ico" aria-hidden="true" />
       <label for="command-palette-input" class="visually-hidden">
-        搜索主机、活动会话、收藏片段或快捷操作
+        {{ t("palette.searchLabel") }}
       </label>
       <input
         id="command-palette-input"
@@ -169,7 +172,7 @@ function categoryIcon(category: PaletteCategory) {
         v-model="query"
         type="search"
         class="bare palette-input"
-        placeholder="搜索主机、活动标签、收藏片段或快捷操作…"
+        :placeholder="t('palette.searchPlaceholder')"
         autocorrect="off"
         autocapitalize="none"
         spellcheck="false"
@@ -178,18 +181,18 @@ function categoryIcon(category: PaletteCategory) {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="关闭 (Esc)"
-        aria-label="关闭命令面板"
+        :title="t('palette.closeTitle')"
+        :aria-label="t('palette.closeLabel')"
         @click="dialogRef?.close()"
       >
         <X aria-hidden="true" />
       </button>
     </div>
 
-    <div class="palette-results" role="listbox" aria-label="匹配结果">
+    <div class="palette-results" role="listbox" :aria-label="t('palette.resultsLabel')">
       <div v-if="groupedItems.length === 0" class="palette-empty">
         <Command :size="18" aria-hidden="true" />
-        <span>没有匹配 “{{ query.trim() }}” 的主机或操作</span>
+        <span>{{ t("palette.empty", { query: query.trim() }) }}</span>
       </div>
 
       <section
@@ -224,9 +227,9 @@ function categoryIcon(category: PaletteCategory) {
     </div>
 
     <footer class="palette-foot">
-      <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> 选择</span>
-      <span><kbd class="kbd">Enter</kbd> 执行</span>
-      <span><kbd class="kbd">Esc</kbd> 关闭</span>
+      <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> {{ t("palette.foot.select") }}</span>
+      <span><kbd class="kbd">Enter</kbd> {{ t("palette.foot.run") }}</span>
+      <span><kbd class="kbd">Esc</kbd> {{ t("palette.foot.close") }}</span>
     </footer>
   </dialog>
 </template>

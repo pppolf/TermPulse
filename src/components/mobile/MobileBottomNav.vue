@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { Activity, FolderOpen, Server, SquareTerminal } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { MobileView } from "./MobileTopBar.vue";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   activeView: MobileView;
@@ -13,20 +17,22 @@ const emit = defineEmits<{
   select: [view: MobileView];
 }>();
 
-const navItems: Array<{
-  id: MobileView;
-  label: string;
-  icon: typeof Server;
-}> = [
-  { id: "hosts", label: "主机", icon: Server },
-  { id: "terminal", label: "终端", icon: SquareTerminal },
-  { id: "files", label: "文件", icon: FolderOpen },
-  { id: "monitor", label: "监控", icon: Activity },
-];
+const navItems = computed<
+  Array<{
+    id: MobileView;
+    label: string;
+    icon: typeof Server;
+  }>
+>(() => [
+  { id: "hosts", label: t("mobileNav.hosts"), icon: Server },
+  { id: "terminal", label: t("mobileNav.terminal"), icon: SquareTerminal },
+  { id: "files", label: t("mobileNav.files"), icon: FolderOpen },
+  { id: "monitor", label: t("mobileNav.monitor"), icon: Activity },
+]);
 </script>
 
 <template>
-  <nav class="mobile-bottom-nav" aria-label="移动端主导航">
+  <nav class="mobile-bottom-nav" :aria-label="t('mobileNav.aria')">
     <button
       v-for="item in navItems"
       :key="item.id"

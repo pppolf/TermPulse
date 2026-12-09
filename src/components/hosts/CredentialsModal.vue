@@ -21,6 +21,7 @@ import { isTauriRuntime } from "@/api/health";
 import { readLocalKeyFile } from "@/api/hosts";
 import { useHostsStore } from "@/stores/hosts";
 import { formatIpcError } from "@/api/session";
+import { useI18n } from "@/i18n";
 import type { CredentialAuthType } from "@/types/host";
 
 const props = defineProps<{
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   openVault: [];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 
@@ -43,22 +45,22 @@ const showSecret = ref(false);
 const message = ref<string | null>(null);
 const errorText = ref<string | null>(null);
 
-function authTypeLabel(t: CredentialAuthType): string {
-  switch (t) {
+function authTypeLabel(authTypeVal: CredentialAuthType): string {
+  switch (authTypeVal) {
     case "private_key":
-      return "私钥";
+      return t("auth.privateKey");
     case "agent":
-      return "SSH Agent";
+      return t("auth.agent");
     case "keyboard_interactive":
-      return "交互式 / 2FA";
+      return t("auth.kbdInteractive");
     default:
-      return "密码";
+      return t("auth.password");
   }
 }
 
 async function handlePickKeyFile() {
   if (!isTauriRuntime()) {
-    errorText.value = "请在桌面端使用本地私钥文件选择功能。";
+    errorText.value = t("auth.desktopKeyPickerOnly");
     return;
   }
   errorText.value = null;
@@ -112,13 +114,13 @@ async function handleCreate() {
   errorText.value = null;
   message.value = null;
   if (!name.value.trim()) {
-    errorText.value = "请填写凭据名称。";
+    errorText.value = t("creds.nameRequired");
     return;
   }
   const needsSecret = authType.value === "password" || authType.value === "private_key";
   if (needsSecret && !secretValue.value.trim()) {
     errorText.value =
-      authType.value === "private_key" ? "请粘贴或导入私钥 PEM 内容。" : "请填写登录密码。";
+      authType.value === "private_key" ? t("auth.enterPrivateKey") : t("creds.passwordRequired");
     return;
   }
 
@@ -137,10 +139,10 @@ async function handleCreate() {
     passphrase.value = "";
     message.value =
       authType.value === "agent"
-        ? "已添加本机 SSH Agent 凭据，可在多台主机间直接绑定使用。"
+        ? t("creds.savedAgentMsg")
         : authType.value === "keyboard_interactive"
-          ? "已添加交互式 / 2FA 凭据，连接时将按服务端挑战实时弹出输入框。"
-          : "凭据已加密保存至系统安全存储，可在多台主机间复用。";
+          ? t("creds.savedKbdMsg")
+          : t("creds.savedSecretMsg");
   } catch (err) {
     errorText.value = formatIpcError(err);
     const payload = err as { code?: string } | undefined;
@@ -166,16 +168,16 @@ async function handleDelete(id: string) {
     <header class="modal-header">
       <div class="modal-header-icon is-accent" aria-hidden="true"><Vault /></div>
       <div class="modal-heading">
-        <h1 id="cred-modal-title" class="modal-title">凭据与密钥库</h1>
+        <h1 id="cred-modal-title" class="modal-title">{{ t("creds.title") }}</h1>
         <p class="modal-subtitle">
-          密码与私钥仅存于系统安全存储（Windows 凭据管理器 / 加密保险库），SQLite 仅保存引用 ID。
+          {{ t("creds.subtitle") }}
         </p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -185,7 +187,7 @@ async function handleDelete(id: string) {
     <div class="modal-body">
       <section class="cred-section" aria-labelledby="cred-list-title">
         <div class="section-head">
-          <h2 id="cred-list-title" class="section-title">已保存凭据</h2>
+          <h2 id="cred-list-title" class="section-title">{{ t("creds.savedSection") }}</h2>
           <span v-if="hostsStore.credentials.length > 0" class="badge badge-pill count">
             {{ hostsStore.credentials.length }}
           </span>
@@ -202,15 +204,15 @@ async function handleDelete(id: string) {
               <div class="cred-title-row">
                 <strong class="cred-name">{{ cred.name }}</strong>
                 <span class="badge">{{ authTypeLabel(cred.authType) }}</span>
-                <span v-if="cred.hasPassphrase" class="badge badge-accent">含口令</span>
+                <span v-if="cred.hasPassphrase" class="badge badge-accent">{{ t("creds.hasPassphrase") }}</span>
               </div>
               <code v-if="cred.keyFingerprint" class="fp">{{ cred.keyFingerprint }}</code>
             </div>
             <button
               type="button"
               class="btn btn-danger-ghost btn-icon btn-sm"
-              :title="`删除凭据「${cred.name}」`"
-              :aria-label="`删除凭据 ${cred.name}`"
+              :title="t('creds.deleteTitle', { name: cred.name })"
+              :aria-label="t('creds.deleteAria', { name: cred.name })"
               @click="handleDelete(cred.id)"
             >
               <Trash2 />
@@ -219,28 +221,28 @@ async function handleDelete(id: string) {
         </ul>
         <div v-else class="empty-state empty-note">
           <div class="empty-icon"><KeyRound /></div>
-          <p>暂无已保存凭据。</p>
+          <p>{{ t("creds.empty") }}</p>
         </div>
       </section>
 
       <form class="create-form" @submit.prevent="handleCreate">
-        <h2 class="section-title">新增凭据</h2>
+        <h2 class="section-title">{{ t("creds.newSection") }}</h2>
 
         <div class="row">
           <div class="field">
-            <label for="cred-name">名称 <span class="req" aria-hidden="true">*</span></label>
+            <label for="cred-name">{{ t("creds.nameLabel") }} <span class="req" aria-hidden="true">*</span></label>
             <input
               id="cred-name"
               v-model="name"
               name="cred_name"
               type="text"
               required
-              placeholder="例如 生产部署 Ed25519"
+              :placeholder="t('creds.namePlaceholder')"
             />
           </div>
 
           <fieldset class="auth-set">
-            <legend>类型</legend>
+            <legend>{{ t("creds.typeLabel") }}</legend>
             <div class="segmented segmented-block" role="radiogroup">
               <input
                 id="cred-type-pwd"
@@ -249,7 +251,7 @@ async function handleDelete(id: string) {
                 name="cred_auth_type"
                 value="password"
               />
-              <label for="cred-type-pwd"><Lock /> 密码</label>
+              <label for="cred-type-pwd"><Lock /> {{ t("auth.password") }}</label>
               <input
                 id="cred-type-key"
                 v-model="authType"
@@ -257,7 +259,7 @@ async function handleDelete(id: string) {
                 name="cred_auth_type"
                 value="private_key"
               />
-              <label for="cred-type-key"><KeyRound /> 私钥</label>
+              <label for="cred-type-key"><KeyRound /> {{ t("auth.privateKey") }}</label>
               <input
                 id="cred-type-agent"
                 v-model="authType"
@@ -265,7 +267,7 @@ async function handleDelete(id: string) {
                 name="cred_auth_type"
                 value="agent"
               />
-              <label for="cred-type-agent"><Bot /> SSH Agent</label>
+              <label for="cred-type-agent"><Bot /> {{ t("auth.agent") }}</label>
               <input
                 id="cred-type-kbd"
                 v-model="authType"
@@ -273,13 +275,13 @@ async function handleDelete(id: string) {
                 name="cred_auth_type"
                 value="keyboard_interactive"
               />
-              <label for="cred-type-kbd"><KeySquare /> 交互式/2FA</label>
+              <label for="cred-type-kbd"><KeySquare /> {{ t("auth.kbdInteractive") }}</label>
             </div>
           </fieldset>
         </div>
 
         <div v-if="authType === 'password'" class="field">
-          <label for="cred-pwd">密码 <span class="req" aria-hidden="true">*</span></label>
+          <label for="cred-pwd">{{ t("auth.password") }} <span class="req" aria-hidden="true">*</span></label>
           <div class="input-group">
             <input
               id="cred-pwd"
@@ -292,8 +294,8 @@ async function handleDelete(id: string) {
             <button
               type="button"
               class="btn btn-icon"
-              :title="showSecret ? '隐藏密码' : '显示密码'"
-              aria-label="显示密码"
+              :title="showSecret ? t('common.hidePassword') : t('common.showPassword')"
+              :aria-label="t('common.showPassword')"
               :aria-pressed="showSecret"
               @click="showSecret = !showSecret"
             >
@@ -306,14 +308,14 @@ async function handleDelete(id: string) {
         <p v-else-if="authType === 'agent'" class="callout callout-info">
           <Info />
           <span>
-            连接时将自动调用本机 SSH Agent（Windows OpenSSH Agent 命名管道 / Pageant，macOS &amp; Linux <code>SSH_AUTH_SOCK</code>）进行公钥签名，无需在应用内保存私钥。
+            {{ t("creds.agentHelp") }}
           </span>
         </p>
 
         <p v-else-if="authType === 'keyboard_interactive'" class="callout callout-info">
           <Info />
           <span>
-            连接时将按服务端 PAM / 2FA / OTP 挑战弹窗交互输入验证码或口令，不在本地落盘保存明文。
+            {{ t("creds.kbdHelp") }}
           </span>
         </p>
 
@@ -321,7 +323,7 @@ async function handleDelete(id: string) {
           <div class="field">
             <div class="label-row">
               <label for="cred-pem">
-                私钥 PEM <span class="req" aria-hidden="true">*</span>
+                {{ t("authPrompt.keyPemLabel") }} <span class="req" aria-hidden="true">*</span>
                 <span class="opt">Ed25519 / RSA / ECDSA / PPK</span>
               </label>
               <button
@@ -330,7 +332,7 @@ async function handleDelete(id: string) {
                 @click="handlePickKeyFile"
               >
                 <FileKey />
-                从文件导入…
+                {{ t("auth.importFromFile") }}
               </button>
             </div>
             <textarea
@@ -347,7 +349,7 @@ async function handleDelete(id: string) {
             />
           </div>
           <div class="field">
-            <label for="cred-passphrase">私钥解锁口令 <span class="opt">如私钥已加密</span></label>
+            <label for="cred-passphrase">{{ t("creds.keyPassphraseLabel") }} <span class="opt">{{ t("auth.passphraseOptional") }}</span></label>
             <input
               id="cred-passphrase"
               v-model="passphrase"
@@ -369,11 +371,11 @@ async function handleDelete(id: string) {
 
         <footer class="actions">
           <button type="button" class="btn" @click="emit('close')">
-            关闭
+            {{ t("common.close") }}
           </button>
           <button type="submit" class="btn btn-primary">
             <Plus />
-            保存凭据
+            {{ t("creds.saveBtn") }}
           </button>
         </footer>
       </form>

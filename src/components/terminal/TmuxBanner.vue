@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { CornerDownLeft, Layers, Play, RefreshCw, X } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { TmuxSessionInfo } from "@/types/session";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   sessions: TmuxSessionInfo[];
@@ -21,13 +24,13 @@ const emit = defineEmits<{
     v-if="props.sessions.length > 0"
     class="tmux-banner"
     role="region"
-    aria-label="检测到远端 tmux 会话"
+    :aria-label="t('tmux.aria')"
   >
     <div class="tmux-lead">
       <span class="tmux-icon" aria-hidden="true"><Layers :size="14" /></span>
-      <strong class="tmux-title">检测到 {{ props.sessions.length }} 个 tmux 会话</strong>
+      <strong class="tmux-title">{{ t("tmux.detected", { count: props.sessions.length }) }}</strong>
       <span v-if="props.isAlternateScreen" class="tmux-lock-note">
-        全屏程序中，点击将填入命令栏
+        {{ t("tmux.altScreenNote") }}
       </span>
     </div>
 
@@ -42,8 +45,8 @@ const emit = defineEmits<{
           class="tmux-attach-btn"
           :title="
             props.isAlternateScreen
-              ? `填入恢复命令到命令栏：tmux attach-session -t ${item.name}`
-              : `一键恢复 tmux 会话「${item.name}」`
+              ? t('tmux.fillTitle', { name: item.name })
+              : t('tmux.attachTitle', { name: item.name })
           "
           @click="
             props.isAlternateScreen
@@ -53,19 +56,19 @@ const emit = defineEmits<{
         >
           <Play :size="12" aria-hidden="true" />
           <span class="tmux-name mono">{{ item.name }}</span>
-          <span class="tmux-meta">{{ item.windows }} 窗</span>
+          <span class="tmux-meta">{{ t("tmux.windowsCount", { count: item.windows }) }}</span>
           <span
             class="tmux-state"
             :class="item.attached ? 'is-attached' : 'is-detached'"
           >
-            {{ item.attached ? "已附加" : "未附加" }}
+            {{ item.attached ? t("tmux.attached") : t("tmux.detached") }}
           </span>
         </button>
         <button
           type="button"
           class="tmux-fill-btn"
-          title="仅填入命令栏（不自动回车）"
-          :aria-label="`将恢复 ${item.name} 命令填入命令栏`"
+          :title="t('tmux.fillOnlyTitle')"
+          :aria-label="t('tmux.fillOnlyAria', { name: item.name })"
           @click="emit('fillCommand', item.name)"
         >
           <CornerDownLeft :size="12" aria-hidden="true" />
@@ -78,8 +81,8 @@ const emit = defineEmits<{
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
         :disabled="props.loading"
-        title="重新检测 tmux 会话"
-        aria-label="重新检测 tmux 会话"
+        :title="t('tmux.refreshTitle')"
+        :aria-label="t('tmux.refreshTitle')"
         @click="emit('refresh')"
       >
         <RefreshCw :size="13" :class="{ spin: props.loading }" aria-hidden="true" />
@@ -87,8 +90,8 @@ const emit = defineEmits<{
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="隐藏此提示"
-        aria-label="隐藏 tmux 提示"
+        :title="t('tmux.dismissTitle')"
+        :aria-label="t('tmux.dismissAria')"
         @click="emit('dismiss')"
       >
         <X :size="13" aria-hidden="true" />

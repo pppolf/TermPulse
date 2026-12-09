@@ -50,12 +50,12 @@ pub async fn ai_generate_draft(
     let trimmed_prompt = prompt.trim();
     if trimmed_prompt.is_empty() {
         return Err(ErrorPayload::from(&CoreError::InvalidArgument(
-            "请输入需要生成命令的自然语言描述".into(),
+            "Please enter a natural-language prompt to generate a command.".into(),
         )));
     }
     if model.trim().is_empty() {
         return Err(ErrorPayload::from(&CoreError::InvalidArgument(
-            "请在「设置 → AI 命令草稿」中填写模型名称".into(),
+            "Please configure a model name in Settings → AI Natural Language Drafts.".into(),
         )));
     }
 
@@ -63,7 +63,7 @@ pub async fn ai_generate_draft(
     {
         let _ = (base_url, os_hint, cwd, state);
         Err(ErrorPayload::from(&CoreError::InvalidArgument(
-            "当前移动端暂未启用内置 AI 请求代理，请在桌面端使用或手动输入命令".into(),
+            "Built-in AI draft requests are currently available on desktop builds only.".into(),
         )))
     }
 
@@ -91,7 +91,11 @@ pub async fn ai_generate_draft(
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(25))
             .build()
-            .map_err(|e| ErrorPayload::from(&CoreError::InvalidArgument(format!("HTTP 客户端初始化失败: {e}"))))?;
+            .map_err(|e| {
+                ErrorPayload::from(&CoreError::InvalidArgument(format!(
+                    "Failed to initialize HTTP client: {e}"
+                )))
+            })?;
 
         let payload = build_chat_completion_payload(
             &model,
@@ -111,16 +115,18 @@ pub async fn ai_generate_draft(
             req_builder = req_builder.bearer_auth(key);
         }
 
-        let resp = req_builder
-            .send()
-            .await
-            .map_err(|e| ErrorPayload::from(&CoreError::InvalidArgument(format!("请求 AI 服务失败: {e}"))))?;
+        let resp = req_builder.send().await.map_err(|e| {
+            ErrorPayload::from(&CoreError::InvalidArgument(format!(
+                "AI request failed: {e}"
+            )))
+        })?;
 
         let status = resp.status();
-        let body = resp
-            .text()
-            .await
-            .map_err(|e| ErrorPayload::from(&CoreError::InvalidArgument(format!("读取 AI 响应失败: {e}"))))?;
+        let body = resp.text().await.map_err(|e| {
+            ErrorPayload::from(&CoreError::InvalidArgument(format!(
+                "Failed to read AI response: {e}"
+            )))
+        })?;
 
         if !status.is_success() {
             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&body) {
@@ -129,14 +135,14 @@ pub async fn ai_generate_draft(
                     .and_then(|e| e.get("message").and_then(|m| m.as_str()))
                 {
                     return Err(ErrorPayload::from(&CoreError::InvalidArgument(format!(
-                        "AI 接口 HTTP {}: {}",
+                        "AI API HTTP {}: {}",
                         status.as_u16(),
                         msg
                     ))));
                 }
             }
             return Err(ErrorPayload::from(&CoreError::InvalidArgument(format!(
-                "AI 接口返回 HTTP {}",
+                "AI API returned HTTP {}",
                 status.as_u16()
             ))));
         }

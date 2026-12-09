@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocalePreference, t } from "@/i18n";
 import { findNextPlaceholder, mergeCandidates } from "./merger";
 import {
   BUILTIN_COMMAND_SPECS,
@@ -207,7 +208,9 @@ describe("custom JSON rule parser", () => {
 
   it("rejects malformed JSON, non-array JSON, and entries without string name", () => {
     expect(() => parseCustomCommandSpecs("{bad json")).toThrow();
-    expect(() => parseCustomCommandSpecs('{"name":"x"}')).toThrow("JSON 数组");
+    expect(() => parseCustomCommandSpecs('{"name":"x"}')).toThrow(
+      t("completion.spec.mustBeArray"),
+    );
     expect(() => parseCustomCommandSpecs('[{"description":"missing name"}]')).toThrow(
       "`name`",
     );
@@ -215,6 +218,10 @@ describe("custom JSON rule parser", () => {
 });
 
 describe("placeholder detector & multi-source candidate merger", () => {
+  afterEach(() => {
+    setLocalePreference("system");
+  });
+
   it("detects first {{placeholder}} span and trims placeholder name", () => {
     expect(findNextPlaceholder("docker logs -f {{ container }} --tail 100")).toEqual(
       {
@@ -232,6 +239,7 @@ describe("placeholder detector & multi-source candidate merger", () => {
   });
 
   it("orders remote paths first, then rules, then history/snippets", () => {
+    setLocalePreference("en");
     const merged = mergeCandidates(
       [{ value: "-la", label: "-la", kind: "flag" }],
       [
@@ -258,10 +266,38 @@ describe("placeholder detector & multi-source candidate merger", () => {
     );
     expect(merged.map((m) => m.sourceTag)).toEqual(["路径", "规则", "历史"]);
     expect(merged[2].replaceWholeDraft).toBe(true);
-    expect(merged[2].description).toBe("本机历史 ×3");
+    expect(merged[2].description).toBe("Host history ×3");
+
+    setLocalePreference("zh-CN");
+    const mergedZh = mergeCandidates(
+      [{ value: "-la", label: "-la", kind: "flag" }],
+      [
+        {
+          id: "h1",
+          command: "ls /srv/team docs",
+          title: null,
+          source: "history",
+          sameHost: true,
+          useCount: 3,
+          score: 12,
+        },
+      ],
+      [
+        {
+          value: "/srv/team docs/",
+          label: "team docs/",
+          kind: "path",
+          isPath: true,
+          isDir: true,
+        },
+      ],
+      "ls /srv/te",
+    );
+    expect(mergedZh[2].description).toBe("本机历史 ×3");
   });
 
   it("formats snippet labels with title and marks cross-host history clearly", () => {
+    setLocalePreference("en");
     const merged = mergeCandidates(
       [],
       [
@@ -291,7 +327,7 @@ describe("placeholder detector & multi-source candidate merger", () => {
     expect(merged[0].label).toBe("看容器日志 · docker logs -f {{container}}");
     expect(merged[0].historyId).toBeUndefined();
     expect(merged[1].sourceTag).toBe("历史");
-    expect(merged[1].description).toBe("历史 ×2");
+    expect(merged[1].description).toBe("History ×2");
     expect(merged[1].historyId).toBe("h2");
   });
 

@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { sessionProbe, type SessionProbeResult } from "@/api/mobile";
+import { t } from "@/i18n";
 import type { SessionTab } from "@/stores/sessions";
 
 export interface MobileLifecycleOptions {
@@ -46,11 +47,11 @@ export async function probeConnectedTabs(params: {
         if (!res.alive) {
           droppedCount += 1;
           const reason =
-            res.reason || "网络切换或后台休眠导致连接已断开";
+            res.reason || t("mobile.droppedDefaultReason");
           tab.state = "disconnected";
           tab.sessionId = null;
           tab.isAlternateScreen = false;
-          tab.errorBanner = `${reason}（命令草稿已完整保留，点击重新连接将打开新会话）`;
+          tab.errorBanner = t("mobile.droppedBanner", { reason });
           // Strictly preserve `tab.draft` — NEVER clear or auto-send!
           params.onSessionDropped?.(tab, reason);
         }
@@ -93,8 +94,8 @@ export function useMobileLifecycle(options: MobileLifecycleOptions) {
       if (dropped > 0) {
         lastResumeEvent.value =
           trigger === "online"
-            ? `网络恢复后检测到 ${dropped} 个会话已断开（草稿已保留）`
-            : `返回前台后检测到 ${dropped} 个会话已断开（草稿已保留）`;
+            ? t("mobile.droppedOnlineSummary", { count: dropped })
+            : t("mobile.droppedResumeSummary", { count: dropped });
       }
     } finally {
       isProbing.value = false;
@@ -128,8 +129,7 @@ export function useMobileLifecycle(options: MobileLifecycleOptions) {
     }
     for (const tab of options.getTabs()) {
       if (tab.state === "connected") {
-        tab.errorBanner =
-          "当前设备网络已离线（命令草稿已保留），网络恢复后将自动检测连接状态。";
+        tab.errorBanner = t("mobile.offlineBanner");
       }
     }
   }

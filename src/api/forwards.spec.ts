@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setLocalePreference } from "@/i18n";
 import { getPortForwardErrorHint, parseProxyConfig } from "./forwards";
 
 describe("parseProxyConfig", () => {
@@ -50,13 +51,28 @@ describe("parseProxyConfig", () => {
 });
 
 describe("getPortForwardErrorHint", () => {
+  beforeEach(() => {
+    setLocalePreference("en");
+  });
+
+  afterEach(() => {
+    setLocalePreference("system");
+  });
+
   it("explains remote port forward rejection and suggests -L", () => {
     const hint = getPortForwardErrorHint(
       "[CHANNEL_FAILED] channel error: remote server rejected port forward 127.0.0.1:3004: The request was rejected by the other party",
       "remote",
     );
-    expect(hint).toContain("本地转发 (-L)");
+    expect(hint).toContain("Local Forwarding (-L)");
     expect(hint).toContain("AllowTcpForwarding");
+
+    setLocalePreference("zh-CN");
+    const zhHint = getPortForwardErrorHint(
+      "[CHANNEL_FAILED] channel error: remote server rejected port forward 127.0.0.1:3004: The request was rejected by the other party",
+      "remote",
+    );
+    expect(zhHint).toContain("本地转发 (-L)");
   });
 
   it("explains local bind conflict", () => {
@@ -64,7 +80,7 @@ describe("getPortForwardErrorHint", () => {
       "[CONNECTION_FAILED] failed to bind local port 127.0.0.1:9999: address in use",
       "local",
     );
-    expect(hint).toContain("已被其他进程占用");
+    expect(hint).toContain("already in use");
   });
 
   it("explains administratively prohibited direct-tcpip errors", () => {
@@ -86,7 +102,7 @@ describe("getPortForwardErrorHint", () => {
       "direct-tcpip 127.0.0.1:3004 failed: ConnectFailed",
       "local",
     );
-    expect(hint).toContain("无法连到目标地址与端口");
+    expect(hint).toContain("could not connect to the target address and port");
   });
 
   it("returns null for unrecognized errors", () => {

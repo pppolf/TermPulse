@@ -35,17 +35,17 @@ pub fn normalize_chat_completions_url(base_url: &str) -> Result<String, CoreErro
     let trimmed = base_url.trim().trim_end_matches('/');
     if trimmed.is_empty() {
         return Err(CoreError::InvalidArgument(
-            "AI 接口地址（Base URL）不能为空".into(),
+            "AI API Base URL cannot be empty".into(),
         ));
     }
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
         return Err(CoreError::InvalidArgument(
-            "AI 接口地址必须以 https:// 或 http:// 开头".into(),
+            "AI API Base URL must start with https:// or http://".into(),
         ));
     }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err(CoreError::InvalidArgument(
-            "AI 接口地址包含非法空白或控制字符".into(),
+            "AI API Base URL contains invalid whitespace or control characters".into(),
         ));
     }
     if trimmed.ends_with("/chat/completions") {
@@ -76,7 +76,7 @@ pub fn build_chat_completion_payload(model: &str, req: &AiDraftRequest) -> serde
         "You are a senior Linux/Unix SRE assistant inside an SSH terminal client. ",
         "Convert the user's request into a single-line POSIX shell command draft for review. ",
         "Respond ONLY with a compact JSON object with keys: ",
-        "{\"command\": \"<single-line command>\", \"explanation\": \"<brief Chinese explanation within 40 chars>\", \"risk\": \"safe|caution|destructive\"}. ",
+        "{\"command\": \"<single-line command>\", \"explanation\": \"<brief explanation within 60 chars in the same language as the user's task>\", \"risk\": \"safe|caution|destructive\"}. ",
         "Never include markdown fences, newlines inside command, or placeholders unless unavoidable."
     );
     let user_msg = format!(
@@ -206,13 +206,13 @@ pub fn parse_chat_completion_response(
     model: &str,
 ) -> Result<AiDraftResponse, CoreError> {
     let root: serde_json::Value = serde_json::from_str(raw_body)
-        .map_err(|e| CoreError::InvalidArgument(format!("AI 响应不是有效 JSON: {e}")))?;
+        .map_err(|e| CoreError::InvalidArgument(format!("AI response is not valid JSON: {e}")))?;
 
     if let Some(err_msg) = root
         .get("error")
         .and_then(|e| e.get("message").and_then(|m| m.as_str()).or_else(|| e.as_str()))
     {
-        return Err(CoreError::InvalidArgument(format!("AI 接口返回错误: {err_msg}")));
+        return Err(CoreError::InvalidArgument(format!("AI API returned error: {err_msg}")));
     }
 
     let content = root
@@ -221,7 +221,9 @@ pub fn parse_chat_completion_response(
         .and_then(|c| c.get("message"))
         .and_then(|m| m.get("content"))
         .and_then(|s| s.as_str())
-        .ok_or_else(|| CoreError::InvalidArgument("AI 响应中缺少 choices[0].message.content".into()))?;
+        .ok_or_else(|| {
+            CoreError::InvalidArgument("AI response is missing choices[0].message.content".into())
+        })?;
 
     let cleaned = strip_code_fences(content);
     let parsed_json: Option<serde_json::Value> = serde_json::from_str(cleaned).ok().or_else(|| {
@@ -256,14 +258,14 @@ pub fn parse_chat_completion_response(
     } else {
         (
             sanitize_single_line_command(cleaned),
-            "由 AI 生成的命令草稿，请审阅后再填入终端".into(),
+            "AI-generated command draft; review before inserting".into(),
             AiRiskLevel::Safe,
         )
     };
 
     if command.is_empty() {
         return Err(CoreError::InvalidArgument(
-            "AI 未能生成有效命令草稿，请换个描述重试".into(),
+            "AI did not produce a valid command draft; try rephrasing your prompt".into(),
         ));
     }
 
@@ -277,7 +279,7 @@ pub fn parse_chat_completion_response(
     Ok(AiDraftResponse {
         command,
         explanation: if explanation.is_empty() {
-            "请核对参数与路径后再填入终端".into()
+            "Review arguments and paths before inserting into the terminal".into()
         } else {
             explanation
         },

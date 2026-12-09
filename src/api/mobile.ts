@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "@/api/health";
+import { t } from "@/i18n";
 
 export interface PlatformInfo {
   os: string;
   isMobile: boolean;
   supportsBiometricPlugin: boolean;
+  systemLocale?: string | null;
 }
 
 export interface SessionProbeResult {
@@ -295,7 +297,7 @@ export async function sessionProbe(
   timeoutMs = 3000,
 ): Promise<SessionProbeResult> {
   if (!isTauriRuntime()) {
-    return { alive: false, reason: "当前处于浏览器预览模式" };
+    return { alive: false, reason: t("mobile.previewMode") };
   }
   return invoke<SessionProbeResult>("session_probe", {
     sessionId,
@@ -359,7 +361,7 @@ export function extractUploadFileName(localPath: string): string {
  */
 export async function checkBiometricAvailability(): Promise<BiometricAvailability> {
   if (!isTauriRuntime()) {
-    return { available: false, biometryType: null, error: "仅原生移动端支持生物识别" };
+    return { available: false, biometryType: null, error: t("mobile.biometricNativeOnly") };
   }
   try {
     const info = await fetchPlatformInfo();
@@ -394,9 +396,9 @@ export async function promptBiometricAuth(reason: string): Promise<boolean> {
     const biometric = await import("@tauri-apps/plugin-biometric");
     await biometric.authenticate(reason, {
       allowDeviceCredential: true,
-      cancelTitle: "取消",
-      title: "TermPulse 安全验证",
-      subtitle: "验证身份以继续访问加密凭据",
+      cancelTitle: t("common.cancel"),
+      title: t("mobile.biometricTitle"),
+      subtitle: t("mobile.biometricSubtitle"),
     });
     return true;
   } catch {

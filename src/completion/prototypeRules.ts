@@ -1,3 +1,4 @@
+import { activeLocale } from "@/i18n";
 import {
   extractCursorContext,
   type CompletionCandidate,
@@ -6,82 +7,95 @@ import {
 interface SimpleCommandSpec {
   name: string;
   description: string;
-  subcommands?: Array<{ name: string; description: string }>;
-  flags?: Array<{ name: string; description: string }>;
+  descriptionZh?: string;
+  subcommands?: Array<{ name: string; description: string; descriptionZh?: string }>;
+  flags?: Array<{ name: string; description: string; descriptionZh?: string }>;
+}
+
+function localizedDesc(item: { description: string; descriptionZh?: string }): string {
+  return activeLocale.value === "zh-CN" && item.descriptionZh
+    ? item.descriptionZh
+    : item.description;
 }
 
 const PROTOTYPE_SPECS: SimpleCommandSpec[] = [
   {
     name: "git",
-    description: "分布式版本控制",
+    description: "Distributed version control",
+    descriptionZh: "分布式版本控制",
     subcommands: [
-      { name: "status", description: "查看工作区状态" },
-      { name: "stash", description: "暂存本地改动" },
-      { name: "switch", description: "切换分支" },
-      { name: "checkout", description: "检出分支或文件" },
-      { name: "commit", description: "提交暂存改动" },
-      { name: "diff", description: "查看差异" },
-      { name: "log", description: "查看提交日志" },
-      { name: "pull", description: "拉取并合并远端分支" },
-      { name: "push", description: "推送本地提交" },
-      { name: "branch", description: "列出或管理分支" },
+      { name: "status", description: "Show working tree status", descriptionZh: "查看工作区状态" },
+      { name: "stash", description: "Stash local changes", descriptionZh: "暂存本地改动" },
+      { name: "switch", description: "Switch branches", descriptionZh: "切换分支" },
+      { name: "checkout", description: "Checkout branch or files", descriptionZh: "检出分支或文件" },
+      { name: "commit", description: "Commit staged changes", descriptionZh: "提交暂存改动" },
+      { name: "diff", description: "Show changes", descriptionZh: "查看差异" },
+      { name: "log", description: "Show commit logs", descriptionZh: "查看提交日志" },
+      { name: "pull", description: "Pull and merge remote branch", descriptionZh: "拉取并合并远端分支" },
+      { name: "push", description: "Push local commits", descriptionZh: "推送本地提交" },
+      { name: "branch", description: "List or manage branches", descriptionZh: "列出或管理分支" },
     ],
     flags: [
-      { name: "--short", description: "精简输出" },
-      { name: "--oneline", description: "单行日志格式" },
-      { name: "--stat", description: "显示变更统计" },
+      { name: "--short", description: "Short output", descriptionZh: "精简输出" },
+      { name: "--oneline", description: "Single-line log format", descriptionZh: "单行日志格式" },
+      { name: "--stat", description: "Show diff statistics", descriptionZh: "显示变更统计" },
     ],
   },
   {
     name: "ls",
-    description: "列出目录内容",
+    description: "List directory contents",
+    descriptionZh: "列出目录内容",
     flags: [
-      { name: "-la", description: "长格式含隐藏文件" },
-      { name: "-lh", description: "可读文件大小" },
-      { name: "-ltr", description: "按修改时间倒序" },
+      { name: "-la", description: "Long format with hidden files", descriptionZh: "长格式含隐藏文件" },
+      { name: "-lh", description: "Human-readable file sizes", descriptionZh: "可读文件大小" },
+      { name: "-ltr", description: "Sort by modification time", descriptionZh: "按修改时间倒序" },
     ],
   },
-  { name: "cd", description: "切换工作目录" },
-  { name: "cat", description: "输出文件内容" },
+  { name: "cd", description: "Change working directory", descriptionZh: "切换工作目录" },
+  { name: "cat", description: "Output file contents", descriptionZh: "输出文件内容" },
   {
     name: "grep",
-    description: "搜索文本内容",
+    description: "Search text content",
+    descriptionZh: "搜索文本内容",
     flags: [
-      { name: "-rn", description: "递归并显示行号" },
-      { name: "-i", description: "忽略大小写" },
-      { name: "-E", description: "扩展正则" },
+      { name: "-rn", description: "Recursive with line numbers", descriptionZh: "递归并显示行号" },
+      { name: "-i", description: "Ignore case", descriptionZh: "忽略大小写" },
+      { name: "-E", description: "Extended regex", descriptionZh: "扩展正则" },
     ],
   },
   {
     name: "systemctl",
-    description: "管理系统服务",
+    description: "Manage system services",
+    descriptionZh: "管理系统服务",
     subcommands: [
-      { name: "status", description: "查看服务状态" },
-      { name: "start", description: "启动服务" },
-      { name: "stop", description: "停止服务" },
-      { name: "restart", description: "重启服务" },
-      { name: "reload", description: "热重载配置" },
-      { name: "enable", description: "开机自启" },
+      { name: "status", description: "Show service status", descriptionZh: "查看服务状态" },
+      { name: "start", description: "Start service", descriptionZh: "启动服务" },
+      { name: "stop", description: "Stop service", descriptionZh: "停止服务" },
+      { name: "restart", description: "Restart service", descriptionZh: "重启服务" },
+      { name: "reload", description: "Reload configuration", descriptionZh: "热重载配置" },
+      { name: "enable", description: "Enable on boot", descriptionZh: "开机自启" },
     ],
   },
   {
     name: "docker",
-    description: "容器管理工具",
+    description: "Container management tool",
+    descriptionZh: "容器管理工具",
     subcommands: [
-      { name: "ps", description: "列出容器" },
-      { name: "logs", description: "查看容器日志" },
-      { name: "exec", description: "进入容器执行命令" },
-      { name: "compose", description: "多容器编排" },
-      { name: "images", description: "列出镜像" },
-      { name: "restart", description: "重启容器" },
+      { name: "ps", description: "List containers", descriptionZh: "列出容器" },
+      { name: "logs", description: "View container logs", descriptionZh: "查看容器日志" },
+      { name: "exec", description: "Execute command in container", descriptionZh: "进入容器执行命令" },
+      { name: "compose", description: "Multi-container orchestration", descriptionZh: "多容器编排" },
+      { name: "images", description: "List images", descriptionZh: "列出镜像" },
+      { name: "restart", description: "Restart container", descriptionZh: "重启容器" },
     ],
   },
   {
     name: "tail",
-    description: "查看文件末尾",
+    description: "View end of file",
+    descriptionZh: "查看文件末尾",
     flags: [
-      { name: "-f", description: "持续追踪输出" },
-      { name: "-n", description: "指定显示行数" },
+      { name: "-f", description: "Follow output", descriptionZh: "持续追踪输出" },
+      { name: "-n", description: "Number of lines", descriptionZh: "指定显示行数" },
     ],
   },
 ];
@@ -161,14 +175,14 @@ export function getLocalRuleCandidates(
         value: s.name,
         label: s.name,
         kind: "command",
-        description: s.description,
+        description: localizedDesc(s),
       }));
     }
     return PROTOTYPE_SPECS.filter((s) => s.name.startsWith(prefix)).map((s) => ({
       value: s.name,
       label: s.name,
       kind: "command",
-      description: s.description,
+      description: localizedDesc(s),
     }));
   }
 
@@ -186,7 +200,7 @@ export function getLocalRuleCandidates(
           value: sub.name,
           label: sub.name,
           kind: "subcommand",
-          description: sub.description,
+          description: localizedDesc(sub),
         });
       }
     }
@@ -199,7 +213,7 @@ export function getLocalRuleCandidates(
           value: flag.name,
           label: flag.name,
           kind: "flag",
-          description: flag.description,
+          description: localizedDesc(flag),
         });
       }
     }

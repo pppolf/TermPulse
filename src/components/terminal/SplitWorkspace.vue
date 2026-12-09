@@ -10,8 +10,9 @@ import {
   X,
 } from "@lucide/vue";
 import TerminalView from "@/components/terminal/TerminalView.vue";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
-import { HOST_ENV_COLOR_META } from "@/types/host";
+import { getHostEnvColorLabel, HOST_ENV_COLOR_META } from "@/types/host";
 import {
   MAX_PANES_PER_WORKSPACE,
   useSessionsStore,
@@ -50,6 +51,7 @@ const emit = defineEmits<{
   consumeModifiers: [consumed: { ctrl: boolean; alt: boolean }];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const sessions = useSessionsStore();
 
@@ -243,10 +245,10 @@ function splitterStyle(bar: SplitterBar) {
     <div v-if="broadcastSummary" class="broadcast-banner" role="status" aria-live="polite">
       <Radio :size="14" class="broadcast-pulse" aria-hidden="true" />
       <span>
-        <strong>广播输入已开启</strong>：键盘输入与命令栏填入将同步发送到当前分屏的
-        <strong>{{ broadcastSummary.activeCount }}</strong> 个已连接窗格
+        <strong>{{ t("split.broadcastOn") }}</strong>{{ t("split.broadcastDescBefore") }}
+        <strong>{{ broadcastSummary.activeCount }}</strong> {{ t("split.broadcastDescAfter") }}
         <template v-if="broadcastSummary.skippedAlternateCount > 0">
-          （已自动保护跳过 {{ broadcastSummary.skippedAlternateCount }} 个处于全屏程序的窗格）
+          {{ t("split.broadcastSkipped", { count: broadcastSummary.skippedAlternateCount }) }}
         </template>
       </span>
       <button
@@ -254,7 +256,7 @@ function splitterStyle(bar: SplitterBar) {
         class="btn btn-sm broadcast-off-btn"
         @click="sessions.toggleBroadcast()"
       >
-        关闭广播
+        {{ t("split.broadcastOffBtn") }}
       </button>
     </div>
 
@@ -272,7 +274,7 @@ function splitterStyle(bar: SplitterBar) {
         v-show="layout.rects.has(tab.tabId)"
         :key="tab.tabId"
         role="tabpanel"
-        :aria-label="`${tab.title} 终端窗格`"
+        :aria-label="t('split.paneAria', { title: tab.title })"
         class="pane-slot"
         :class="{
           'is-focused': tab.tabId === sessions.activeTabId,
@@ -297,12 +299,12 @@ function splitterStyle(bar: SplitterBar) {
               v-if="tab.envColor"
               class="badge pane-env-badge"
               :class="`badge-${HOST_ENV_COLOR_META[tab.envColor].tone}`"
-              :title="HOST_ENV_COLOR_META[tab.envColor].label"
+              :title="getHostEnvColorLabel(tab.envColor)"
             >
               {{ HOST_ENV_COLOR_META[tab.envColor].shortLabel }}
             </span>
             <span class="pane-addr">{{ tab.username }}@{{ tab.hostname }}</span>
-            <span v-if="tab.isAlternateScreen" class="badge badge-accent">全屏</span>
+            <span v-if="tab.isAlternateScreen" class="badge badge-accent">{{ t("split.fullscreenBadge") }}</span>
             <span
               v-if="
                 activeWorkspace?.broadcastEnabled &&
@@ -311,7 +313,7 @@ function splitterStyle(bar: SplitterBar) {
               "
               class="badge badge-warn"
             >
-              广播
+              {{ t("split.broadcastBadge") }}
             </span>
           </div>
 
@@ -320,8 +322,8 @@ function splitterStyle(bar: SplitterBar) {
               v-if="tab.state === 'disconnected'"
               type="button"
               class="btn btn-ghost btn-icon btn-sm pane-btn"
-              title="重新连接此窗格"
-              aria-label="重新连接此窗格"
+              :title="t('split.reconnectPane')"
+              :aria-label="t('split.reconnectPane')"
               @click.stop="emit('reconnectPane', tab)"
             >
               <RotateCw />
@@ -329,8 +331,8 @@ function splitterStyle(bar: SplitterBar) {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm pane-btn"
-              title="向右分屏"
-              aria-label="向右分屏"
+              :title="t('split.splitRight')"
+              :aria-label="t('split.splitRight')"
               :disabled="layout.paneCount >= MAX_PANES_PER_WORKSPACE"
               @click.stop="emit('splitPane', tab, 'horizontal')"
             >
@@ -339,8 +341,8 @@ function splitterStyle(bar: SplitterBar) {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm pane-btn"
-              title="向下分屏"
-              aria-label="向下分屏"
+              :title="t('split.splitDown')"
+              :aria-label="t('split.splitDown')"
               :disabled="layout.paneCount >= MAX_PANES_PER_WORKSPACE"
               @click.stop="emit('splitPane', tab, 'vertical')"
             >
@@ -349,8 +351,8 @@ function splitterStyle(bar: SplitterBar) {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm pane-btn"
-              :title="layout.zoomed ? '还原分屏视图' : '最大化此窗格'"
-              :aria-label="layout.zoomed ? '还原分屏视图' : '最大化此窗格'"
+              :title="layout.zoomed ? t('split.restoreSplit') : t('split.zoomPane')"
+              :aria-label="layout.zoomed ? t('split.restoreSplit') : t('split.zoomPane')"
               :aria-pressed="layout.zoomed"
               @click.stop="sessions.toggleZoomPane(tab.tabId)"
             >
@@ -360,8 +362,8 @@ function splitterStyle(bar: SplitterBar) {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm pane-btn"
-              title="关闭此窗格"
-              aria-label="关闭此窗格"
+              :title="t('split.closePane')"
+              :aria-label="t('split.closePane')"
               @click.stop="emit('closePane', tab)"
             >
               <X />
@@ -422,8 +424,8 @@ function splitterStyle(bar: SplitterBar) {
         :aria-valuenow="Math.round(bar.ratio * 100)"
         aria-valuemin="15"
         aria-valuemax="85"
-        :aria-label="bar.direction === 'horizontal' ? '拖动调整左右分屏比例' : '拖动调整上下分屏比例'"
-        :title="bar.direction === 'horizontal' ? '拖动调整左右分屏比例（双击均分）' : '拖动调整上下分屏比例（双击均分）'"
+        :aria-label="bar.direction === 'horizontal' ? t('split.dividerHorizAria') : t('split.dividerVertAria')"
+        :title="bar.direction === 'horizontal' ? t('split.dividerHorizTitle') : t('split.dividerVertTitle')"
         class="pane-splitter"
         :class="[
           bar.direction === 'horizontal' ? 'is-vertical-bar' : 'is-horizontal-bar',

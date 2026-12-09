@@ -49,6 +49,7 @@ import { parseShellIntegrationOsc } from "@/completion/shellIntegration";
 import { parseRemotePathQuery } from "@/completion/prototypeRules";
 import { getRuleCandidates } from "@/completion/specs";
 import TuiCompletionMenu from "@/components/terminal/TuiCompletionMenu.vue";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import type { TerminalThemeId } from "@/types/host";
 import {
@@ -211,6 +212,7 @@ const emit = defineEmits<{
   consumeModifiers: [consumed: { ctrl: boolean; alt: boolean }];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 
 const activePalette = computed(
@@ -494,7 +496,7 @@ watch(
               value: e.isDir ? `${rawVal}/` : rawVal,
               label: e.isDir ? `${e.name}/` : e.name,
               kind: "path",
-              description: e.isDir ? "目录" : "文件",
+              description: e.isDir ? t("cmdbar.pathDir") : t("cmdbar.pathFile"),
               sourceHost: props.targetLabel || undefined,
               isDir: e.isDir,
               isPath: true,
@@ -606,10 +608,10 @@ async function copySelection(clearAfter = false): Promise<boolean> {
     if (clearAfter) {
       terminal?.clearSelection();
     }
-    showTerminalNotice("已复制到剪贴板");
+    showTerminalNotice(t("term.copiedNotice"));
     return true;
   } catch {
-    showTerminalNotice("复制失败：剪贴板不可用");
+    showTerminalNotice(t("term.copyFailNotice"));
     return false;
   }
 }
@@ -640,7 +642,7 @@ async function pasteFromClipboard() {
     const text = await navigator.clipboard.readText();
     pasteTextWithGuard(text);
   } catch {
-    showTerminalNotice("无法读取剪贴板，请使用快捷键粘贴");
+    showTerminalNotice(t("term.pasteFailNotice"));
   }
 }
 
@@ -671,7 +673,7 @@ function collectBufferText(): string {
 async function exportTerminalLog() {
   const content = collectBufferText();
   if (!content.trim()) {
-    showTerminalNotice("当前终端缓冲为空");
+    showTerminalNotice(t("term.emptyBufferNotice"));
     return;
   }
   const safeName = (props.targetLabel || "termpulse-session")
@@ -690,9 +692,9 @@ async function exportTerminalLog() {
         return;
       }
       await exportSessionLog(dest, content);
-      showTerminalNotice("会话日志已导出");
+      showTerminalNotice(t("term.logExportedNotice"));
     } catch {
-      showTerminalNotice("导出会话日志失败");
+      showTerminalNotice(t("term.logExportFailNotice"));
     }
     return;
   }
@@ -704,7 +706,7 @@ async function exportTerminalLog() {
   link.download = defaultFile;
   link.click();
   URL.revokeObjectURL(url);
-  showTerminalNotice("会话日志已导出");
+  showTerminalNotice(t("term.logExportedNotice"));
 }
 
 function handleTerminalContextMenu(event: MouseEvent) {
@@ -724,7 +726,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
   const entries: ContextMenuEntry[] = [
     {
       id: "copy",
-      label: "复制",
+      label: t("common.copy"),
       icon: Copy,
       shortcut: isMac ? "⌘C" : "Ctrl+Shift+C",
       disabled: !hasSel,
@@ -735,7 +737,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     },
     {
       id: "paste",
-      label: "粘贴",
+      label: t("common.paste"),
       icon: ClipboardPaste,
       shortcut: isMac ? "⌘V" : "Ctrl+Shift+V",
       disabled: !props.isConnected,
@@ -745,7 +747,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     },
     {
       id: "select-all",
-      label: "全选终端缓冲",
+      label: t("term.ctx.selectAll"),
       icon: ScanText,
       onSelect: () => {
         terminal?.selectAll();
@@ -755,7 +757,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     { type: "separator", id: "sep-1" },
     {
       id: "search",
-      label: "终端内搜索",
+      label: t("term.ctx.search"),
       icon: SearchIcon,
       shortcut: isMac ? "⌘F" : "Ctrl+F",
       onSelect: () => {
@@ -764,7 +766,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     },
     {
       id: "clear",
-      label: "清空终端屏幕",
+      label: t("term.ctx.clear"),
       icon: Eraser,
       onSelect: () => {
         terminal?.clear();
@@ -774,7 +776,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     { type: "separator", id: "sep-split" },
     {
       id: "split-right",
-      label: "向右分屏（左右）",
+      label: t("term.ctx.splitRight"),
       icon: Columns2,
       shortcut: isMac ? "⌘⇧D" : "Ctrl+Shift+D",
       onSelect: () => {
@@ -783,7 +785,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     },
     {
       id: "split-down",
-      label: "向下分屏（上下）",
+      label: t("term.ctx.splitDown"),
       icon: Rows2,
       shortcut: isMac ? "⌘⇧E" : "Ctrl+Shift+E",
       onSelect: () => {
@@ -793,7 +795,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     { type: "separator", id: "sep-2" },
     {
       id: "port-forwards",
-      label: "SSH 端口转发管理…",
+      label: t("term.ctx.portForwards"),
       icon: Cable,
       disabled: !props.isConnected,
       onSelect: () => {
@@ -802,7 +804,7 @@ function handleTerminalContextMenu(event: MouseEvent) {
     },
     {
       id: "export-log",
-      label: "导出会话日志…",
+      label: t("term.ctx.exportLog"),
       icon: FileDown,
       onSelect: async () => {
         await exportTerminalLog();
@@ -891,7 +893,7 @@ const searchCountLabel = computed(() => {
     return "";
   }
   if (res.count === 0) {
-    return "无结果";
+    return t("term.searchNoResults");
   }
   return res.index >= 0 ? `${res.index + 1}/${res.count}` : `${res.count}`;
 });
@@ -997,9 +999,7 @@ onMounted(() => {
         : event.ctrlKey;
     if (!wantsOpen) {
       if (!props.isMobile) {
-        showTerminalNotice(
-          `按住 ${isMac ? "⌘" : "Ctrl"} + 点击可打开链接`,
-        );
+        showTerminalNotice(t("term.openLinkHint", { mod: isMac ? "⌘" : "Ctrl" }));
       }
       return;
     }
@@ -1353,14 +1353,14 @@ defineExpose({
     ref="stageRef"
     class="terminal-stage"
     :class="{ 'is-mobile': props.isMobile }"
-    aria-label="SSH 交互式终端"
+    :aria-label="t('term.stageAria')"
     :style="{
       background: activePalette.theme.background,
       colorScheme: activePalette.scheme,
     }"
   >
     <search v-if="showSearch" class="term-search-bar surface-popover">
-      <label for="term-search-input" class="visually-hidden">搜索终端输出</label>
+      <label for="term-search-input" class="visually-hidden">{{ t("term.searchLabel") }}</label>
       <div class="input-icon-wrap term-search-field">
         <SearchIcon aria-hidden="true" />
         <input
@@ -1369,7 +1369,7 @@ defineExpose({
           v-model="searchTerm"
           type="search"
           class="term-search-input"
-          placeholder="搜索终端缓冲…"
+          :placeholder="t('term.searchPlaceholder')"
           @keydown.enter.prevent="findNext"
           @keydown.esc.prevent="closeSearch"
         />
@@ -1379,8 +1379,8 @@ defineExpose({
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="上一个匹配"
-        aria-label="上一个匹配"
+        :title="t('term.searchPrev')"
+        :aria-label="t('term.searchPrev')"
         @click="findPrev"
       >
         <ChevronUp />
@@ -1388,8 +1388,8 @@ defineExpose({
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="下一个匹配（Enter）"
-        aria-label="下一个匹配"
+        :title="t('term.searchNextTitle')"
+        :aria-label="t('term.searchNextAria')"
         @click="findNext"
       >
         <ChevronDown />
@@ -1397,8 +1397,8 @@ defineExpose({
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="关闭搜索（Esc）"
-        aria-label="关闭搜索"
+        :title="t('term.searchCloseTitle')"
+        :aria-label="t('term.searchCloseAria')"
         @click="closeSearch"
       >
         <X />
@@ -1415,7 +1415,7 @@ defineExpose({
       {{ toastMessage }}
     </p>
 
-    <ContextMenu ref="contextMenuRef" aria-label="终端快捷操作菜单" />
+    <ContextMenu ref="contextMenuRef" :aria-label="t('term.contextMenuAria')" />
 
     <!-- Cursor-anchored Agent-TUI completion dropdown while typing in terminal -->
     <div
@@ -1433,8 +1433,8 @@ defineExpose({
         :candidates="inlineMergedCandidates"
         :selected-index="inlineSelectedIndex"
         :loading="inlineRemoteLoading"
-        :title="`终端提示 · ${inlineDraft.trim()}`"
-        footer-hint="↑↓ 选择 · Tab 补全（不自动执行）· Esc 关闭"
+        :title="t('term.inlineTitle', { query: inlineDraft.trim() })"
+        :footer-hint="t('term.inlineFooter')"
         compact
         :mobile="props.isMobile"
         @select="acceptInlineCandidate"
@@ -1453,14 +1453,14 @@ defineExpose({
           <ClipboardPaste aria-hidden="true" />
         </div>
         <div class="modal-heading">
-          <h1 id="paste-guard-title" class="modal-title">多行粘贴安全确认</h1>
-          <p class="modal-subtitle">剪贴板内容包含换行符，直接粘贴到终端可能会立即执行多条命令</p>
+          <h1 id="paste-guard-title" class="modal-title">{{ t("term.pasteGuardTitle") }}</h1>
+          <p class="modal-subtitle">{{ t("term.pasteGuardSubtitle") }}</p>
         </div>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm modal-close"
-          title="取消粘贴"
-          aria-label="取消粘贴"
+          :title="t('term.pasteGuardCancel')"
+          :aria-label="t('term.pasteGuardCancel')"
           @click="pasteDialogRef?.close('cancel')"
         >
           <X />
@@ -1470,12 +1470,12 @@ defineExpose({
       <div class="modal-body">
         <p class="callout callout-warn">
           <TriangleAlert aria-hidden="true" />
-          <span>请确认内容无误后再继续。“转为单行”会把所有换行替换为空格。</span>
+          <span>{{ t("term.pasteGuardWarn") }}</span>
         </p>
         <div class="paste-preview-wrap">
           <div class="paste-preview-head">
-            <span class="section-title">剪贴板内容</span>
-            <span class="badge paste-lines">{{ pendingPasteLineCount }} 行</span>
+            <span class="section-title">{{ t("term.pastePreviewLabel") }}</span>
+            <span class="badge paste-lines">{{ t("term.pasteLines", { count: pendingPasteLineCount }) }}</span>
           </div>
           <pre class="paste-preview">{{ pendingMultilinePaste }}</pre>
         </div>
@@ -1483,14 +1483,14 @@ defineExpose({
 
       <form method="dialog" class="modal-actions">
         <button type="submit" value="cancel" class="btn" autofocus>
-          取消粘贴
+          {{ t("term.pasteGuardCancel") }}
         </button>
         <button type="submit" value="paste_single_line" class="btn btn-primary">
           <TextWrap aria-hidden="true" />
-          转为单行粘贴
+          {{ t("term.pasteSingleLine") }}
         </button>
         <button type="submit" value="paste_raw" class="btn btn-danger">
-          仍按原样粘贴
+          {{ t("term.pasteRaw") }}
         </button>
       </form>
     </dialog>

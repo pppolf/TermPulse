@@ -17,6 +17,7 @@ import {
 import { isTauriRuntime } from "@/api/health";
 import { readLocalKeyFile } from "@/api/hosts";
 import { formatIpcError } from "@/api/session";
+import { useI18n } from "@/i18n";
 import type { AuthType } from "@/types/session";
 
 export interface AuthPromptTarget {
@@ -47,6 +48,7 @@ const emit = defineEmits<{
   submit: [result: AuthPromptResult];
 }>();
 
+const { t } = useI18n();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const passwordInputRef = ref<HTMLInputElement | null>(null);
 
@@ -96,7 +98,7 @@ function handleDialogClose() {
 
 async function handlePickKeyFile() {
   if (!isTauriRuntime()) {
-    errorText.value = "请在桌面端使用本地私钥文件选择功能。";
+    errorText.value = t("auth.desktopKeyPickerOnly");
     return;
   }
   errorText.value = null;
@@ -117,12 +119,12 @@ async function handlePickKeyFile() {
 function handleSubmit() {
   errorText.value = null;
   if (authType.value === "password" && !password.value) {
-    errorText.value = "请输入 SSH 登录密码。";
+    errorText.value = t("auth.enterPassword");
     passwordInputRef.value?.focus();
     return;
   }
   if (authType.value === "private_key" && !privateKeyPem.value.trim()) {
-    errorText.value = "请粘贴或导入私钥 PEM 内容。";
+    errorText.value = t("auth.enterPrivateKey");
     return;
   }
 
@@ -150,7 +152,7 @@ function handleSubmit() {
     <header class="modal-header">
       <div class="modal-header-icon is-accent" aria-hidden="true"><LockKeyhole /></div>
       <div class="modal-heading">
-        <h1 id="auth-prompt-title" class="modal-title">SSH 登录认证</h1>
+        <h1 id="auth-prompt-title" class="modal-title">{{ t("authPrompt.title") }}</h1>
         <p v-if="props.target" class="modal-subtitle target-sub">
           <span class="target-name">{{ props.target.title }}</span>
           <span class="sep" aria-hidden="true">·</span>
@@ -160,8 +162,8 @@ function handleSubmit() {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="取消"
-        aria-label="取消并关闭"
+        :title="t('common.cancel')"
+        :aria-label="t('authPrompt.cancelAndClose')"
         @click="emit('cancel')"
       >
         <X />
@@ -175,7 +177,7 @@ function handleSubmit() {
       </p>
 
       <fieldset class="auth-set">
-        <legend>认证方式</legend>
+        <legend>{{ t("authPrompt.method") }}</legend>
         <div class="segmented segmented-block" role="radiogroup">
           <input
             id="ap-auth-pwd"
@@ -184,7 +186,7 @@ function handleSubmit() {
             name="ap_auth_type"
             value="password"
           />
-          <label for="ap-auth-pwd"><Lock /> 密码</label>
+          <label for="ap-auth-pwd"><Lock /> {{ t("auth.password") }}</label>
           <input
             id="ap-auth-key"
             v-model="authType"
@@ -192,7 +194,7 @@ function handleSubmit() {
             name="ap_auth_type"
             value="private_key"
           />
-          <label for="ap-auth-key"><KeyRound /> 私钥</label>
+          <label for="ap-auth-key"><KeyRound /> {{ t("auth.privateKey") }}</label>
           <input
             id="ap-auth-agent"
             v-model="authType"
@@ -200,12 +202,12 @@ function handleSubmit() {
             name="ap_auth_type"
             value="agent"
           />
-          <label for="ap-auth-agent"><Bot /> 本机 SSH Agent</label>
+          <label for="ap-auth-agent"><Bot /> {{ t("auth.localAgent") }}</label>
         </div>
       </fieldset>
 
       <div v-if="authType === 'password'" class="field">
-        <label for="ap-password">登录密码 <span class="req" aria-hidden="true">*</span></label>
+        <label for="ap-password">{{ t("authPrompt.passwordLabel") }} <span class="req" aria-hidden="true">*</span></label>
         <div class="input-group">
           <input
             id="ap-password"
@@ -214,14 +216,14 @@ function handleSubmit() {
             name="password"
             :type="showPassword ? 'text' : 'password'"
             autocomplete="current-password"
-            placeholder="输入服务器登录密码"
+            :placeholder="t('authPrompt.passwordPlaceholder')"
             autofocus
           />
           <button
             type="button"
             class="btn btn-icon"
-            :title="showPassword ? '隐藏密码' : '显示密码'"
-            aria-label="显示密码"
+            :title="showPassword ? t('common.hidePassword') : t('common.showPassword')"
+            :aria-label="t('common.showPassword')"
             :aria-pressed="showPassword"
             @click="showPassword = !showPassword"
           >
@@ -234,17 +236,17 @@ function handleSubmit() {
       <p v-else-if="authType === 'agent'" class="callout callout-info">
         <Info />
         <span>
-          将自动调用本机 SSH Agent（Windows OpenSSH Agent / Pageant，macOS &amp; Linux <code>SSH_AUTH_SOCK</code>）进行公钥签名。
+          {{ t("auth.agentHelp") }}
         </span>
       </p>
 
       <template v-else>
         <div class="field">
           <div class="label-row">
-            <label for="ap-pem">私钥 PEM <span class="req" aria-hidden="true">*</span></label>
+            <label for="ap-pem">{{ t("authPrompt.keyPemLabel") }} <span class="req" aria-hidden="true">*</span></label>
             <button type="button" class="btn btn-ghost btn-sm import-btn" @click="handlePickKeyFile">
               <FileKey />
-              从文件导入…
+              {{ t("auth.importFromFile") }}
             </button>
           </div>
           <textarea
@@ -260,7 +262,7 @@ function handleSubmit() {
           />
         </div>
         <div class="field">
-          <label for="ap-passphrase">私钥口令 <span class="opt">如私钥已加密</span></label>
+          <label for="ap-passphrase">{{ t("authPrompt.passphraseLabel") }} <span class="opt">{{ t("auth.passphraseOptional") }}</span></label>
           <input
             id="ap-passphrase"
             v-model="passphrase"
@@ -279,8 +281,8 @@ function handleSubmit() {
           name="remember_credential"
         />
         <label for="ap-remember">
-          记住凭据并绑定到该主机
-          <small>加密存于系统凭据管理器，下次一键连接</small>
+          {{ t("authPrompt.remember") }}
+          <small>{{ t("authPrompt.rememberHint") }}</small>
         </label>
       </div>
 
@@ -291,11 +293,11 @@ function handleSubmit() {
 
       <footer class="actions">
         <button type="button" class="btn" @click="emit('cancel')">
-          取消
+          {{ t("common.cancel") }}
         </button>
         <button type="submit" class="btn btn-primary">
           <LogIn />
-          连接服务器
+          {{ t("authPrompt.submit") }}
         </button>
       </footer>
     </form>

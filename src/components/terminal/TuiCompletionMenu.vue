@@ -11,6 +11,9 @@ import {
   SquareTerminal,
 } from "@lucide/vue";
 import type { MergedCandidate } from "@/completion/merger";
+import { useI18n } from "@/i18n";
+
+const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
@@ -28,8 +31,8 @@ const props = withDefaults(
   {
     loading: false,
     hint: null,
-    title: "命令提示",
-    footerHint: "↑↓ 选择 · Tab 补全 · Esc 收起",
+    title: undefined,
+    footerHint: undefined,
     compact: false,
     mobile: false,
   },
@@ -59,6 +62,22 @@ function tagKind(tag: MergedCandidate["sourceTag"]): string {
   }
 }
 
+function tagLabel(tag: MergedCandidate["sourceTag"]): string {
+  switch (tag) {
+    case "路径":
+      return t("completion.tag.path");
+    case "历史":
+      return t("completion.tag.history");
+    case "收藏":
+      return t("completion.tag.snippet");
+    default:
+      return t("completion.tag.rule");
+  }
+}
+
+const displayTitle = computed(() => props.title ?? t("tui.defaultTitle"));
+const displayFooterHint = computed(() => props.footerHint ?? t("tui.defaultFooter"));
+
 // Presentational: pick a leading icon per candidate source.
 function candIcon(cand: MergedCandidate) {
   switch (cand.sourceTag) {
@@ -73,9 +92,9 @@ function candIcon(cand: MergedCandidate) {
   }
 }
 
-// Presentational: split "↑↓ 选择 · Tab 补全 · Esc 收起" into kbd + text pairs.
+// Presentational: split "↑↓ Select · Tab Complete · Esc Dismiss" into kbd + text pairs.
 const footerSegments = computed(() =>
-  props.footerHint
+  displayFooterHint.value
     .split(/\s*·\s*/)
     .map((seg) => seg.trim())
     .filter(Boolean)
@@ -107,11 +126,11 @@ watch(
     <div class="tui-header">
       <span class="tui-title">
         <Sparkles class="tui-glyph" aria-hidden="true" />
-        <span class="tui-title-text">{{ props.title }}</span>
+        <span class="tui-title-text">{{ displayTitle }}</span>
       </span>
       <span v-if="props.loading" class="tui-count">
         <LoaderCircle class="spin" aria-hidden="true" />
-        查询远端目录…
+        {{ t("tui.queryingRemote") }}
       </span>
       <span v-else-if="props.candidates.length > 0" class="tui-count mono-num">
         {{ Math.min(props.selectedIndex + 1, props.candidates.length) }} / {{ props.candidates.length }}
@@ -124,7 +143,7 @@ watch(
       ref="listRef"
       role="listbox"
       class="tui-list"
-      :aria-label="props.title"
+      :aria-label="displayTitle"
     >
       <div
         v-for="(cand, idx) in props.candidates"
@@ -149,7 +168,7 @@ watch(
           <template v-if="cand.sourceHost"> · {{ cand.sourceHost }}</template>
         </span>
         <span class="tui-badge" :data-kind="tagKind(cand.sourceTag)">
-          {{ cand.sourceTag }}
+          {{ tagLabel(cand.sourceTag) }}
         </span>
         <CornerDownLeft class="tui-enter" aria-hidden="true" />
       </div>
@@ -157,7 +176,7 @@ watch(
 
     <div v-else class="tui-empty">
       <LoaderCircle v-if="props.loading" class="spin" aria-hidden="true" />
-      {{ props.loading ? "正在读取远程 SFTP 目录…" : props.hint || "无匹配候选" }}
+      {{ props.loading ? t("tui.loadingRemote") : props.hint || t("tui.empty") }}
     </div>
 
     <div v-if="!props.mobile" class="tui-footer">

@@ -9,6 +9,9 @@ import {
   Lock,
 } from "@lucide/vue";
 import type { MobileAuxKeyId, ModifierMode } from "@/utils/mobileKeys";
+import { useI18n } from "@/i18n";
+
+const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
@@ -105,7 +108,7 @@ function handleToggleCommandBar(event: PointerEvent) {
   <div
     class="mobile-aux-bar"
     role="toolbar"
-    aria-label="终端辅助按键栏"
+    :aria-label="t('mobileAux.toolbarAria')"
     @pointerup="stopRepeat"
     @pointercancel="stopRepeat"
     @pointerleave="stopRepeat"
@@ -115,7 +118,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key"
         :disabled="props.disabled"
-        aria-label="发送 Esc"
+        :aria-label="t('mobileAux.sendEsc')"
         @pointerdown="handleKeyDown('esc', false, $event)"
       >
         Esc
@@ -132,12 +135,12 @@ function handleToggleCommandBar(event: PointerEvent) {
         :aria-pressed="props.ctrlMode !== 'off'"
         :aria-label="
           props.ctrlMode === 'locked'
-            ? 'Ctrl 已锁定，点按取消'
+            ? t('mobileAux.ctrlLocked')
             : props.ctrlMode === 'oneshot'
-              ? 'Ctrl 单次粘滞已激活，再按一个键组合输入，双击锁定'
-              : '激活 Ctrl 粘滞键（双击锁定）'
+              ? t('mobileAux.ctrlOneshot')
+              : t('mobileAux.ctrlOff')
         "
-        title="点按单次组合（如 Ctrl + C），双击持续锁定"
+        :title="t('mobileAux.ctrlTitle')"
         @pointerdown="handleCtrlDown"
       >
         <span>Ctrl</span>
@@ -149,7 +152,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key"
         :disabled="props.disabled"
-        aria-label="发送 Tab"
+        :aria-label="t('mobileAux.sendTab')"
         @pointerdown="handleKeyDown('tab', false, $event)"
       >
         Tab
@@ -159,8 +162,8 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key aux-danger"
         :disabled="props.disabled"
-        aria-label="立即发送 Ctrl+C 中断信号"
-        title="发送 Ctrl+C (SIGINT)"
+        :aria-label="t('mobileAux.sendCtrlCAria')"
+        :title="t('mobileAux.sendCtrlCTitle')"
         @pointerdown="handleKeyDown('ctrl_c', false, $event)"
       >
         ^C
@@ -173,7 +176,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         class="aux-key aux-arrow"
         :class="{ 'is-repeating': activeRepeatKey === 'left' }"
         :disabled="props.disabled"
-        aria-label="左方向键"
+        :aria-label="t('mobileAux.arrowLeft')"
         @pointerdown="handleKeyDown('left', true, $event)"
       >
         <ArrowLeft aria-hidden="true" />
@@ -183,7 +186,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         class="aux-key aux-arrow"
         :class="{ 'is-repeating': activeRepeatKey === 'right' }"
         :disabled="props.disabled"
-        aria-label="右方向键"
+        :aria-label="t('mobileAux.arrowRight')"
         @pointerdown="handleKeyDown('right', true, $event)"
       >
         <ArrowRight aria-hidden="true" />
@@ -193,7 +196,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         class="aux-key aux-arrow"
         :class="{ 'is-repeating': activeRepeatKey === 'up' }"
         :disabled="props.disabled"
-        aria-label="上方向键"
+        :aria-label="t('mobileAux.arrowUp')"
         @pointerdown="handleKeyDown('up', true, $event)"
       >
         <ArrowUp aria-hidden="true" />
@@ -203,7 +206,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         class="aux-key aux-arrow"
         :class="{ 'is-repeating': activeRepeatKey === 'down' }"
         :disabled="props.disabled"
-        aria-label="下方向键"
+        :aria-label="t('mobileAux.arrowDown')"
         @pointerdown="handleKeyDown('down', true, $event)"
       >
         <ArrowDown aria-hidden="true" />
@@ -220,7 +223,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         }"
         :disabled="props.disabled"
         :aria-pressed="props.altMode !== 'off'"
-        aria-label="激活 Alt 粘滞键（双击锁定）"
+        :aria-label="t('mobileAux.altAria')"
         @pointerdown="handleAltDown"
       >
         <span>Alt</span>
@@ -232,7 +235,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key aux-sym"
         :disabled="props.disabled"
-        aria-label="输入管道符 |"
+        :aria-label="t('mobileAux.symPipe')"
         @pointerdown="handleKeyDown('pipe', false, $event)"
       >
         |
@@ -241,7 +244,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key aux-sym"
         :disabled="props.disabled"
-        aria-label="输入斜杠 /"
+        :aria-label="t('mobileAux.symSlash')"
         @pointerdown="handleKeyDown('slash', false, $event)"
       >
         /
@@ -250,7 +253,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key aux-sym"
         :disabled="props.disabled"
-        aria-label="输入连字符 -"
+        :aria-label="t('mobileAux.symDash')"
         @pointerdown="handleKeyDown('dash', false, $event)"
       >
         -
@@ -259,7 +262,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key aux-sym"
         :disabled="props.disabled"
-        aria-label="输入波浪号 ~"
+        :aria-label="t('mobileAux.symTilde')"
         @pointerdown="handleKeyDown('tilde', false, $event)"
       >
         ~
@@ -268,7 +271,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key"
         :disabled="props.disabled"
-        aria-label="Home 键"
+        :aria-label="t('mobileAux.homeKey')"
         @pointerdown="handleKeyDown('home', false, $event)"
       >
         Home
@@ -277,7 +280,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key"
         :disabled="props.disabled"
-        aria-label="End 键"
+        :aria-label="t('mobileAux.endKey')"
         @pointerdown="handleKeyDown('end', false, $event)"
       >
         End
@@ -286,7 +289,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key"
         :disabled="props.disabled"
-        aria-label="上一页 PgUp"
+        :aria-label="t('mobileAux.pgUp')"
         @pointerdown="handleKeyDown('pgup', false, $event)"
       >
         PgUp
@@ -295,7 +298,7 @@ function handleToggleCommandBar(event: PointerEvent) {
         type="button"
         class="aux-key"
         :disabled="props.disabled"
-        aria-label="下一页 PgDn"
+        :aria-label="t('mobileAux.pgDn')"
         @pointerdown="handleKeyDown('pgdn', false, $event)"
       >
         PgDn
@@ -308,8 +311,8 @@ function handleToggleCommandBar(event: PointerEvent) {
         class="aux-key aux-cmd-toggle"
         :class="{ 'is-active': props.commandBarOpen }"
         :aria-pressed="props.commandBarOpen"
-        :aria-label="props.commandBarOpen ? '收起智能命令栏' : '打开智能命令栏'"
-        title="打开/收起智能命令栏"
+        :aria-label="props.commandBarOpen ? t('mobileAux.cmdBarCollapse') : t('mobileAux.cmdBarExpand')"
+        :title="t('mobileAux.cmdBarTitle')"
         @pointerdown="handleToggleCommandBar"
       >
         <Command aria-hidden="true" />

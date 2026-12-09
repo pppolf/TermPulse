@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 export type PaletteCategory = "session" | "host" | "snippet" | "action";
 
 export interface PaletteItem {
@@ -19,11 +21,24 @@ const CATEGORY_ORDER: Record<PaletteCategory, number> = {
 };
 
 export const PALETTE_CATEGORY_LABELS: Record<PaletteCategory, string> = {
-  session: "活动会话",
-  host: "已保存主机",
-  snippet: "收藏命令片段",
-  action: "工作台操作",
+  session: "Active Sessions",
+  host: "Saved Hosts",
+  snippet: "Saved Snippets",
+  action: "Workspace Actions",
 };
+
+export function getPaletteCategoryLabel(category: PaletteCategory): string {
+  switch (category) {
+    case "session":
+      return t("palette.category.session");
+    case "host":
+      return t("palette.category.host");
+    case "snippet":
+      return t("palette.category.snippet");
+    case "action":
+      return t("palette.category.action");
+  }
+}
 
 function fuzzySubsequenceScore(text: string, query: string): number {
   let ti = 0;

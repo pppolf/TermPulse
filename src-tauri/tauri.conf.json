@@ -28,8 +28,8 @@
     "targets": "all",
     "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
-    "shortDescription": "跨平台 SSH 终端、实时服务器监控与 SFTP 工作台",
-    "longDescription": "TermPulse 是面向开发者与运维人员的开源跨平台 SSH 客户端，内置 Agent TUI 风格智能补全、侧边栏实时服务器监控、在线远程文件编辑、ProxyJump 跳板机与高速双通道 SFTP。",
+    "shortDescription": "Cross-platform SSH terminal, live server monitor, and SFTP workspace",
+    "longDescription": "TermPulse is an open-source cross-platform SSH client for developers and operators, featuring Agent-TUI smart command completion, live server monitoring, inline remote file editing, ProxyJump bastions, and dual-channel SFTP.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -40,7 +40,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["SimpChinese", "English"],
+        "languages": ["English", "SimpChinese"],
         "displayLanguageSelector": false
       }
     },

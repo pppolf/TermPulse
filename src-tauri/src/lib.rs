@@ -48,6 +48,7 @@ pub struct PlatformInfo {
     pub os: &'static str,
     pub is_mobile: bool,
     pub supports_biometric_plugin: bool,
+    pub system_locale: Option<String>,
 }
 
 #[tauri::command]
@@ -65,6 +66,7 @@ fn app_platform_info() -> PlatformInfo {
         os: std::env::consts::OS,
         is_mobile: cfg!(any(target_os = "android", target_os = "ios")),
         supports_biometric_plugin: cfg!(any(target_os = "android", target_os = "ios")),
+        system_locale: ssh_core::detect_system_locale(),
     }
 }
 

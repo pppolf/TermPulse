@@ -1,6 +1,13 @@
 import { defineStore } from "pinia";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { fetchHealthStatus, type HealthStatus } from "@/api/health";
+import {
+  activeLocale,
+  detectedSystemLocale,
+  setLocalePreference,
+  useI18n,
+  type LocalePreference,
+} from "@/i18n";
 
 export type AppearanceMode = "dark" | "light" | "system";
 
@@ -53,6 +60,13 @@ export const useAppStore = defineStore("app", () => {
   const health = ref<HealthStatus | null>(null);
   const errorMessage = ref<string | null>(null);
   const appearance = ref<AppearanceMode>(readStoredAppearance());
+  const { localePreference: rawLocalePreference } = useI18n();
+  const localePreference = computed<LocalePreference>({
+    get: () => rawLocalePreference.value,
+    set: (next) => setLocalePreference(next),
+  });
+  const locale = computed(() => activeLocale.value);
+  const systemLocale = computed(() => detectedSystemLocale.value);
 
   applyAppearance(appearance.value);
 
@@ -78,6 +92,9 @@ export const useAppStore = defineStore("app", () => {
     health,
     errorMessage,
     appearance,
+    localePreference,
+    locale,
+    systemLocale,
     initHealth,
   };
 });

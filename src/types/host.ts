@@ -73,17 +73,32 @@ export interface ActivePortForwardInfo {
   lastError: string | null;
 }
 
+import { t } from "@/i18n";
+
 export type HostEnvColor = "" | "prod" | "staging" | "dev" | "test";
 
 export const HOST_ENV_COLOR_META: Record<
   Exclude<HostEnvColor, "">,
   { label: string; shortLabel: string; tone: "danger" | "warn" | "success" | "accent" }
 > = {
-  prod: { label: "生产环境", shortLabel: "PROD", tone: "danger" },
-  staging: { label: "预发环境", shortLabel: "STAGING", tone: "warn" },
-  dev: { label: "开发环境", shortLabel: "DEV", tone: "success" },
-  test: { label: "测试环境", shortLabel: "TEST", tone: "accent" },
+  prod: { label: "Production", shortLabel: "PROD", tone: "danger" },
+  staging: { label: "Staging", shortLabel: "STAGING", tone: "warn" },
+  dev: { label: "Development", shortLabel: "DEV", tone: "success" },
+  test: { label: "Testing", shortLabel: "TEST", tone: "accent" },
 };
+
+export function getHostEnvColorLabel(color: Exclude<HostEnvColor, "">): string {
+  switch (color) {
+    case "prod":
+      return t("env.prod");
+    case "staging":
+      return t("env.staging");
+    case "dev":
+      return t("env.dev");
+    case "test":
+      return t("env.test");
+  }
+}
 
 export interface HostConfig {
   id: string;

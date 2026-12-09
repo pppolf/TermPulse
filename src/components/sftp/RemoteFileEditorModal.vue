@@ -18,14 +18,18 @@ import {
 } from "@lucide/vue";
 import { formatIpcError } from "@/api/session";
 import { sftpReadTextFile, sftpWriteTextFile } from "@/api/sftp";
+import { useI18n } from "@/i18n";
 import { useAppStore } from "@/stores/app";
 import type { ErrorPayload } from "@/types/session";
 import {
   detectEditorLanguage,
   EDITOR_LANGUAGE_OPTIONS,
+  getEditorLanguageLabel,
   type EditorLanguageId,
 } from "@/utils/editorLanguages";
 import { formatBytes } from "@/utils/sftpFormat";
+
+const { t } = useI18n();
 
 const CodeMirrorSurface = defineAsyncComponent(
   () => import("@/components/sftp/CodeMirrorSurface.vue"),
@@ -202,8 +206,8 @@ async function handleSave() {
     isNewFile.value = false;
     confirmDiscard.value = false;
     savedNotice.value = out.atomicReplaced
-      ? `已原子保存并上传 (${formatBytes(out.bytesWritten)}) ✓`
-      : `已保存并上传 (${formatBytes(out.bytesWritten)}) ✓`;
+      ? t("editor.savedAtomic", { size: formatBytes(out.bytesWritten) })
+      : t("editor.savedNormal", { size: formatBytes(out.bytesWritten) });
     if (savedNoticeTimer) {
       clearTimeout(savedNoticeTimer);
     }
@@ -212,7 +216,7 @@ async function handleSave() {
     }, 3500);
     emit("saved", props.remotePath);
   } catch (err) {
-    errorText.value = `保存上传失败：${formatIpcError(err)}`;
+    errorText.value = t("editor.saveFailed", { error: formatIpcError(err) });
   } finally {
     saving.value = false;
   }
@@ -264,46 +268,46 @@ onBeforeUnmount(() => {
       </div>
       <div class="ed-title-block">
         <div class="ed-title-line">
-          <h1 id="remote-editor-title" class="ed-title">{{ fileName || "在线编辑远程文件" }}</h1>
-          <span v-if="isNewFile" class="badge badge-accent">新建文件</span>
+          <h1 id="remote-editor-title" class="ed-title">{{ fileName || t("editor.defaultTitle") }}</h1>
+          <span v-if="isNewFile" class="badge badge-accent">{{ t("editor.newFileBadge") }}</span>
           <span
             v-else-if="formatMode(permissions)"
             class="badge mode-badge"
-            title="文件权限"
+            :title="t('editor.permTitle')"
           >
             {{ formatMode(permissions) }}
           </span>
           <span v-if="isDirty" class="badge badge-warn">
             <span class="dirty-dot" aria-hidden="true" />
-            未保存
+            {{ t("editor.unsavedBadge") }}
           </span>
           <span v-else-if="savedNotice" class="badge badge-success" role="status">
             <CircleCheck aria-hidden="true" />
-            {{ savedNotice.replace(/\s*✓$/, "") }}
+            {{ savedNotice }}
           </span>
         </div>
         <code v-if="props.remotePath" class="ed-path" :title="props.remotePath">{{ props.remotePath }}</code>
       </div>
 
       <div class="ed-actions">
-        <label class="lang-picker" title="语法高亮语言">
+        <label class="lang-picker" :title="t('editor.syntaxLabel')">
           <Code aria-hidden="true" />
-          <span class="visually-hidden">语法高亮语言</span>
-          <select v-model="languageId" class="lang-select" aria-label="语法高亮语言">
+          <span class="visually-hidden">{{ t("editor.syntaxLabel") }}</span>
+          <select v-model="languageId" class="lang-select" :aria-label="t('editor.syntaxLabel')">
             <option
               v-for="opt in EDITOR_LANGUAGE_OPTIONS"
               :key="opt.id"
               :value="opt.id"
             >
-              {{ opt.label }}
+              {{ getEditorLanguageLabel(opt) }}
             </option>
           </select>
         </label>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          title="查找与替换 (Ctrl+F)"
-          aria-label="查找与替换"
+          :title="t('editor.findReplaceTitle')"
+          :aria-label="t('editor.findReplaceAria')"
           :disabled="loading"
           @click="editorSurfaceRef?.openSearch()"
         >
@@ -313,8 +317,8 @@ onBeforeUnmount(() => {
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
           :aria-pressed="wordWrap"
-          :title="wordWrap ? '自动换行：开' : '自动换行：关'"
-          aria-label="自动换行"
+          :title="wordWrap ? t('editor.wrapOn') : t('editor.wrapOff')"
+          :aria-label="t('editor.wrapAria')"
           @click="wordWrap = !wordWrap"
         >
           <TextWrap />
@@ -322,8 +326,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          title="减小字号"
-          aria-label="减小编辑器字号"
+          :title="t('editor.fontDecrease')"
+          :aria-label="t('editor.fontDecreaseAria')"
           @click="fontSize = Math.max(11, fontSize - 1)"
         >
           <AArrowDown />
@@ -332,8 +336,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          title="增大字号"
-          aria-label="增大编辑器字号"
+          :title="t('editor.fontIncrease')"
+          :aria-label="t('editor.fontIncreaseAria')"
           @click="fontSize = Math.min(22, fontSize + 1)"
         >
           <AArrowUp />
@@ -341,8 +345,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          title="从服务器重新加载"
-          aria-label="重载"
+          :title="t('editor.reloadTitle')"
+          :aria-label="t('editor.reloadAria')"
           :disabled="loading || saving"
           @click="loadFromServer"
         >
@@ -352,20 +356,20 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="btn btn-primary btn-sm ed-save-btn"
-          title="保存并上传 (Ctrl+S)"
+          :title="t('editor.saveTitle')"
           :disabled="loading || saving || Boolean(errorText && !isNewFile && !originalContent && !content)"
           @click="handleSave"
         >
           <LoaderCircle v-if="saving" class="spin" aria-hidden="true" />
           <Save v-else aria-hidden="true" />
-          <span class="btn-label">{{ saving ? "保存上传中…" : "保存并上传" }}</span>
+          <span class="btn-label">{{ saving ? t("editor.saving") : t("editor.saveBtn") }}</span>
           <kbd v-if="!saving" class="save-kbd">Ctrl S</kbd>
         </button>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm modal-close"
-          title="关闭"
-          aria-label="关闭"
+          :title="t('common.close')"
+          :aria-label="t('common.close')"
           @click="requestClose"
         >
           <X />
@@ -375,16 +379,16 @@ onBeforeUnmount(() => {
 
     <div v-if="confirmDiscard" class="discard-bar" role="alert">
       <TriangleAlert class="bar-icon" aria-hidden="true" />
-      <span class="bar-text">当前文件有未保存修改，确定放弃修改并关闭编辑器？</span>
+      <span class="bar-text">{{ t("editor.discardPrompt") }}</span>
       <div class="discard-ops">
         <button type="button" class="btn btn-sm" @click="confirmDiscard = false">
-          继续编辑
+          {{ t("editor.continueEdit") }}
         </button>
         <button type="button" class="btn btn-primary btn-sm" @click="handleSave">
-          立即保存
+          {{ t("editor.saveNow") }}
         </button>
         <button type="button" class="btn btn-danger btn-sm" @click="emit('close')">
-          放弃修改
+          {{ t("editor.discardBtn") }}
         </button>
       </div>
     </div>
@@ -397,7 +401,7 @@ onBeforeUnmount(() => {
     <div class="ed-body">
       <div v-if="loading" class="ed-loading">
         <LoaderCircle class="spin" aria-hidden="true" />
-        正在从服务器读取文件内容…
+        {{ t("editor.loading") }}
       </div>
       <CodeMirrorSurface
         v-else-if="isOpen"
@@ -414,12 +418,12 @@ onBeforeUnmount(() => {
 
     <footer class="ed-footer">
       <span class="num">
-        行 {{ cursorLine }}, 列 {{ cursorCol }}<template v-if="selectedChars > 0">（已选 {{ selectedChars }} 字符）</template>
+        {{ t("editor.cursorPos", { line: cursorLine, col: cursorCol }) }}<template v-if="selectedChars > 0">{{ t("editor.selectedChars", { count: selectedChars }) }}</template>
       </span>
-      <span class="num">共 {{ lineCount }} 行 · {{ formatBytes(byteSize) }} · UTF-8</span>
+      <span class="num">{{ t("editor.lineStats", { lines: lineCount, size: formatBytes(byteSize) }) }}</span>
       <span class="ed-tip">
         <ShieldCheck aria-hidden="true" />
-        CodeMirror 6 语法高亮 · 保存时经 .part 临时文件原子替换并保留原权限
+        {{ t("editor.footerTip") }}
       </span>
     </footer>
   </dialog>

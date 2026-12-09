@@ -53,6 +53,7 @@ import { quoteShellPath } from "@/completion/quoting";
 import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextMenu.vue";
 import ChmodModal from "@/components/sftp/ChmodModal.vue";
 import TransferQueuePanel from "@/components/sftp/TransferQueuePanel.vue";
+import { useI18n } from "@/i18n";
 import { useTransfersStore } from "@/stores/transfers";
 import type { ErrorPayload } from "@/types/session";
 import {
@@ -95,6 +96,7 @@ const emit = defineEmits<{
   backToTerminal: [];
 }>();
 
+const { locale, t } = useI18n();
 const transfersStore = useTransfersStore();
 
 const panelRef = ref<HTMLElement | null>(null);
@@ -131,12 +133,18 @@ const sortKey = ref<SftpSortKey>("name");
 const sortDirection = ref<SftpSortDirection>("ascending");
 const sortAnnouncement = ref("");
 
-const SORT_LABELS: Record<SftpSortKey, string> = {
-  name: "名称",
-  kind: "类型",
-  size: "大小",
-  modifiedAt: "修改时间",
-};
+function sortColumnLabel(col: SftpSortKey): string {
+  switch (col) {
+    case "name":
+      return t("sftp.sort.name");
+    case "kind":
+      return t("sftp.sort.kind");
+    case "size":
+      return t("sftp.sort.size");
+    case "modifiedAt":
+      return t("sftp.sort.modifiedAt");
+  }
+}
 
 function handleSortColumn(col: SftpSortKey) {
   if (sortKey.value === col) {
@@ -146,8 +154,13 @@ function handleSortColumn(col: SftpSortKey) {
     sortKey.value = col;
     sortDirection.value = "ascending";
   }
-  const dirLabel = sortDirection.value === "ascending" ? "升序" : "降序";
-  sortAnnouncement.value = `已按${SORT_LABELS[col]}${dirLabel}排列，共 ${visibleEntries.value.length} 项`;
+  const dirLabel =
+    sortDirection.value === "ascending" ? t("sftp.sort.asc") : t("sftp.sort.desc");
+  sortAnnouncement.value = t("sftp.sortAnnounce", {
+    col: sortColumnLabel(col),
+    dir: dirLabel,
+    count: visibleEntries.value.length,
+  });
 }
 
 // Per-host directory bookmarks
@@ -363,8 +376,7 @@ async function loadDirectory(dirPath: string, bypassCache = true) {
     }
     const payload = err as Partial<ErrorPayload> | undefined;
     if (payload?.code === "SFTP_UNAVAILABLE") {
-      sftpUnavailableReason.value =
-        payload.message || "远端服务器已关闭 SFTP 子系统，SSH 终端仍可正常使用。";
+      sftpUnavailableReason.value = payload.message || t("sftp.unavailableDefault");
       entries.value = [];
     } else {
       errorText.value = formatIpcError(err);
@@ -407,8 +419,7 @@ async function initializeForSession() {
     }
     const payload = err as Partial<ErrorPayload> | undefined;
     if (payload?.code === "SFTP_UNAVAILABLE") {
-      sftpUnavailableReason.value =
-        payload.message || "远端服务器已关闭 SFTP 子系统，SSH 终端仍可正常使用。";
+      sftpUnavailableReason.value = payload.message || t("sftp.unavailableDefault");
       entries.value = [];
       loading.value = false;
     } else {
@@ -643,7 +654,11 @@ async function handleDeleteDialogClose() {
   if (failures.length > 0) {
     errorText.value =
       targets.length > 1
-        ? `批量删除完成（失败 ${failures.length}/${targets.length} 项）：${failures[0]}`
+        ? t("sftp.batchDeleteFail", {
+            failed: failures.length,
+            total: targets.length,
+            error: failures[0],
+          })
         : failures[0];
   }
 }
@@ -764,7 +779,7 @@ async function copyRemotePath(path: string) {
   try {
     await navigator.clipboard.writeText(path);
   } catch {
-    errorText.value = "无法写入剪贴板，请手动复制路径。";
+    errorText.value = t("sftp.clipboardFail");
   }
 }
 
@@ -780,7 +795,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     const batchItems: ContextMenuEntry[] = [
       {
         id: "batch-download",
-        label: `批量下载选中的 ${batchTargets.length} 项…`,
+        label: t("sftp.ctx.batchDownload", { count: batchTargets.length }),
         icon: Download,
         onSelect: () => {
           void handleBatchDownload(batchTargets);
@@ -788,7 +803,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
       },
       {
         id: "batch-copy-paths",
-        label: `复制 ${batchTargets.length} 条绝对路径`,
+        label: t("sftp.ctx.batchCopyPaths", { count: batchTargets.length }),
         icon: Copy,
         onSelect: () => {
           void copyRemotePath(batchTargets.map((e) => e.fullPath).join("\n"));
@@ -797,7 +812,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
       { type: "separator", id: "sep-batch-edit" },
       {
         id: "batch-chmod",
-        label: `批量修改权限 (chmod ${batchTargets.length} 项)…`,
+        label: t("sftp.ctx.batchChmod", { count: batchTargets.length }),
         icon: Shield,
         onSelect: () => {
           chmodEntries.value = batchTargets;
@@ -805,7 +820,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
       },
       {
         id: "batch-clear",
-        label: "取消多选",
+        label: t("sftp.ctx.batchClear"),
         icon: X,
         onSelect: () => {
           clearSelection();
@@ -814,7 +829,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
       { type: "separator", id: "sep-batch-danger" },
       {
         id: "batch-delete",
-        label: `批量删除 ${batchTargets.length} 项…`,
+        label: t("sftp.ctx.batchDelete", { count: batchTargets.length }),
         icon: Trash2,
         danger: true,
         onSelect: () => {
@@ -835,7 +850,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     entry.isDir
       ? {
           id: "open-dir",
-          label: "进入目录",
+          label: t("sftp.ctx.openDir"),
           icon: FolderOpen,
           onSelect: () => {
             void loadDirectory(entry.fullPath, true);
@@ -843,7 +858,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
         }
       : {
           id: "edit-file",
-          label: "在线编辑",
+          label: t("sftp.ctx.editFile"),
           icon: FilePen,
           onSelect: () => {
             emit("editFile", entry.fullPath);
@@ -851,7 +866,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
         },
     {
       id: "download",
-      label: entry.isDir ? "下载目录…" : "下载文件…",
+      label: entry.isDir ? t("sftp.ctx.downloadDir") : t("sftp.ctx.downloadFile"),
       icon: Download,
       onSelect: () => {
         void handleDownload(entry);
@@ -860,7 +875,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     { type: "separator", id: "sep-nav" },
     {
       id: "copy-path",
-      label: "复制绝对路径",
+      label: t("sftp.ctx.copyPath"),
       icon: Copy,
       onSelect: () => {
         void copyRemotePath(entry.fullPath);
@@ -868,7 +883,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     },
     {
       id: "fill-cmd",
-      label: "填入命令栏",
+      label: t("sftp.ctx.fillCmd"),
       icon: CornerDownLeft,
       onSelect: () => {
         sendPathToCommand(entry);
@@ -877,7 +892,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     { type: "separator", id: "sep-edit" },
     {
       id: "chmod",
-      label: "修改权限 (chmod)…",
+      label: t("sftp.ctx.chmod"),
       icon: Shield,
       onSelect: () => {
         chmodEntries.value = [entry];
@@ -885,7 +900,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     },
     {
       id: "rename",
-      label: "重命名",
+      label: t("sftp.ctx.rename"),
       icon: PencilLine,
       onSelect: () => {
         beginRename(entry);
@@ -894,7 +909,7 @@ function openEntryContextMenu(event: MouseEvent, entry: SftpEntry) {
     { type: "separator", id: "sep-danger" },
     {
       id: "delete",
-      label: entry.isDir ? "删除目录…" : "删除文件…",
+      label: entry.isDir ? t("sftp.ctx.deleteDir") : t("sftp.ctx.deleteFile"),
       icon: Trash2,
       danger: true,
       onSelect: () => {
@@ -920,7 +935,7 @@ function openEmptyContextMenu(event: MouseEvent) {
   const items: ContextMenuEntry[] = [
     {
       id: "refresh",
-      label: "刷新当前目录",
+      label: t("sftp.ctx.refreshDir"),
       icon: RefreshCw,
       onSelect: () => {
         void loadDirectory(props.currentDir, true);
@@ -929,7 +944,7 @@ function openEmptyContextMenu(event: MouseEvent) {
     { type: "separator", id: "sep-new" },
     {
       id: "new-file",
-      label: "新建远程文件",
+      label: t("sftp.ctx.newFile"),
       icon: FilePlus,
       onSelect: () => {
         creatingDir.value = false;
@@ -939,7 +954,7 @@ function openEmptyContextMenu(event: MouseEvent) {
     },
     {
       id: "new-dir",
-      label: "新建远程目录",
+      label: t("sftp.ctx.newDir"),
       icon: FolderPlus,
       onSelect: () => {
         creatingFile.value = false;
@@ -950,7 +965,7 @@ function openEmptyContextMenu(event: MouseEvent) {
     { type: "separator", id: "sep-upload" },
     {
       id: "upload-file",
-      label: "上传文件到此目录…",
+      label: t("sftp.ctx.uploadFileHere"),
       icon: Upload,
       onSelect: () => {
         void handleUpload(false);
@@ -958,7 +973,7 @@ function openEmptyContextMenu(event: MouseEvent) {
     },
     {
       id: "upload-dir",
-      label: "上传文件夹到此目录…",
+      label: t("sftp.ctx.uploadDirHere"),
       icon: FolderUp,
       onSelect: () => {
         void handleUpload(true);
@@ -967,7 +982,7 @@ function openEmptyContextMenu(event: MouseEvent) {
     { type: "separator", id: "sep-copy" },
     {
       id: "copy-cur-dir",
-      label: "复制当前目录路径",
+      label: t("sftp.ctx.copyCurDir"),
       icon: Copy,
       onSelect: () => {
         void copyRemotePath(props.currentDir);
@@ -993,16 +1008,16 @@ defineExpose({
     ref="panelRef"
     class="file-panel"
     :class="{ 'drag-over': isDragOver, 'is-mobile': Boolean(props.mobileStandalone) }"
-    aria-label="SFTP 远程文件面板"
+    :aria-label="t('sftp.panelAria')"
   >
     <div v-if="isDragOver" class="drop-overlay" aria-live="polite">
       <div class="drop-card">
         <span class="drop-icon" aria-hidden="true"><Upload /></span>
-        <strong>松开鼠标即可极速上传</strong>
+        <strong>{{ t("sftp.dropTitle") }}</strong>
         <span class="drop-hint">
-          目标目录 <code>{{ props.currentDir }}</code>
+          {{ t("sftp.dropTarget") }} <code>{{ props.currentDir }}</code>
         </span>
-        <span class="drop-hint">支持多文件与文件夹并发上传</span>
+        <span class="drop-hint">{{ t("sftp.dropHint") }}</span>
       </div>
     </div>
 
@@ -1014,18 +1029,18 @@ defineExpose({
             v-if="props.mobileStandalone"
             type="button"
             class="btn btn-ghost btn-sm mobile-back-btn"
-            aria-label="返回终端（保留滚动位置）"
+            :aria-label="t('sftp.backToTermAria')"
             @click="emit('backToTerminal')"
           >
             <ArrowLeft aria-hidden="true" />
-            <span>终端</span>
+            <span>{{ t("sftp.backToTermLabel") }}</span>
           </button>
           <span v-else class="panel-title">
             <FolderOpen aria-hidden="true" />
-            远程文件
+            {{ t("sftp.title") }}
           </span>
 
-          <nav ref="breadcrumbsRef" class="breadcrumbs" aria-label="远程目录路径">
+          <nav ref="breadcrumbsRef" class="breadcrumbs" :aria-label="t('sftp.breadcrumbsAria')">
             <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
               <span v-if="idx > 1" class="crumb-sep" aria-hidden="true">/</span>
               <button
@@ -1040,7 +1055,7 @@ defineExpose({
           </nav>
 
           <span v-if="props.isConnected && !sftpUnavailableReason" class="badge count-badge">
-            {{ visibleEntries.length }} 项
+            {{ t("sftp.itemCount", { count: visibleEntries.length }) }}
           </span>
         </div>
 
@@ -1049,11 +1064,11 @@ defineExpose({
             type="button"
             class="btn btn-ghost btn-sm follow-btn"
             :aria-pressed="Boolean(props.followTerminalCwd)"
-            title="默认开启：终端 cd 切换目录时自动同步切换远程文件面板路径"
+            :title="t('sftp.followTitle')"
             @click="emit('update:followTerminalCwd', !props.followTerminalCwd)"
           >
             <LocateFixed />
-            <span class="btn-label">跟随终端</span>
+            <span class="btn-label">{{ t("sftp.followLabel") }}</span>
           </button>
 
           <template v-if="!props.mobileStandalone">
@@ -1063,8 +1078,8 @@ defineExpose({
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
               :aria-pressed="Boolean(props.maximized)"
-              :title="props.maximized ? '还原文件面板高度' : '放大文件面板'"
-              :aria-label="props.maximized ? '还原文件面板高度' : '放大文件面板'"
+              :title="props.maximized ? t('sftp.restoreHeight') : t('sftp.maximizePanel')"
+              :aria-label="props.maximized ? t('sftp.restoreHeight') : t('sftp.maximizePanel')"
               @click="emit('toggleMaximize')"
             >
               <Minimize2 v-if="props.maximized" />
@@ -1074,8 +1089,8 @@ defineExpose({
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              title="收起文件面板"
-              aria-label="收起文件面板"
+              :title="t('sftp.collapsePanel')"
+              :aria-label="t('sftp.collapsePanel')"
               @click="emit('collapse')"
             >
               <ChevronDown />
@@ -1090,8 +1105,8 @@ defineExpose({
           <button
             type="button"
             class="btn btn-ghost btn-icon"
-            title="返回上级目录"
-            aria-label="返回上级目录"
+            :title="t('sftp.goUp')"
+            :aria-label="t('sftp.goUp')"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason) || props.currentDir === '/'"
             @click="goUp"
           >
@@ -1100,8 +1115,8 @@ defineExpose({
           <button
             type="button"
             class="btn btn-ghost btn-icon"
-            :title="loading ? '刷新中…' : '刷新'"
-            :aria-label="loading ? '刷新中…' : '刷新'"
+            :title="loading ? t('sftp.refreshing') : t('common.refresh')"
+            :aria-label="loading ? t('sftp.refreshing') : t('common.refresh')"
             :disabled="!props.isConnected || loading"
             @click="loadDirectory(props.currentDir, true)"
           >
@@ -1112,7 +1127,7 @@ defineExpose({
         <span class="tb-sep" aria-hidden="true" />
 
         <form class="path-form" @submit.prevent="submitPathJump">
-          <label :for="`sftp-path-${props.tabId}`" class="visually-hidden">跳转目录</label>
+          <label :for="`sftp-path-${props.tabId}`" class="visually-hidden">{{ t("sftp.jumpDirLabel") }}</label>
           <div class="input-icon-wrap">
             <FolderInput aria-hidden="true" />
             <input
@@ -1121,7 +1136,7 @@ defineExpose({
               type="text"
               class="path-input mono"
               placeholder="/path/to/dir"
-              title="输入路径后按回车跳转"
+              :title="t('sftp.jumpDirTitle')"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
@@ -1135,8 +1150,8 @@ defineExpose({
             type="button"
             class="btn btn-ghost btn-icon bookmark-star-btn"
             :aria-pressed="isCurrentDirBookmarked"
-            :title="isCurrentDirBookmarked ? '取消收藏当前目录' : '收藏当前目录到书签'"
-            :aria-label="isCurrentDirBookmarked ? '取消收藏当前目录' : '收藏当前目录'"
+            :title="isCurrentDirBookmarked ? t('sftp.bookmarkRemoveCur') : t('sftp.bookmarkAddCur')"
+            :aria-label="isCurrentDirBookmarked ? t('sftp.bookmarkRemoveCur') : t('sftp.bookmarkAddCurShort')"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
             @click="handleToggleCurrentBookmark"
           >
@@ -1146,10 +1161,10 @@ defineExpose({
             type="button"
             class="btn btn-ghost btn-sm bookmark-list-btn"
             :popovertarget="bookmarkPopoverId"
-            title="常用目录书签"
+            :title="t('sftp.bookmarksTitle')"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
           >
-            <span>书签</span>
+            <span>{{ t("sftp.bookmarksLabel") }}</span>
             <span v-if="bookmarks.length > 0" class="badge bookmark-count">{{ bookmarks.length }}</span>
           </button>
           <div
@@ -1159,18 +1174,18 @@ defineExpose({
             class="bookmark-popover"
           >
             <div class="bookmark-pop-head">
-              <strong>常用目录书签</strong>
+              <strong>{{ t("sftp.bookmarksTitle") }}</strong>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
                 @click="handleToggleCurrentBookmark"
               >
                 <Star :size="12" aria-hidden="true" />
-                {{ isCurrentDirBookmarked ? "移除当前" : "收藏当前" }}
+                {{ isCurrentDirBookmarked ? t("sftp.bookmarkRemoveBtn") : t("sftp.bookmarkAddBtn") }}
               </button>
             </div>
             <p v-if="bookmarks.length === 0" class="bookmark-empty">
-              暂无收藏目录，点击星标即可收藏当前路径以便快速跳转。
+              {{ t("sftp.bookmarksEmpty") }}
             </p>
             <ul v-else class="bookmark-items">
               <li v-for="bm in bookmarks" :key="bm" class="bookmark-item">
@@ -1186,8 +1201,8 @@ defineExpose({
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  title="移除书签"
-                  :aria-label="`移除书签 ${bm}`"
+                  :title="t('sftp.bookmarkRemoveItem')"
+                  :aria-label="t('sftp.bookmarkRemoveItemAria', { path: bm })"
                   @click="handleRemoveBookmark(bm)"
                 >
                   <X :size="12" aria-hidden="true" />
@@ -1198,7 +1213,7 @@ defineExpose({
         </div>
 
         <search class="filter-box">
-          <label :for="`sftp-filter-${props.tabId}`" class="visually-hidden">筛选当前目录</label>
+          <label :for="`sftp-filter-${props.tabId}`" class="visually-hidden">{{ t("sftp.filterLabel") }}</label>
           <div class="input-icon-wrap">
             <SearchIcon aria-hidden="true" />
             <input
@@ -1206,8 +1221,8 @@ defineExpose({
               v-model="nameFilter"
               type="search"
               class="filter-input"
-              placeholder="筛选文件名…"
-              title="筛选文件名（点击或双击文本文件可直接在线编辑并保存上传）"
+              :placeholder="t('sftp.filterPlaceholder')"
+              :title="t('sftp.filterTitle')"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
@@ -1219,10 +1234,10 @@ defineExpose({
         <label
           class="btn btn-ghost btn-icon toggle-btn"
           :class="{ 'is-active': showHidden }"
-          :title="showHidden ? '隐藏以 . 开头的文件' : '显示隐藏文件'"
+          :title="showHidden ? t('sftp.hideDotfiles') : t('sftp.showDotfiles')"
         >
           <input v-model="showHidden" type="checkbox" class="visually-hidden" />
-          <span class="visually-hidden">显示隐藏文件</span>
+          <span class="visually-hidden">{{ t("sftp.showDotfiles") }}</span>
           <Eye v-if="showHidden" aria-hidden="true" />
           <EyeOff v-else aria-hidden="true" />
         </label>
@@ -1233,8 +1248,8 @@ defineExpose({
           <button
             type="button"
             class="btn btn-ghost btn-icon"
-            title="新建文件"
-            aria-label="新建文件"
+            :title="t('sftp.newFile')"
+            :aria-label="t('sftp.newFile')"
             :aria-pressed="creatingFile"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
             @click="creatingDir = false; renamingEntry = null; creatingFile = !creatingFile"
@@ -1244,8 +1259,8 @@ defineExpose({
           <button
             type="button"
             class="btn btn-ghost btn-icon"
-            title="新建目录"
-            aria-label="新建目录"
+            :title="t('sftp.newDir')"
+            :aria-label="t('sftp.newDir')"
             :aria-pressed="creatingDir"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
             @click="creatingFile = false; renamingEntry = null; creatingDir = !creatingDir"
@@ -1260,18 +1275,18 @@ defineExpose({
           <button
             type="button"
             class="btn btn-primary"
-            title="上传文件"
+            :title="t('sftp.uploadFile')"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
             @click="handleUpload(false)"
           >
             <Upload />
-            <span class="btn-label">上传</span>
+            <span class="btn-label">{{ t("sftp.uploadLabel") }}</span>
           </button>
           <button
             type="button"
             class="btn btn-icon"
-            title="上传目录"
-            aria-label="上传目录"
+            :title="t('sftp.uploadDir')"
+            :aria-label="t('sftp.uploadDir')"
             :disabled="!props.isConnected || Boolean(sftpUnavailableReason)"
             @click="handleUpload(true)"
           >
@@ -1283,41 +1298,41 @@ defineExpose({
 
     <form v-if="creatingDir" class="inline-form" @submit.prevent="submitMkdir">
       <FolderPlus class="inline-icon" aria-hidden="true" />
-      <label for="new-remote-dir">新建目录</label>
+      <label for="new-remote-dir">{{ t("sftp.createDirLabel") }}</label>
       <input
         id="new-remote-dir"
         v-model="newDirName"
         type="text"
         required
-        placeholder="例如 config"
+        :placeholder="t('sftp.createDirPlaceholder')"
         autocorrect="off"
         autocapitalize="none"
         spellcheck="false"
       />
-      <button type="submit" class="btn btn-primary">创建目录</button>
-      <button type="button" class="btn btn-ghost" @click="creatingDir = false">取消</button>
+      <button type="submit" class="btn btn-primary">{{ t("sftp.createDirBtn") }}</button>
+      <button type="button" class="btn btn-ghost" @click="creatingDir = false">{{ t("common.cancel") }}</button>
     </form>
 
     <form v-if="creatingFile" class="inline-form" @submit.prevent="submitNewFileAndEdit">
       <FilePlus class="inline-icon" aria-hidden="true" />
-      <label for="new-remote-file">新建文件<span class="inline-hint">（保存后自动上传）</span></label>
+      <label for="new-remote-file">{{ t("sftp.createFileLabel") }}<span class="inline-hint">{{ t("sftp.createFileHint") }}</span></label>
       <input
         id="new-remote-file"
         v-model="newFileName"
         type="text"
         required
-        placeholder="例如 .env 或 nginx.conf"
+        :placeholder="t('sftp.createFilePlaceholder')"
         autocorrect="off"
         autocapitalize="none"
         spellcheck="false"
       />
-      <button type="submit" class="btn btn-primary">打开编辑器</button>
-      <button type="button" class="btn btn-ghost" @click="creatingFile = false">取消</button>
+      <button type="submit" class="btn btn-primary">{{ t("sftp.openEditorBtn") }}</button>
+      <button type="button" class="btn btn-ghost" @click="creatingFile = false">{{ t("common.cancel") }}</button>
     </form>
 
     <form v-if="renamingEntry" class="inline-form" @submit.prevent="commitRename">
       <PencilLine class="inline-icon" aria-hidden="true" />
-      <label for="rename-remote-entry">重命名 <code>{{ renamingEntry.name }}</code> 为</label>
+      <label for="rename-remote-entry">{{ t("sftp.renameFrom") }} <code>{{ renamingEntry.name }}</code> {{ t("sftp.renameTo") }}</label>
       <input
         id="rename-remote-entry"
         v-model="renameValue"
@@ -1327,21 +1342,21 @@ defineExpose({
         autocapitalize="none"
         spellcheck="false"
       />
-      <button type="submit" class="btn btn-primary">确认重命名</button>
-      <button type="button" class="btn btn-ghost" @click="renamingEntry = null">取消</button>
+      <button type="submit" class="btn btn-primary">{{ t("sftp.confirmRename") }}</button>
+      <button type="button" class="btn btn-ghost" @click="renamingEntry = null">{{ t("common.cancel") }}</button>
     </form>
 
     <div v-if="!props.isConnected" class="state-box">
       <div class="empty-state">
         <span class="empty-icon" aria-hidden="true"><Unplug /></span>
-        <p>当前会话未连接，连接后自动浏览远程目录。</p>
+        <p>{{ t("sftp.disconnectedHint") }}</p>
       </div>
     </div>
     <div v-else-if="sftpUnavailableReason" class="state-box" role="status">
       <div class="empty-state is-warn">
         <span class="empty-icon" aria-hidden="true"><ServerOff /></span>
-        <p class="state-title">SFTP 不可用</p>
-        <p class="state-detail">{{ sftpUnavailableReason }}（SSH 终端继续正常工作）</p>
+        <p class="state-title">{{ t("sftp.unavailableTitle") }}</p>
+        <p class="state-detail">{{ t("sftp.unavailableDetail", { reason: sftpUnavailableReason }) }}</p>
       </div>
     </div>
     <div v-else class="panel-content">
@@ -1351,7 +1366,7 @@ defineExpose({
       </p>
       <p v-if="truncated" class="callout callout-info strip">
         <Info aria-hidden="true" />
-        <span>当前目录共 {{ totalSeen }} 项，已截断显示前 {{ entries.length }} 项以保持流畅。</span>
+        <span>{{ t("sftp.truncatedNotice", { total: totalSeen, shown: entries.length }) }}</span>
       </p>
 
       <!-- Contextual batch action bar when 1+ entries are checked -->
@@ -1359,11 +1374,11 @@ defineExpose({
         v-if="selectedEntries.length > 0"
         class="batch-bar"
         role="toolbar"
-        aria-label="已选文件批量操作"
+        :aria-label="t('sftp.batchBarAria')"
       >
         <span class="batch-count">
           <ListChecks aria-hidden="true" />
-          已选 <strong>{{ selectedEntries.length }}</strong> 项
+          {{ t("sftp.selectedPrefix") }} <strong>{{ selectedEntries.length }}</strong> {{ t("sftp.selectedSuffix") }}
         </span>
         <div class="batch-ops">
           <button
@@ -1372,7 +1387,7 @@ defineExpose({
             @click="handleBatchDownload(selectedEntries)"
           >
             <Download />
-            批量下载
+            {{ t("sftp.batchDownload") }}
           </button>
           <button
             type="button"
@@ -1380,7 +1395,7 @@ defineExpose({
             @click="chmodEntries = [...selectedEntries]"
           >
             <Shield />
-            批量改权限
+            {{ t("sftp.batchChmod") }}
           </button>
           <button
             type="button"
@@ -1388,7 +1403,7 @@ defineExpose({
             @click="copyRemotePath(selectedEntries.map((e) => e.fullPath).join('\n'))"
           >
             <Copy />
-            复制路径
+            {{ t("sftp.batchCopyPath") }}
           </button>
           <button
             type="button"
@@ -1396,7 +1411,7 @@ defineExpose({
             @click="requestDeleteMany(selectedEntries)"
           >
             <Trash2 />
-            批量删除
+            {{ t("sftp.batchDelete") }}
           </button>
           <button
             type="button"
@@ -1404,7 +1419,7 @@ defineExpose({
             @click="clearSelection()"
           >
             <X />
-            取消选择
+            {{ t("sftp.batchClear") }}
           </button>
         </div>
       </div>
@@ -1414,13 +1429,13 @@ defineExpose({
       <div
         tabindex="0"
         role="region"
-        aria-label="远程目录文件表"
+        :aria-label="t('sftp.tableRegionAria')"
         class="table-wrapper"
         @keydown="handleTableKeydown"
         @contextmenu="openEmptyContextMenu"
       >
         <table class="file-table">
-          <caption class="visually-hidden">远程目录 {{ props.currentDir }} 文件列表</caption>
+          <caption class="visually-hidden">{{ t("sftp.tableCaption", { dir: props.currentDir }) }}</caption>
           <thead>
             <tr>
               <th scope="col" class="col-select">
@@ -1430,8 +1445,8 @@ defineExpose({
                   :checked="allVisibleSelected"
                   :indeterminate.prop="someVisibleSelected"
                   :disabled="visibleEntries.length === 0"
-                  aria-label="全选当前目录文件"
-                  title="全选 / 取消全选 (Ctrl+A)"
+                  :aria-label="t('sftp.selectAllAria')"
+                  :title="t('sftp.selectAllTitle')"
                   @change="toggleSelectAll"
                 />
               </th>
@@ -1446,7 +1461,7 @@ defineExpose({
                   aria-description="Sortable"
                   @click="handleSortColumn('name')"
                 >
-                  <span>名称</span>
+                  <span>{{ t("sftp.sort.name") }}</span>
                   <ArrowUp class="sort-ico" aria-hidden="true" />
                 </button>
               </th>
@@ -1461,7 +1476,7 @@ defineExpose({
                   aria-description="Sortable"
                   @click="handleSortColumn('kind')"
                 >
-                  <span>类型</span>
+                  <span>{{ t("sftp.sort.kind") }}</span>
                   <ArrowUp class="sort-ico" aria-hidden="true" />
                 </button>
               </th>
@@ -1476,7 +1491,7 @@ defineExpose({
                   aria-description="Sortable"
                   @click="handleSortColumn('size')"
                 >
-                  <span>大小</span>
+                  <span>{{ t("sftp.sort.size") }}</span>
                   <ArrowUp class="sort-ico" aria-hidden="true" />
                 </button>
               </th>
@@ -1491,12 +1506,12 @@ defineExpose({
                   aria-description="Sortable"
                   @click="handleSortColumn('modifiedAt')"
                 >
-                  <span>修改时间</span>
+                  <span>{{ t("sftp.sort.modifiedAt") }}</span>
                   <ArrowUp class="sort-ico" aria-hidden="true" />
                 </button>
               </th>
-              <th scope="col" class="col-perm">权限</th>
-              <th scope="col" class="col-ops"><span class="visually-hidden">操作</span></th>
+              <th scope="col" class="col-perm">{{ t("sftp.colPerm") }}</th>
+              <th scope="col" class="col-ops"><span class="visually-hidden">{{ t("sftp.colOps") }}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -1504,7 +1519,7 @@ defineExpose({
               <td colspan="7" class="muted-cell">
                 <div class="empty-state">
                   <span class="empty-icon" aria-hidden="true"><LoaderCircle class="spin" /></span>
-                  <p>正在加载目录…</p>
+                  <p>{{ t("sftp.loadingDir") }}</p>
                 </div>
               </td>
             </tr>
@@ -1516,7 +1531,7 @@ defineExpose({
                     <FolderOpen v-else />
                   </span>
                   <p>
-                    {{ nameFilter.trim() ? "没有匹配当前筛选条件的文件" : "目录为空（可直接拖入本地文件或文件夹上传）" }}
+                    {{ nameFilter.trim() ? t("sftp.emptyFilter") : t("sftp.emptyDir") }}
                   </p>
                 </div>
               </td>
@@ -1534,7 +1549,7 @@ defineExpose({
                   type="checkbox"
                   class="row-check"
                   :checked="selectedPaths.has(entry.fullPath)"
-                  :aria-label="`选择 ${entry.name}`"
+                  :aria-label="t('sftp.selectEntryAria', { name: entry.name })"
                   @click="toggleSelectEntry(entry, idx, $event.shiftKey)"
                 />
               </td>
@@ -1560,8 +1575,8 @@ defineExpose({
                   class="entry-link file"
                   :title="
                     entry.linkTarget
-                      ? `${entry.name} → ${entry.linkTarget}（点击或双击在线编辑）`
-                      : '点击或双击在线编辑此文件'
+                      ? t('sftp.editSymlinkTitle', { name: entry.name, target: entry.linkTarget })
+                      : t('sftp.editFileTitle')
                   "
                   @click="emit('editFile', entry.fullPath)"
                 >
@@ -1574,48 +1589,48 @@ defineExpose({
                   </span>
                 </button>
               </th>
-              <td data-label="类型" class="type-cell" :data-dir="entry.isDir">
+              <td :data-label="t('sftp.sort.kind')" class="type-cell" :data-dir="entry.isDir">
                 {{
                   entry.kind === "symlink"
                     ? entry.isDir
-                      ? "软链目录"
-                      : "软链"
+                      ? t("sftp.kindSymlinkDir")
+                      : t("sftp.kindSymlink")
                     : entry.kind === "dir"
-                      ? "目录"
-                      : "文件"
+                      ? t("sftp.kindDir")
+                      : t("sftp.kindFile")
                 }}
               </td>
-              <td data-label="大小" class="num-cell size-cell">
+              <td :data-label="t('sftp.sort.size')" class="num-cell size-cell">
                 {{ entry.isDir ? "—" : formatBytes(entry.size) }}
               </td>
-              <td data-label="修改时间" class="num-cell mtime-cell">
+              <td :data-label="t('sftp.sort.modifiedAt')" class="num-cell mtime-cell">
                 <time
                   v-if="entry.modifiedAt"
                   :datetime="formatModifiedAtIso(entry.modifiedAt)"
-                  :title="new Date(entry.modifiedAt * 1000).toLocaleString()"
+                  :title="new Date(entry.modifiedAt * 1000).toLocaleString(locale === 'zh-CN' ? 'zh-CN' : 'en-US')"
                 >
                   {{ formatModifiedAt(entry.modifiedAt) }}
                 </time>
                 <span v-else>—</span>
               </td>
-              <td data-label="权限" class="num-cell">
+              <td :data-label="t('sftp.colPerm')" class="num-cell">
                 <button
                   type="button"
                   class="perm-btn"
-                  :title="`修改 ${entry.name} 权限 (chmod)`"
+                  :title="t('sftp.chmodBtnTitle', { name: entry.name })"
                   @click="chmodEntries = [entry]"
                 >
                   {{ formatMode(entry.permissions) }}
                 </button>
               </td>
-              <td data-label="操作" class="ops-cell">
+              <td :data-label="t('sftp.colOps')" class="ops-cell">
                 <div class="row-actions">
                   <button
                     v-if="!entry.isDir"
                     type="button"
                     class="btn btn-ghost btn-icon btn-sm row-btn is-edit"
-                    title="编辑"
-                    aria-label="编辑"
+                    :title="t('common.edit')"
+                    :aria-label="t('common.edit')"
                     @click="emit('editFile', entry.fullPath)"
                   >
                     <FilePen />
@@ -1623,8 +1638,8 @@ defineExpose({
                   <button
                     type="button"
                     class="btn btn-ghost btn-icon btn-sm row-btn"
-                    :title="entry.isDir ? '下载目录' : '下载'"
-                    :aria-label="entry.isDir ? '下载目录' : '下载'"
+                    :title="entry.isDir ? t('sftp.downloadDirAction') : t('sftp.downloadAction')"
+                    :aria-label="entry.isDir ? t('sftp.downloadDirAction') : t('sftp.downloadAction')"
                     @click="handleDownload(entry)"
                   >
                     <Download />
@@ -1632,8 +1647,8 @@ defineExpose({
                   <button
                     type="button"
                     class="btn btn-ghost btn-icon btn-sm row-btn"
-                    title="填路径到命令行"
-                    aria-label="填路径到命令行"
+                    :title="t('sftp.sendPathAction')"
+                    :aria-label="t('sftp.sendPathAction')"
                     @click="sendPathToCommand(entry)"
                   >
                     <CornerDownLeft />
@@ -1641,8 +1656,8 @@ defineExpose({
                   <button
                     type="button"
                     class="btn btn-ghost btn-icon btn-sm row-btn"
-                    title="重命名"
-                    aria-label="重命名"
+                    :title="t('sftp.ctx.rename')"
+                    :aria-label="t('sftp.ctx.rename')"
                     @click="beginRename(entry)"
                   >
                     <PencilLine />
@@ -1650,8 +1665,8 @@ defineExpose({
                   <button
                     type="button"
                     class="btn btn-danger-ghost btn-icon btn-sm row-btn"
-                    title="删除"
-                    aria-label="删除"
+                    :title="t('common.delete')"
+                    :aria-label="t('common.delete')"
                     @click="requestDelete(entry)"
                   >
                     <Trash2 />
@@ -1660,8 +1675,8 @@ defineExpose({
                     v-if="props.mobileStandalone"
                     type="button"
                     class="btn btn-ghost btn-icon btn-sm row-btn"
-                    title="更多操作（权限 / 复制路径 / 批量）"
-                    :aria-label="`${entry.name} 更多操作`"
+                    :title="t('sftp.moreActionsTitle')"
+                    :aria-label="t('sftp.moreActionsAria', { name: entry.name })"
                     @click="openEntryContextMenu($event, entry)"
                   >
                     <MoreVertical />
@@ -1684,7 +1699,7 @@ defineExpose({
       @retry="(id) => transfersStore.retry(id, () => loadDirectory(props.currentDir, true))"
     />
 
-    <ContextMenu ref="contextMenuRef" aria-label="SFTP 文件快捷操作菜单" />
+    <ContextMenu ref="contextMenuRef" :aria-label="t('sftp.contextMenuAria')" />
 
     <ChmodModal
       :session-id="props.sessionId"
@@ -1704,19 +1719,19 @@ defineExpose({
         <div class="modal-heading">
           <h1 id="del-file-title" class="modal-title">
             <template v-if="deletingEntries.length > 1">
-              确认批量删除 {{ deletingEntries.length }} 个远程项目？
+              {{ t("sftp.delBatchTitle", { count: deletingEntries.length }) }}
             </template>
             <template v-else>
-              确认删除远程{{ deletingEntries[0]?.isDir ? "目录" : "文件" }}？
+              {{ deletingEntries[0]?.isDir ? t("sftp.delDirTitle") : t("sftp.delFileTitle") }}
             </template>
           </h1>
-          <p class="modal-subtitle">此操作不可撤销</p>
+          <p class="modal-subtitle">{{ t("sftp.delSubtitle") }}</p>
         </div>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm modal-close"
-          title="关闭"
-          aria-label="关闭"
+          :title="t('common.close')"
+          :aria-label="t('common.close')"
           @click="deleteDialogRef?.close('cancel')"
         >
           <X />
@@ -1725,29 +1740,33 @@ defineExpose({
       <div class="modal-body">
         <template v-if="deletingEntries.length === 1">
           <p class="del-path">
-            将永久删除
+            {{ t("sftp.delSinglePrefix") }}
             <code class="del-code">{{ deletingEntries[0]?.fullPath }}</code>
-            <span v-if="deletingEntries[0]?.isDir">（包含其下所有子文件与子目录）</span>
+            <span v-if="deletingEntries[0]?.isDir">{{ t("sftp.delSingleDirSuffix") }}</span>
           </p>
         </template>
         <template v-else-if="deletingEntries.length > 1">
-          <p class="del-path">将永久删除以下 {{ deletingEntries.length }} 个项目（目录将递归清空）：</p>
+          <p class="del-path">{{ t("sftp.delBatchLead", { count: deletingEntries.length }) }}</p>
           <ul class="del-batch-list">
             <li v-for="item in deletingEntries.slice(0, 6)" :key="item.fullPath">
               <code class="del-code-inline">{{ item.fullPath }}</code>
-              <span v-if="item.isDir" class="badge">目录</span>
+              <span v-if="item.isDir" class="badge">{{ t("sftp.kindDir") }}</span>
             </li>
           </ul>
           <p v-if="deletingEntries.length > 6" class="del-more">
-            以及其余 {{ deletingEntries.length - 6 }} 项…
+            {{ t("sftp.delMore", { count: deletingEntries.length - 6 }) }}
           </p>
         </template>
       </div>
       <form method="dialog" class="modal-actions">
-        <button type="submit" value="cancel" class="btn" autofocus>取消</button>
+        <button type="submit" value="cancel" class="btn" autofocus>{{ t("common.cancel") }}</button>
         <button type="submit" value="delete" class="btn btn-danger">
           <Trash2 />
-          {{ deletingEntries.length > 1 ? `确认删除 ${deletingEntries.length} 项` : "确认删除" }}
+          {{
+            deletingEntries.length > 1
+              ? t("sftp.delConfirmBatch", { count: deletingEntries.length })
+              : t("sftp.delConfirmSingle")
+          }}
         </button>
       </form>
     </dialog>

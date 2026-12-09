@@ -1,4 +1,5 @@
 import type { Extension } from "@codemirror/state";
+import { t } from "@/i18n";
 
 export type EditorLanguageId =
   | "plain"
@@ -27,7 +28,7 @@ export interface EditorLanguageOption {
 }
 
 export const EDITOR_LANGUAGE_OPTIONS: EditorLanguageOption[] = [
-  { id: "plain", label: "纯文本" },
+  { id: "plain", label: "Plain Text" },
   { id: "shell", label: "Shell / Bash" },
   { id: "nginx", label: "Nginx" },
   { id: "dockerfile", label: "Dockerfile" },
@@ -47,6 +48,13 @@ export const EDITOR_LANGUAGE_OPTIONS: EditorLanguageOption[] = [
   { id: "markdown", label: "Markdown" },
   { id: "diff", label: "Diff / Patch" },
 ];
+
+export function getEditorLanguageLabel(opt: EditorLanguageOption): string {
+  if (opt.id === "plain") {
+    return t("editor.lang.plain");
+  }
+  return opt.label;
+}
 
 export function detectEditorLanguage(
   remotePath: string,

@@ -29,6 +29,7 @@ import {
   portForwardStop,
 } from "@/api/forwards";
 import { formatIpcError } from "@/api/session";
+import { useI18n } from "@/i18n";
 import type {
   ActivePortForwardInfo,
   PortForwardKind,
@@ -49,6 +50,7 @@ const emit = defineEmits<{
   activeCountChange: [count: number];
 }>();
 
+const { t } = useI18n();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const activeForwards = ref<ActivePortForwardInfo[]>([]);
 const savedRules = ref<PortForwardRule[]>([]);
@@ -93,11 +95,11 @@ const activeByRuleId = computed(() => {
 const kindHint = computed(() => {
   switch (formKind.value) {
     case "local":
-      return "本地转发 (-L)：监听本机端口，经 SSH 加密隧道转发至远端内网地址（常用于访问远端数据库、Redis、内部 Web）。";
+      return t("pf.hintLocal");
     case "remote":
-      return "远程转发 (-R)：在远端 SSH 服务器监听端口，将远端入站连接安全回传至本机服务（常用于内网穿透、Webhook 回调调试）。";
+      return t("pf.hintRemote");
     case "dynamic":
-      return "动态转发 (-D)：在本机开启标准 SOCKS5 代理端口，所有经此代理的流量按目标域名/IP 动态经远端出口访问。";
+      return t("pf.hintDynamic");
   }
 });
 
@@ -123,11 +125,11 @@ watch(formKind, (next, prev) => {
 function kindShortLabel(kind: PortForwardKind): string {
   switch (kind) {
     case "local":
-      return "-L 本地";
+      return t("pf.kindShortLocal");
     case "remote":
-      return "-R 远程";
+      return t("pf.kindShortRemote");
     case "dynamic":
-      return "-D SOCKS5";
+      return t("pf.kindShortDynamic");
   }
 }
 
@@ -168,7 +170,7 @@ function reportCopyResult(button: HTMLButtonElement, ok: boolean) {
   button.removeAttribute("data-copied");
   button.removeAttribute("data-failed");
 
-  let message = ok ? "已复制" : "复制失败";
+  let message = ok ? t("pf.copied") : t("pf.copyFailed");
   if (message === lastCopyAnnouncement) {
     message += "\u00A0";
   }
@@ -404,7 +406,7 @@ function validateForm(): {
   setError(null);
   const bindPort = parseAllowZeroPort(formBindPort.value);
   if (bindPort === null) {
-    setError("监听端口必须是 0 到 65535 之间的整数（0 表示自动分配可用端口）。");
+    setError(t("pf.errBindPort"));
     return null;
   }
   const bindHost = formBindHost.value.trim() || "127.0.0.1";
@@ -415,11 +417,11 @@ function validateForm(): {
     targetHost = formTargetHost.value.trim();
     const parsedTargetPort = parseAllowZeroPort(formTargetPort.value);
     if (!targetHost) {
-      setError("目标地址不能为空。");
+      setError(t("pf.errTargetHost"));
       return null;
     }
     if (parsedTargetPort === null || parsedTargetPort < 1) {
-      setError("目标端口必须是 1 到 65535 之间的整数。");
+      setError(t("pf.errTargetPort"));
       return null;
     }
     targetPort = parsedTargetPort;
@@ -486,7 +488,7 @@ async function handleSaveRule(andStart: boolean) {
     await refreshAll();
   } catch (err) {
     if (savedRule) {
-      setIpcError(err, validated.kind, "规则已保存，但启动隧道失败：");
+      setIpcError(err, validated.kind, t("pf.errSavedStartFailed"));
       await refreshAll({ preserveError: true });
     } else {
       setIpcError(err, validated.kind);
@@ -498,7 +500,7 @@ async function handleSaveRule(andStart: boolean) {
 
 async function handleStartTemporary() {
   if (!props.sessionId || !props.isConnected) {
-    setError("当前没有活动 SSH 会话，无法启动临时隧道。");
+    setError(t("pf.errNoActiveSession"));
     return;
   }
   const validated = validateForm();
@@ -631,25 +633,25 @@ function handleDialogClose() {
         <Cable />
       </div>
       <div class="modal-heading">
-        <h1 id="pf-modal-title" class="modal-title">SSH 端口转发管理</h1>
+        <h1 id="pf-modal-title" class="modal-title">{{ t("pf.title") }}</h1>
         <p class="modal-subtitle">
-          <span class="mono-inline">{{ props.targetLabel || "当前会话" }}</span>
+          <span class="mono-inline">{{ props.targetLabel || t("pf.currentSession") }}</span>
           <span
             v-if="canControlLive"
             class="badge badge-pill"
             :class="activeForwards.length > 0 ? 'badge-success' : ''"
           >
-            {{ activeForwards.length }} 条活动隧道
+            {{ t("pf.activeCount", { count: activeForwards.length }) }}
           </span>
-          <span v-else class="badge badge-pill badge-warn">未连接 · 仅管理规则</span>
+          <span v-else class="badge badge-pill badge-warn">{{ t("pf.offlineBadge") }}</span>
         </p>
       </div>
       <div class="header-tools">
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          title="刷新状态"
-          aria-label="刷新端口转发状态"
+          :title="t('pf.refreshTitle')"
+          :aria-label="t('pf.refreshAria')"
           :disabled="loading"
           @click="refreshAll()"
         >
@@ -658,8 +660,8 @@ function handleDialogClose() {
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm modal-close"
-          title="关闭"
-          aria-label="关闭"
+          :title="t('common.close')"
+          :aria-label="t('common.close')"
           @click="emit('close')"
         >
           <X />
@@ -679,12 +681,12 @@ function handleDialogClose() {
       <!-- Section 1: Active live tunnels -->
       <section v-if="canControlLive" class="pf-section" aria-labelledby="pf-sec-active">
         <div class="pf-section-head">
-          <h2 id="pf-sec-active" class="section-title">活动转发隧道</h2>
-          <span class="pf-section-meta">每 2 秒自动刷新连接数与字节统计</span>
+          <h2 id="pf-sec-active" class="section-title">{{ t("pf.secActive") }}</h2>
+          <span class="pf-section-meta">{{ t("pf.pollHint") }}</span>
         </div>
 
         <div v-if="activeForwards.length === 0" class="pf-empty">
-          当前会话暂无运行中的端口转发，可从下方已保存规则启动或新建隧道。
+          {{ t("pf.noActive") }}
         </div>
 
         <ul v-else class="pf-list">
@@ -700,13 +702,13 @@ function handleDialogClose() {
                   {{ kindShortLabel(fwd.kind) }}
                 </span>
                 <strong class="pf-card-name">{{ fwd.name }}</strong>
-                <span v-if="!fwd.ruleId" class="badge pf-temp-badge">临时</span>
+                <span v-if="!fwd.ruleId" class="badge pf-temp-badge">{{ t("pf.tempBadge") }}</span>
               </div>
 
               <div class="pf-route-row">
                 <span class="pf-endpoint-group">
                   <span class="pf-role-tag">
-                    {{ fwd.kind === "remote" ? "远端监听" : "本机监听" }}
+                    {{ fwd.kind === "remote" ? t("pf.remoteListen") : t("pf.localListen") }}
                   </span>
                   <code :id="endpointDomId(fwd.forwardId)" class="pf-code">
                     {{ endpointText(fwd) }}
@@ -717,8 +719,8 @@ function handleDialogClose() {
                       class="btn btn-ghost btn-icon btn-sm copy-button"
                       command="--copy"
                       :commandfor="endpointDomId(fwd.forwardId)"
-                      :aria-label="`复制监听地址 ${endpointText(fwd)}`"
-                      title="复制监听地址"
+                      :aria-label="t('pf.copyAddrAria', { addr: endpointText(fwd) })"
+                      :title="t('pf.copyAddrTitle')"
                     >
                       <Check class="icon-check" aria-hidden="true" />
                       <Copy class="icon-copy" aria-hidden="true" />
@@ -731,36 +733,36 @@ function handleDialogClose() {
 
                 <span v-if="fwd.kind === 'dynamic'" class="pf-dynamic-dest">
                   <Globe aria-hidden="true" />
-                  远端动态出口
+                  {{ t("pf.dynamicDest") }}
                 </span>
                 <span v-else class="pf-endpoint-group">
                   <span class="pf-role-tag">
-                    {{ fwd.kind === "remote" ? "本机目标" : "远端目标" }}
+                    {{ fwd.kind === "remote" ? t("pf.localTarget") : t("pf.remoteTarget") }}
                   </span>
                   <code class="pf-code">{{ targetText(fwd) }}</code>
                 </span>
               </div>
 
               <div class="pf-stats-row">
-                <span>活动连接 <strong>{{ fwd.activeConnections }}</strong></span>
+                <span>{{ t("pf.statActive") }} <strong>{{ fwd.activeConnections }}</strong></span>
                 <span class="pf-dot" aria-hidden="true">·</span>
-                <span>累计 <strong>{{ fwd.totalConnections }}</strong> 次</span>
+                <span>{{ t("pf.statTotal") }} <strong>{{ fwd.totalConnections }}</strong></span>
                 <template v-if="fwd.failedConnections > 0">
                   <span class="pf-dot" aria-hidden="true">·</span>
                   <span class="pf-stat-failed">
-                    失败 <strong>{{ fwd.failedConnections }}</strong> 次
+                    {{ t("pf.statFailed") }} <strong>{{ fwd.failedConnections }}</strong>
                   </span>
                 </template>
                 <span class="pf-dot" aria-hidden="true">·</span>
-                <span>发送 <strong>{{ formatBytes(fwd.bytesTx) }}</strong></span>
+                <span>{{ t("pf.statTx") }} <strong>{{ formatBytes(fwd.bytesTx) }}</strong></span>
                 <span class="pf-dot" aria-hidden="true">·</span>
-                <span>接收 <strong>{{ formatBytes(fwd.bytesRx) }}</strong></span>
+                <span>{{ t("pf.statRx") }} <strong>{{ formatBytes(fwd.bytesRx) }}</strong></span>
               </div>
 
               <div v-if="fwd.lastError" class="pf-last-error" aria-live="polite">
                 <CircleAlert aria-hidden="true" />
                 <div class="pf-last-error-copy">
-                  <p class="pf-last-error-main">最近连接失败：{{ fwd.lastError }}</p>
+                  <p class="pf-last-error-main">{{ t("pf.lastError", { error: fwd.lastError }) }}</p>
                   <p
                     v-if="getPortForwardErrorHint(fwd.lastError, fwd.kind)"
                     class="pf-last-error-hint"
@@ -779,7 +781,7 @@ function handleDialogClose() {
                 @click="handleStopForward(fwd.forwardId)"
               >
                 <Square />
-                停止
+                {{ t("pf.stop") }}
               </button>
             </div>
           </li>
@@ -789,12 +791,12 @@ function handleDialogClose() {
       <!-- Section 2: Saved persistent rules for this host -->
       <section v-if="canPersistRules" class="pf-section" aria-labelledby="pf-sec-saved">
         <div class="pf-section-head">
-          <h2 id="pf-sec-saved" class="section-title">已保存规则</h2>
-          <span class="pf-section-meta">{{ savedRules.length }} 条</span>
+          <h2 id="pf-sec-saved" class="section-title">{{ t("pf.secSaved") }}</h2>
+          <span class="pf-section-meta">{{ t("pf.ruleCount", { count: savedRules.length }) }}</span>
         </div>
 
         <div v-if="savedRules.length === 0" class="pf-empty">
-          此主机还没有保存的端口转发规则。保存后可勾选「连接时自动启动」。
+          {{ t("pf.noSaved") }}
         </div>
 
         <ul v-else class="pf-list">
@@ -810,9 +812,9 @@ function handleDialogClose() {
                   {{ kindShortLabel(rule.kind) }}
                 </span>
                 <strong class="pf-card-name">{{ rule.name }}</strong>
-                <span v-if="rule.autoStart" class="badge badge-accent badge-pill">连接自启</span>
+                <span v-if="rule.autoStart" class="badge badge-accent badge-pill">{{ t("pf.autoStartBadge") }}</span>
                 <span v-if="activeByRuleId.has(rule.id)" class="badge badge-success badge-pill">
-                  运行中
+                  {{ t("pf.runningBadge") }}
                 </span>
               </div>
 
@@ -821,7 +823,7 @@ function handleDialogClose() {
                 <ArrowRight class="pf-arrow" aria-hidden="true" />
                 <span v-if="rule.kind === 'dynamic'" class="pf-dynamic-dest">
                   <Globe aria-hidden="true" />
-                  动态 SOCKS5 出口
+                  {{ t("pf.dynamicSocksEgress") }}
                 </span>
                 <code v-else class="pf-code">{{ targetText(rule) }}</code>
               </div>
@@ -837,7 +839,7 @@ function handleDialogClose() {
                   @click="handleStopForward(activeByRuleId.get(rule.id)!.forwardId)"
                 >
                   <Square />
-                  停止
+                  {{ t("pf.stop") }}
                 </button>
                 <button
                   v-else
@@ -847,14 +849,14 @@ function handleDialogClose() {
                   @click="handleStartSavedRule(rule)"
                 >
                   <Play />
-                  启动
+                  {{ t("pf.start") }}
                 </button>
               </template>
               <button
                 type="button"
                 class="btn btn-ghost btn-icon btn-sm"
-                title="编辑规则"
-                aria-label="编辑规则"
+                :title="t('pf.editRule')"
+                :aria-label="t('pf.editRule')"
                 @click="startEditRule(rule)"
               >
                 <Pencil />
@@ -862,8 +864,8 @@ function handleDialogClose() {
               <button
                 type="button"
                 class="btn btn-ghost btn-icon btn-sm danger-icon"
-                title="删除规则"
-                aria-label="删除规则"
+                :title="t('pf.deleteRule')"
+                :aria-label="t('pf.deleteRule')"
                 :disabled="busyKey === `del:${rule.id}`"
                 @click="handleDeleteRule(rule)"
               >
@@ -878,7 +880,7 @@ function handleDialogClose() {
       <section class="pf-section pf-form-section" aria-labelledby="pf-sec-form">
         <div class="pf-section-head">
           <h2 id="pf-sec-form" class="section-title">
-            {{ editingRuleId ? "编辑转发规则" : "新建转发隧道" }}
+            {{ editingRuleId ? t("pf.secEditRule") : t("pf.secNewTunnel") }}
           </h2>
           <button
             v-if="editingRuleId"
@@ -886,12 +888,12 @@ function handleDialogClose() {
             class="btn btn-ghost btn-sm"
             @click="resetForm()"
           >
-            取消编辑
+            {{ t("pf.cancelEdit") }}
           </button>
         </div>
 
         <form class="pf-form" @submit.prevent="canPersistRules ? handleSaveRule(canControlLive) : handleStartTemporary()">
-          <div class="segmented segmented-block pf-kind-segmented" role="radiogroup" aria-label="转发模式">
+          <div class="segmented segmented-block pf-kind-segmented" role="radiogroup" :aria-label="t('pf.modeAria')">
             <input
               id="pf-kind-local"
               v-model="formKind"
@@ -901,7 +903,7 @@ function handleDialogClose() {
             />
             <label for="pf-kind-local">
               <ArrowRight />
-              <span class="pf-kind-text">本地转发 <span class="pf-kind-flag">(-L)</span></span>
+              <span class="pf-kind-text">{{ t("pf.kindLocal") }} <span class="pf-kind-flag">(-L)</span></span>
             </label>
 
             <input
@@ -913,7 +915,7 @@ function handleDialogClose() {
             />
             <label for="pf-kind-remote">
               <ArrowLeft />
-              <span class="pf-kind-text">远程转发 <span class="pf-kind-flag">(-R)</span></span>
+              <span class="pf-kind-text">{{ t("pf.kindRemote") }} <span class="pf-kind-flag">(-R)</span></span>
             </label>
 
             <input
@@ -925,14 +927,14 @@ function handleDialogClose() {
             />
             <label for="pf-kind-dynamic">
               <ArrowLeftRight />
-              <span class="pf-kind-text">动态 SOCKS5 <span class="pf-kind-flag">(-D)</span></span>
+              <span class="pf-kind-text">{{ t("pf.kindDynamic") }} <span class="pf-kind-flag">(-D)</span></span>
             </label>
           </div>
 
           <p class="pf-kind-hint">{{ kindHint }}</p>
 
           <div class="field">
-            <label for="pf-name">规则名称 <span class="opt">留空将按端口自动命名</span></label>
+            <label for="pf-name">{{ t("pf.nameLabel") }} <span class="opt">{{ t("pf.nameHint") }}</span></label>
             <input
               id="pf-name"
               v-model="formName"
@@ -941,10 +943,10 @@ function handleDialogClose() {
               autofocus
               :placeholder="
                 formKind === 'dynamic'
-                  ? '例如：内网 SOCKS5 代理'
+                  ? t('pf.namePlaceholderDynamic')
                   : formKind === 'remote'
-                    ? '例如：本地开发服务回调'
-                    : '例如：生产 MySQL 隧道'
+                    ? t('pf.namePlaceholderRemote')
+                    : t('pf.namePlaceholderLocal')
               "
             />
           </div>
@@ -952,11 +954,11 @@ function handleDialogClose() {
           <div class="pf-grid-pair">
             <div class="pf-endpoint-box">
               <span class="pf-box-title">
-                {{ formKind === "remote" ? "远端监听地址（服务端）" : "本机监听地址（客户端）" }}
+                {{ formKind === "remote" ? t("pf.remoteListenBox") : t("pf.localListenBox") }}
               </span>
               <div class="pf-addr-grid">
                 <div class="field">
-                  <label for="pf-bind-host">绑定 IP</label>
+                  <label for="pf-bind-host">{{ t("pf.bindIp") }}</label>
                   <input
                     id="pf-bind-host"
                     v-model="formBindHost"
@@ -970,7 +972,7 @@ function handleDialogClose() {
                   />
                 </div>
                 <div class="field">
-                  <label for="pf-bind-port">端口</label>
+                  <label for="pf-bind-port">{{ t("pf.bindPort") }}</label>
                   <input
                     id="pf-bind-port"
                     v-model="formBindPort"
@@ -978,7 +980,7 @@ function handleDialogClose() {
                     name="pf_bind_port"
                     type="text"
                     inputmode="numeric"
-                    placeholder="0=自动"
+                    :placeholder="t('pf.bindPortPlaceholder')"
                     required
                   />
                 </div>
@@ -987,11 +989,11 @@ function handleDialogClose() {
 
             <div v-if="formKind !== 'dynamic'" class="pf-endpoint-box">
               <span class="pf-box-title">
-                {{ formKind === "remote" ? "本机目标地址（回传至）" : "远端目标地址（转发至）" }}
+                {{ formKind === "remote" ? t("pf.localTargetBox") : t("pf.remoteTargetBox") }}
               </span>
               <div class="pf-addr-grid">
                 <div class="field">
-                  <label for="pf-target-host">目标主机</label>
+                  <label for="pf-target-host">{{ t("pf.targetHost") }}</label>
                   <input
                     id="pf-target-host"
                     v-model="formTargetHost"
@@ -1006,7 +1008,7 @@ function handleDialogClose() {
                   />
                 </div>
                 <div class="field">
-                  <label for="pf-target-port">目标端口</label>
+                  <label for="pf-target-port">{{ t("pf.targetPort") }}</label>
                   <input
                     id="pf-target-port"
                     v-model="formTargetPort"
@@ -1030,8 +1032,8 @@ function handleDialogClose() {
               name="pf_autostart"
             />
             <label for="pf-autostart">
-              连接此主机时自动启动该隧道
-              <small>单个端口冲突不会阻断 SSH 终端会话连接</small>
+              {{ t("pf.autoStartLabel") }}
+              <small>{{ t("pf.autoStartHint") }}</small>
             </label>
           </div>
 
@@ -1046,9 +1048,9 @@ function handleDialogClose() {
                 {{
                   canControlLive
                     ? activeByRuleId.has(editingRuleId)
-                      ? "保存并重启隧道"
-                      : "保存并启动"
-                    : "保存修改"
+                      ? t("pf.saveAndRestart")
+                      : t("pf.saveAndStart")
+                    : t("pf.saveChanges")
                 }}
               </button>
               <button
@@ -1058,7 +1060,7 @@ function handleDialogClose() {
                 :disabled="busyKey === 'form'"
                 @click="handleSaveRule(false)"
               >
-                仅保存规则
+                {{ t("pf.saveOnly") }}
               </button>
             </template>
 
@@ -1071,7 +1073,7 @@ function handleDialogClose() {
                 @click="handleStartTemporary()"
               >
                 <Play />
-                临时启动
+                {{ t("pf.startTemp") }}
               </button>
               <button
                 type="button"
@@ -1081,7 +1083,7 @@ function handleDialogClose() {
                 @click="handleSaveRule(false)"
               >
                 <Save />
-                保存规则
+                {{ t("pf.saveRule") }}
               </button>
               <button
                 v-if="canControlLive"
@@ -1090,7 +1092,7 @@ function handleDialogClose() {
                 :disabled="busyKey === 'form'"
               >
                 <Plus />
-                保存并启动
+                {{ t("pf.saveAndStart") }}
               </button>
             </template>
 
@@ -1101,7 +1103,7 @@ function handleDialogClose() {
                 :disabled="!canControlLive || busyKey === 'form'"
               >
                 <Play />
-                立即启动隧道
+                {{ t("pf.startNow") }}
               </button>
             </template>
           </footer>

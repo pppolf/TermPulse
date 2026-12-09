@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { t } from "@/i18n";
 import {
   applyCandidateReplacement,
   extractCursorContext,
@@ -327,7 +328,7 @@ describe("paste safety & cross-browser IME guard", () => {
     for (const bad of ["echo \x00hi", "echo \x03hi", "echo \x1b[31mhi", "echo \x7fhi"]) {
       const res = validateDraftForPaste(bad);
       expect(res.valid).toBe(false);
-      expect(res.reason).toContain("控制字符");
+      expect(res.reason).toBe(t("completion.draft.controlChar"));
     }
     expect(validateDraftForPaste("echo \x03hi").singleLineSuggestion).toBe("echo hi");
   });

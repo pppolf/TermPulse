@@ -4,6 +4,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/tokens.css";
 import "./styles/components.css";
+import { initLocale } from "./i18n";
 import App from "./App.vue";
 
 /**
@@ -60,7 +61,7 @@ async function preloadFonts() {
   await Promise.race([loads, new Promise((r) => setTimeout(r, 600))]);
 }
 
-void preloadFonts().finally(() => {
+void Promise.allSettled([preloadFonts(), initLocale()]).finally(() => {
   const app = createApp(App);
   app.use(createPinia());
   app.mount("#app");

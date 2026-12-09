@@ -19,6 +19,7 @@ import {
   vaultUnlock,
 } from "@/api/hosts";
 import { formatIpcError } from "@/api/session";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 
 const props = defineProps<{
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   unlocked: [];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const primaryInputRef = ref<HTMLInputElement | null>(null);
@@ -69,15 +71,15 @@ const mode = computed<VaultMode>(() => {
 const modalTitle = computed(() => {
   switch (mode.value) {
     case "setup":
-      return "创建加密保险库主密码";
+      return t("vault.titleSetup");
     case "unlock":
-      return "解锁加密凭据保险库";
+      return t("vault.titleUnlock");
     case "migrate_legacy":
-      return "升级保险库主密码保护";
+      return t("vault.titleMigrate");
     case "change":
-      return "管理本地加密保险库";
+      return t("vault.titleManage");
     default:
-      return "安全凭据存储状态";
+      return t("vault.titleStatus");
   }
 });
 
@@ -120,7 +122,7 @@ async function handleSubmit() {
 
   if (mode.value === "unlock") {
     if (!oldPassphrase.value) {
-      errorText.value = "请输入保险库主密码。";
+      errorText.value = t("vault.errEnterMaster");
       return;
     }
     busy.value = true;
@@ -140,15 +142,15 @@ async function handleSubmit() {
 
   if (mode.value === "setup" || mode.value === "migrate_legacy" || mode.value === "change") {
     if (newPassphrase.value.length < 6) {
-      errorText.value = "主密码长度至少 6 位。";
+      errorText.value = t("vault.errMinLen");
       return;
     }
     if (newPassphrase.value !== confirmPassphrase.value) {
-      errorText.value = "两次输入的主密码不一致。";
+      errorText.value = t("vault.errMismatch");
       return;
     }
     if (mode.value === "change" && !oldPassphrase.value) {
-      errorText.value = "请输入当前主密码以验证身份。";
+      errorText.value = t("vault.errEnterCurrent");
       return;
     }
 
@@ -169,7 +171,7 @@ async function handleSubmit() {
         emit("unlocked");
         emit("close");
       } else {
-        successText.value = "保险库主密码已更新并重新加密。";
+        successText.value = t("vault.changedSuccess");
       }
     } catch (err) {
       errorText.value = formatIpcError(err);
@@ -205,13 +207,13 @@ async function handleLockNow() {
       </div>
       <div class="modal-heading">
         <h1 id="vault-modal-title" class="modal-title">{{ modalTitle }}</h1>
-        <p class="modal-subtitle">Argon2id + AES-256-GCM 本地加密保险库</p>
+        <p class="modal-subtitle">{{ t("vault.subtitle") }}</p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -222,11 +224,11 @@ async function handleLockNow() {
       <p class="callout callout-success">
         <ShieldCheck aria-hidden="true" />
         <span>
-          当前已直接使用操作系统原生安全存储（Windows Credential Manager / macOS Keychain / Linux Secret Service），无需额外设置本地保险库主密码。
+          {{ t("vault.keyringOkInfo") }}
         </span>
       </p>
       <footer class="actions">
-        <button type="button" class="btn btn-primary" @click="emit('close')">知道了</button>
+        <button type="button" class="btn btn-primary" @click="emit('close')">{{ t("vault.gotIt") }}</button>
       </footer>
     </div>
 
@@ -234,33 +236,33 @@ async function handleLockNow() {
       <p v-if="mode === 'setup'" class="callout callout-info">
         <ShieldCheck aria-hidden="true" />
         <span>
-          当前系统未检测到可用的桌面 Keyring 服务。请设置一个主密码用于保护本地加密保险库 <code>vault.enc</code>，所有保存的 SSH 密码与私钥将仅以密文落盘。
+          {{ t("vault.setupInfoPrefix") }} <code>vault.enc</code> {{ t("vault.setupInfoSuffix") }}
         </span>
       </p>
       <p v-else-if="mode === 'migrate_legacy'" class="callout callout-warn">
         <TriangleAlert aria-hidden="true" />
         <span>
-          检测到旧版本创建的本地回退保险库 <code>vault.enc</code>。请立即设置一个自定义主密码以完成安全升级，原有凭据将自动迁移并重新加密。
+          {{ t("vault.migrateInfoPrefix") }} <code>vault.enc</code> {{ t("vault.migrateInfoSuffix") }}
         </span>
       </p>
       <p v-else-if="mode === 'unlock'" class="callout callout-info">
         <Lock aria-hidden="true" />
-        <span>本地加密保险库当前已锁定，请输入主密码解锁后继续读取或保存凭据。</span>
+        <span>{{ t("vault.unlockInfo") }}</span>
       </p>
       <div v-else class="vault-unlocked-bar">
         <span class="badge badge-success badge-pill">
           <LockOpen :size="12" aria-hidden="true" />
-          已解锁
+          {{ t("vault.unlockedBadge") }}
         </span>
         <button type="button" class="btn btn-sm" @click="handleLockNow">
           <Lock :size="14" aria-hidden="true" />
-          立即锁定保险库
+          {{ t("vault.lockNow") }}
         </button>
       </div>
 
       <div v-if="mode === 'unlock' || mode === 'change'" class="field">
         <label for="vault-old-pass">
-          {{ mode === "unlock" ? "保险库主密码" : "当前主密码" }}
+          {{ mode === "unlock" ? t("vault.masterPassLabel") : t("vault.currentPassLabel") }}
         </label>
         <div class="input-group">
           <input
@@ -269,14 +271,14 @@ async function handleLockNow() {
             v-model="oldPassphrase"
             :type="showPass ? 'text' : 'password'"
             autocomplete="current-password"
-            placeholder="请输入主密码"
+            :placeholder="t('vault.enterPassPlaceholder')"
             autofocus
           />
           <button
             type="button"
             class="btn btn-icon"
-            :title="showPass ? '隐藏密码' : '显示密码'"
-            :aria-label="showPass ? '隐藏密码' : '显示密码'"
+            :title="showPass ? t('common.hidePassword') : t('common.showPassword')"
+            :aria-label="showPass ? t('common.hidePassword') : t('common.showPassword')"
             :aria-pressed="showPass"
             @click="showPass = !showPass"
           >
@@ -289,7 +291,7 @@ async function handleLockNow() {
       <template v-if="mode === 'setup' || mode === 'migrate_legacy' || mode === 'change'">
         <div class="field">
           <label for="vault-new-pass">
-            {{ mode === "change" ? "新主密码（至少 6 位）" : "设置主密码（至少 6 位）" }}
+            {{ mode === "change" ? t("vault.newPassChangeLabel") : t("vault.newPassSetLabel") }}
           </label>
           <div class="input-group">
             <input
@@ -298,14 +300,14 @@ async function handleLockNow() {
               v-model="newPassphrase"
               :type="showPass ? 'text' : 'password'"
               autocomplete="new-password"
-              placeholder="输入强主密码"
+              :placeholder="t('vault.strongPassPlaceholder')"
             />
             <button
               v-if="mode !== 'change'"
               type="button"
               class="btn btn-icon"
-              :title="showPass ? '隐藏密码' : '显示密码'"
-              :aria-label="showPass ? '隐藏密码' : '显示密码'"
+              :title="showPass ? t('common.hidePassword') : t('common.showPassword')"
+              :aria-label="showPass ? t('common.hidePassword') : t('common.showPassword')"
               :aria-pressed="showPass"
               @click="showPass = !showPass"
             >
@@ -316,13 +318,13 @@ async function handleLockNow() {
         </div>
 
         <div class="field">
-          <label for="vault-confirm-pass">确认主密码</label>
+          <label for="vault-confirm-pass">{{ t("vault.confirmPassLabel") }}</label>
           <input
             id="vault-confirm-pass"
             v-model="confirmPassphrase"
             :type="showPass ? 'text' : 'password'"
             autocomplete="new-password"
-            placeholder="再次输入主密码"
+            :placeholder="t('vault.confirmPassPlaceholder')"
           />
         </div>
       </template>
@@ -338,17 +340,17 @@ async function handleLockNow() {
       </p>
 
       <footer class="actions">
-        <button type="button" class="btn" :disabled="busy" @click="emit('close')">取消</button>
+        <button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t("common.cancel") }}</button>
         <button type="submit" class="btn btn-primary" :disabled="busy">
           <LoaderCircle v-if="busy" :size="14" class="spin" aria-hidden="true" />
           {{
             mode === "unlock"
-              ? "解锁保险库"
+              ? t("vault.submitUnlock")
               : mode === "setup"
-                ? "创建并解锁"
+                ? t("vault.submitSetup")
                 : mode === "migrate_legacy"
-                  ? "升级主密码"
-                  : "修改主密码"
+                  ? t("vault.submitMigrate")
+                  : t("vault.submitChange")
           }}
         </button>
       </footer>

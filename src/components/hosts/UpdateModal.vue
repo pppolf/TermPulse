@@ -12,8 +12,10 @@ import {
   ShieldAlert,
   X,
 } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import { useUpdaterStore } from "@/stores/updater";
 
+const { t, locale } = useI18n();
 const updater = useUpdaterStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const busyCloseNotice = ref(false);
@@ -26,7 +28,7 @@ const formattedDate = computed(() => {
   if (Number.isNaN(parsed.getTime())) {
     return updater.releaseDate;
   }
-  return parsed.toLocaleDateString("zh-CN", {
+  return parsed.toLocaleDateString(locale.value === "zh-CN" ? "zh-CN" : "en-US", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -45,23 +47,32 @@ function formatBytes(bytes: number): string {
 
 const progressText = computed(() => {
   if (updater.status === "downloading") {
-    const verb = updater.isMobileUpdater ? "正在下载安装包" : "正在下载并校验签名";
+    const verb = updater.isMobileUpdater
+      ? t("update.downloadingMobile")
+      : t("update.downloadingDesktop");
     if (updater.totalBytes && updater.progressPercent !== null) {
-      return `${verb} · ${updater.progressPercent}% (${formatBytes(updater.downloadedBytes)} / ${formatBytes(updater.totalBytes)})`;
+      return t("update.downloadingProgress", {
+        verb,
+        percent: updater.progressPercent,
+        downloaded: formatBytes(updater.downloadedBytes),
+        total: formatBytes(updater.totalBytes),
+      });
     }
     if (updater.downloadedBytes > 0) {
-      return `正在下载更新包 · 已接收 ${formatBytes(updater.downloadedBytes)}…`;
+      return t("update.downloadingBytes", {
+        downloaded: formatBytes(updater.downloadedBytes),
+      });
     }
-    return "正在连接云端更新源…";
+    return t("update.connecting");
   }
   if (updater.status === "verifying") {
-    return "下载完成，正在校验安装包完整性与签名…";
+    return t("update.verifying");
   }
   if (updater.status === "installing") {
-    return "下载完成，正在校验签名并安装更新…";
+    return t("update.installing");
   }
   if (updater.status === "ready-to-restart") {
-    return "更新已安装完成，正在重启 TermPulse…";
+    return t("update.readyToRestart");
   }
   return "";
 });
@@ -69,22 +80,22 @@ const progressText = computed(() => {
 const primaryButtonLabel = computed(() => {
   if (updater.isMobileUpdater) {
     if (!updater.hasNativeAndroidInstaller) {
-      return "前往浏览器下载";
+      return t("update.btnBrowserDownload");
     }
     if (updater.status === "verifying") {
-      return "正在校验…";
+      return t("update.btnVerifying");
     }
     if (updater.isBusy) {
-      return "正在下载…";
+      return t("update.btnDownloading");
     }
-    return "立即下载并安装";
+    return t("update.btnInstallMobile");
   }
-  return updater.isBusy ? "正在更新…" : "立即更新并重启";
+  return updater.isBusy ? t("update.btnUpdating") : t("update.btnUpdateDesktop");
 });
 
 const statusAnnouncement = computed(() => {
   if (busyCloseNotice.value && updater.isBusy) {
-    return "更新正在下载或安装中，请等待完成后再关闭窗口。";
+    return t("update.busyCloseNotice");
   }
   return progressText.value;
 });
@@ -140,20 +151,20 @@ function handleClose() {
         <CloudDownload />
       </div>
       <div class="modal-heading">
-        <h1 id="upd-title" class="modal-title">发现新版本</h1>
+        <h1 id="upd-title" class="modal-title">{{ t("update.title") }}</h1>
         <p class="modal-subtitle">
           {{
             updater.isMobileUpdater
-              ? "TermPulse 已发布新版 Android APK，支持应用内下载与 SHA-256 校验安装"
-              : "TermPulse 云端已发布更新，支持签名校验后一键自动安装"
+              ? t("update.subtitleMobile")
+              : t("update.subtitleDesktop")
           }}
         </p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         :disabled="updater.isBusy"
         @click="updater.dismissModal()"
       >
@@ -177,12 +188,12 @@ function handleClose() {
           {{ formatBytes(updater.androidUpdate.size) }}
         </span>
         <span class="apk-meta-item">
-          {{ updater.androidUpdate.sha256 ? "SHA-256 校验" : "GitHub 官方源" }}
+          {{ updater.androidUpdate.sha256 ? t("update.sha256Badge") : t("update.githubSource") }}
         </span>
       </div>
 
       <div v-if="updater.releaseNotes" class="notes-box">
-        <div class="section-title">更新内容</div>
+        <div class="section-title">{{ t("update.releaseNotes") }}</div>
         <pre class="notes-body">{{ updater.releaseNotes }}</pre>
       </div>
 
@@ -242,7 +253,7 @@ function handleClose() {
         role="status"
       >
         <CircleCheck :size="15" aria-hidden="true" />
-        <span>安装包已校验通过并调起系统安装器，请按系统提示完成更新；若不小心关闭了安装弹窗，可点下方按钮重新调起。</span>
+        <span>{{ t("update.installerLaunched") }}</span>
       </p>
 
       <p v-if="updater.errorMessage" class="err-msg" role="alert">
@@ -257,7 +268,7 @@ function handleClose() {
           :disabled="updater.isBusy"
           @click="updater.dismissModal()"
         >
-          稍后提醒
+          {{ t("update.remindLater") }}
         </button>
 
         <button
@@ -273,7 +284,7 @@ function handleClose() {
           @click="updater.openDownloadFallback()"
         >
           <ExternalLink :size="14" aria-hidden="true" />
-          浏览器下载
+          {{ t("update.browserDownloadShort") }}
         </button>
 
         <button
@@ -284,7 +295,7 @@ function handleClose() {
           @click="updater.restartApp()"
         >
           <RotateCw :size="14" aria-hidden="true" />
-          立即重启
+          {{ t("update.restartNow") }}
         </button>
 
         <button
@@ -300,7 +311,7 @@ function handleClose() {
           @click="updater.openDownloadFallback()"
         >
           <ExternalLink :size="14" aria-hidden="true" />
-          浏览器下载新版 APK
+          {{ t("update.downloadApkBrowser") }}
         </button>
 
         <button
@@ -314,7 +325,7 @@ function handleClose() {
           @click="updater.retryAndroidInstall()"
         >
           <Download :size="14" aria-hidden="true" />
-          重新调起安装
+          {{ t("update.relaunchInstaller") }}
         </button>
 
         <button

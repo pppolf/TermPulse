@@ -20,6 +20,7 @@ import {
   type PlatformInfo,
 } from "@/api/mobile";
 import { useAppStore } from "@/stores/app";
+import { t } from "@/i18n";
 
 export type UpdaterStatus =
   | "idle"
@@ -41,7 +42,7 @@ function formatUpdaterError(err: unknown): string {
   if (typeof err === "string" && err.trim()) {
     return err;
   }
-  return "无法连接到更新服务器，请检查网络连接后重试。";
+  return t("updater.error.network");
 }
 
 export const useUpdaterStore = defineStore("updater", () => {
@@ -146,8 +147,7 @@ export const useUpdaterStore = defineStore("updater", () => {
         case "permission_required":
           status.value = "awaiting-permission";
           permissionMessage.value =
-            detail.message ||
-            "请在系统设置中允许 TermPulse「安装未知应用」，开启后返回即可自动继续安装。";
+            detail.message || t("updater.error.permissionDefault");
           errorMessage.value = null;
           errorCode.value = null;
           break;
@@ -164,7 +164,7 @@ export const useUpdaterStore = defineStore("updater", () => {
             typeof detail.code === "string" && detail.code.trim()
               ? detail.code.trim()
               : null;
-          errorMessage.value = detail.error || "更新下载或安装失败，请重试。";
+          errorMessage.value = detail.error || t("updater.error.generic");
           break;
       }
     });
@@ -250,7 +250,7 @@ export const useUpdaterStore = defineStore("updater", () => {
     ensureNativeListener();
     const bridge = getNativeBridge();
     if (!bridge?.checkForUpdate) {
-      throw new Error("当前安装包未包含原生更新组件，请前往官网下载最新版本。");
+      throw new Error(t("updater.error.noNativeBridge"));
     }
 
     const requestId = `upd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -260,7 +260,7 @@ export const useUpdaterStore = defineStore("updater", () => {
           pendingCheckResolver = null;
           pendingCheckRequestId = null;
         }
-        reject(new Error("检查更新超时，请检查网络连接后重试。"));
+        reject(new Error(t("updater.error.timeout")));
       }, 20000);
 
       pendingCheckRequestId = requestId;
@@ -280,10 +280,10 @@ export const useUpdaterStore = defineStore("updater", () => {
     });
 
     if (result.type === "check_error") {
-      throw new Error(result.error || "无法连接到更新服务器，请检查网络连接后重试。");
+      throw new Error(result.error || t("updater.error.network"));
     }
     if (result.type !== "check_result") {
-      throw new Error("收到未知的更新检查响应。");
+      throw new Error(t("updater.error.unknownResponse"));
     }
 
     return applyMobileReleaseResult(
@@ -357,7 +357,7 @@ export const useUpdaterStore = defineStore("updater", () => {
       headers: { Accept: "application/vnd.github+json" },
     });
     if (!res.ok) {
-      throw new Error(`无法连接到更新服务器（HTTP ${res.status}）`);
+      throw new Error(t("updater.error.http", { status: res.status }));
     }
     const rel = (await res.json()) as {
       tag_name?: string;
@@ -378,7 +378,7 @@ export const useUpdaterStore = defineStore("updater", () => {
       ) ?? rel.assets?.find((a) => a.name?.toLowerCase().endsWith(".apk"));
 
     if (!version || !apk?.browser_download_url) {
-      throw new Error("未在最新版本中找到 Android APK 安装包。");
+      throw new Error(t("updater.error.noApk"));
     }
 
     return applyMobileReleaseResult(
@@ -501,7 +501,9 @@ export const useUpdaterStore = defineStore("updater", () => {
           );
         } catch (err) {
           status.value = "error";
-          errorMessage.value = `无法启动下载：${formatUpdaterError(err)}`;
+          errorMessage.value = t("updater.error.startDownload", {
+            message: formatUpdaterError(err),
+          });
         }
         return;
       }
@@ -544,7 +546,9 @@ export const useUpdaterStore = defineStore("updater", () => {
       await relaunch();
     } catch (err) {
       status.value = "error";
-      errorMessage.value = `更新安装失败：${formatUpdaterError(err)}`;
+      errorMessage.value = t("updater.error.installFailed", {
+        message: formatUpdaterError(err),
+      });
     }
   }
 
@@ -570,7 +574,9 @@ export const useUpdaterStore = defineStore("updater", () => {
       await relaunch();
     } catch (err) {
       status.value = "error";
-      errorMessage.value = `重启应用失败：${formatUpdaterError(err)}`;
+      errorMessage.value = t("updater.error.restartFailed", {
+        message: formatUpdaterError(err),
+      });
     }
   }
 

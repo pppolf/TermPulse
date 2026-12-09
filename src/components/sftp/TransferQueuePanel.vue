@@ -15,8 +15,11 @@ import {
   RotateCw,
   X,
 } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { TransferItem } from "@/stores/transfers";
 import { formatBytes, formatSpeed, transferPercent } from "@/utils/sftpFormat";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   transfers: TransferItem[];
@@ -41,7 +44,7 @@ const pausedCount = computed(
 </script>
 
 <template>
-  <div v-if="props.transfers.length > 0" class="transfer-drawer" aria-label="文件传输队列">
+  <div v-if="props.transfers.length > 0" class="transfer-drawer" :aria-label="t('transfers.drawerAria')">
     <div class="transfer-head">
       <button
         type="button"
@@ -51,22 +54,22 @@ const pausedCount = computed(
       >
         <ChevronRight class="tx-chevron" aria-hidden="true" />
         <ArrowDownUp class="tx-head-icon" aria-hidden="true" />
-        <strong>传输队列</strong>
+        <strong>{{ t("transfers.title") }}</strong>
         <span class="badge badge-pill" :class="{ 'badge-accent': runningCount > 0, 'badge-warn': runningCount === 0 && pausedCount > 0 }">
           <template v-if="runningCount > 0">
-            {{ runningCount }} 进行中 / 共 {{ props.transfers.length }}
+            {{ t("transfers.runningBadge", { running: runningCount, total: props.transfers.length }) }}
           </template>
           <template v-else-if="pausedCount > 0">
-            {{ pausedCount }} 已暂停 / 共 {{ props.transfers.length }}
+            {{ t("transfers.pausedBadge", { paused: pausedCount, total: props.transfers.length }) }}
           </template>
           <template v-else>
-            {{ props.transfers.length }} 项
+            {{ t("transfers.totalBadge", { total: props.transfers.length }) }}
           </template>
         </span>
       </button>
       <button type="button" class="btn btn-ghost btn-sm" @click="emit('clearFinished')">
         <BrushCleaning />
-        清理已完成
+        {{ t("transfers.clearFinished") }}
       </button>
     </div>
 
@@ -84,26 +87,26 @@ const pausedCount = computed(
               {{
                 tx.direction === "upload"
                   ? tx.isDir
-                    ? "上传目录"
-                    : "上传"
+                    ? t("transfers.kindUploadDir")
+                    : t("transfers.kindUpload")
                   : tx.isDir
-                    ? "下载目录"
-                    : "下载"
+                    ? t("transfers.kindDownloadDir")
+                    : t("transfers.kindDownload")
               }}
             </span>
             <span
               v-if="tx.resumedFromBytes && tx.resumedFromBytes > 0"
               class="badge badge-accent tx-resume-badge"
-              :title="`从 ${formatBytes(tx.resumedFromBytes)} 处断点续传`"
+              :title="t('transfers.resumeTitle', { offset: formatBytes(tx.resumedFromBytes) })"
             >
-              续传
+              {{ t("transfers.resumeBadge") }}
             </span>
             <span
               v-if="tx.filesTotal !== undefined"
               class="tx-files-meta"
               :title="tx.currentFile"
             >
-              {{ tx.filesDone ?? 0 }} / {{ tx.filesTotal }} 文件<template v-if="tx.currentFile && tx.status === 'running'"> · {{ tx.currentFile }}</template>
+              {{ t("transfers.filesCount", { done: tx.filesDone ?? 0, total: tx.filesTotal }) }}<template v-if="tx.currentFile && tx.status === 'running'"> · {{ tx.currentFile }}</template>
             </span>
             <span class="tx-stat" :data-status="tx.status">
               <template v-if="tx.status === 'running'">
@@ -113,7 +116,7 @@ const pausedCount = computed(
                 </span>
               </template>
               <template v-else-if="tx.status === 'paused'">
-                已暂停于 {{ formatBytes(tx.transferredBytes) }} / {{ formatBytes(tx.totalBytes) }}
+                {{ t("transfers.pausedAt", { done: formatBytes(tx.transferredBytes), total: formatBytes(tx.totalBytes) }) }}
               </template>
               <template v-else-if="tx.status === 'completed'">
                 {{ formatBytes(tx.transferredBytes) }}
@@ -134,7 +137,7 @@ const pausedCount = computed(
             aria-valuemax="100"
             :aria-valuenow="transferPercent(tx)"
             :data-status="tx.status"
-            :aria-label="`${tx.fileName} 传输进度`"
+            :aria-label="t('transfers.progressAria', { name: tx.fileName })"
             :style="{ '--value': `${transferPercent(tx)}%` }"
           />
         </div>
@@ -146,19 +149,19 @@ const pausedCount = computed(
           </span>
           <span v-else-if="tx.status === 'paused'" class="badge badge-warn tx-badge">
             <Pause aria-hidden="true" />
-            已暂停 {{ transferPercent(tx) }}%
+            {{ t("transfers.statusPaused", { percent: transferPercent(tx) }) }}
           </span>
           <span v-else-if="tx.status === 'completed'" class="badge badge-success tx-badge">
             <CircleCheck aria-hidden="true" />
-            已完成
+            {{ t("transfers.statusCompleted") }}
           </span>
           <span v-else-if="tx.status === 'cancelled'" class="badge badge-warn tx-badge">
             <Ban aria-hidden="true" />
-            已取消
+            {{ t("transfers.statusCancelled") }}
           </span>
           <span v-else class="badge badge-danger tx-badge">
             <CircleX aria-hidden="true" />
-            {{ tx.status === "conflict" ? "冲突" : "失败" }}
+            {{ tx.status === "conflict" ? t("transfers.statusConflict") : t("transfers.statusFailed") }}
           </span>
 
           <div class="tx-op-btns">
@@ -166,8 +169,8 @@ const pausedCount = computed(
               v-if="tx.status === 'running' && !tx.isDir"
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              title="暂停传输（保留 .part 分片以便断点续传）"
-              aria-label="暂停传输"
+              :title="t('transfers.pauseTitle')"
+              :aria-label="t('transfers.pauseAria')"
               @click="emit('pause', tx.transferId)"
             >
               <Pause />
@@ -176,8 +179,8 @@ const pausedCount = computed(
               v-if="tx.status === 'paused'"
               type="button"
               class="btn btn-primary btn-icon btn-sm"
-              title="继续断点续传"
-              aria-label="继续断点续传"
+              :title="t('transfers.resumeBtnTitle')"
+              :aria-label="t('transfers.resumeBtnTitle')"
               @click="emit('retry', tx.transferId)"
             >
               <Play />
@@ -186,8 +189,8 @@ const pausedCount = computed(
               v-if="tx.status === 'running' || tx.status === 'paused' || (tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0)"
               type="button"
               class="btn btn-danger-ghost btn-icon btn-sm"
-              :title="tx.status === 'running' ? '取消传输并清理分片' : '放弃续传并清理 .part 分片'"
-              :aria-label="tx.status === 'running' ? '取消传输' : '取消并清理分片'"
+              :title="tx.status === 'running' ? t('transfers.cancelRunningTitle') : t('transfers.cancelPausedTitle')"
+              :aria-label="tx.status === 'running' ? t('transfers.cancelRunningAria') : t('transfers.cancelPausedAria')"
               @click="emit('cancel', tx.transferId)"
             >
               <X />
@@ -196,8 +199,8 @@ const pausedCount = computed(
               v-if="tx.status === 'failed' || tx.status === 'cancelled'"
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              :title="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? '断点续传重试' : '重试'"
-              :aria-label="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? '断点续传重试' : '重试'"
+              :title="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? t('transfers.retryResumeTitle') : t('common.retry')"
+              :aria-label="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0 ? t('transfers.retryResumeTitle') : t('common.retry')"
               @click="emit('retry', tx.transferId)"
             >
               <Play v-if="tx.status === 'failed' && !tx.isDir && tx.transferredBytes > 0" />

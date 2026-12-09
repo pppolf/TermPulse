@@ -24,7 +24,8 @@ import {
 } from "@/stores/sessions";
 import { useTransfersStore } from "@/stores/transfers";
 import { useUpdaterStore } from "@/stores/updater";
-import { HOST_ENV_COLOR_META, type HostConfig } from "@/types/host";
+import { useI18n } from "@/i18n";
+import { getHostEnvColorLabel, HOST_ENV_COLOR_META, type HostConfig } from "@/types/host";
 import type { PaletteItem } from "@/utils/commandPalette";
 import {
   encodeAuxKey,
@@ -67,6 +68,7 @@ import {
   Command,
   FileDown,
   FolderTree,
+  Languages,
   Lock,
   Moon,
   PanelBottom,
@@ -86,6 +88,7 @@ import {
   Zap,
 } from "@lucide/vue";
 
+const { locale, detectedSystemLocale, setLocalePreference, toggleQuickLocale, t } = useI18n();
 const appStore = useAppStore();
 const hostsStore = useHostsStore();
 const sessions = useSessionsStore();
@@ -336,7 +339,13 @@ const paletteItems = computed<PaletteItem[]>(() => {
       title: host.name,
       subtitle: `${host.username}@${host.hostname}:${host.port}`,
       badge: envMeta ? envMeta.shortLabel : grp,
-      keywords: [...host.tags, host.notes, grp ?? "", host.envColor, envMeta?.label ?? ""],
+      keywords: [
+        ...host.tags,
+        host.notes,
+        grp ?? "",
+        host.envColor,
+        host.envColor ? getHostEnvColorLabel(host.envColor) : "",
+      ],
       run: () => {
         handleConnectSavedHost(host);
       },
@@ -360,8 +369,8 @@ const paletteItems = computed<PaletteItem[]>(() => {
     {
       id: "act-quick-connect",
       category: "action",
-      title: "快速临时连接",
-      subtitle: "输入服务器地址快速打开 SSH 会话",
+      title: t("app.palette.quickConnectTitle"),
+      subtitle: t("app.palette.quickConnectSub"),
       shortcut: shortcutHints.newTab.join("+"),
       keywords: ["quick", "connect", "ssh", "new"],
       run: () => {
@@ -371,8 +380,8 @@ const paletteItems = computed<PaletteItem[]>(() => {
     {
       id: "act-new-host",
       category: "action",
-      title: "新建保存主机",
-      subtitle: "添加服务器、跳板机与代理配置",
+      title: t("app.palette.newHostTitle"),
+      subtitle: t("app.palette.newHostSub"),
       keywords: ["add", "host", "server"],
       run: () => {
         openNewHostModal(null);
@@ -381,8 +390,8 @@ const paletteItems = computed<PaletteItem[]>(() => {
     {
       id: "act-port-forwards",
       category: "action",
-      title: "SSH 端口转发工作台（-L / -R / -D）",
-      subtitle: "管理本地/远程转发与动态 SOCKS5 隧道",
+      title: t("app.palette.forwardsTitle"),
+      subtitle: t("app.palette.forwardsSub"),
       keywords: ["tunnel", "forward", "socks5", "port"],
       run: () => {
         openPortForwardsForActiveSession();
@@ -391,9 +400,9 @@ const paletteItems = computed<PaletteItem[]>(() => {
     {
       id: "act-settings",
       category: "action",
-      title: "终端与补全设置",
-      subtitle: "字号、主题、WebGL、安全保险库与移动端偏好",
-      keywords: ["settings", "preferences", "theme", "font"],
+      title: t("app.palette.settingsTitle"),
+      subtitle: t("app.palette.settingsSub"),
+      keywords: ["settings", "preferences", "theme", "font", "language", "i18n"],
       run: () => {
         settingsOpen.value = true;
       },
@@ -401,18 +410,52 @@ const paletteItems = computed<PaletteItem[]>(() => {
     {
       id: "act-toggle-theme",
       category: "action",
-      title: isDarkAppearance.value ? "切换到浅色界面" : "切换到深色界面",
-      subtitle: "立即切换 TermPulse 外观主题",
+      title: isDarkAppearance.value ? t("app.palette.themeLight") : t("app.palette.themeDark"),
+      subtitle: t("app.palette.themeSub"),
       keywords: ["dark", "light", "appearance", "theme"],
       run: () => {
         toggleAppearance();
       },
     },
     {
+      id: "act-lang-en",
+      category: "action",
+      title: t("app.palette.langEnTitle"),
+      subtitle: t("app.palette.langSub"),
+      badge: locale.value === "en" ? "EN" : undefined,
+      keywords: ["language", "english", "en", "i18n", "locale", "语言", "英文"],
+      run: () => {
+        setLocalePreference("en");
+      },
+    },
+    {
+      id: "act-lang-zh",
+      category: "action",
+      title: t("app.palette.langZhTitle"),
+      subtitle: t("app.palette.langSub"),
+      badge: locale.value === "zh-CN" ? "中文" : undefined,
+      keywords: ["language", "chinese", "zh", "i18n", "locale", "语言", "中文"],
+      run: () => {
+        setLocalePreference("zh-CN");
+      },
+    },
+    {
+      id: "act-lang-system",
+      category: "action",
+      title: t("app.palette.langSystemTitle", {
+        detected: detectedSystemLocale.value === "zh-CN" ? t("lang.zh-CN") : t("lang.en"),
+      }),
+      subtitle: t("app.palette.langSub"),
+      keywords: ["language", "system", "auto", "locale", "i18n", "语言", "系统"],
+      run: () => {
+        setLocalePreference("system");
+      },
+    },
+    {
       id: "act-known-hosts",
       category: "action",
-      title: "管理已知主机指纹（known_hosts）",
-      subtitle: "查看或删除已信任的服务器 SHA256 指纹",
+      title: t("app.palette.knownHostsTitle"),
+      subtitle: t("app.palette.knownHostsSub"),
       keywords: ["known_hosts", "fingerprint", "security"],
       run: () => {
         knownHostsOpen.value = true;
@@ -427,8 +470,8 @@ const paletteItems = computed<PaletteItem[]>(() => {
       {
         id: "act-tmux-probe",
         category: "action",
-        title: "检测 / 恢复远端 tmux 会话",
-        subtitle: `在 ${cur.title} 上重新探测活跃 tmux 会话`,
+        title: t("app.palette.tmuxProbeTitle"),
+        subtitle: t("app.palette.tmuxProbeSub", { title: cur.title }),
         keywords: ["tmux", "attach", "restore"],
         run: () => {
           void probeTmuxForTab(cur.tabId, sid, true);
@@ -437,7 +480,7 @@ const paletteItems = computed<PaletteItem[]>(() => {
       {
         id: "act-split-right",
         category: "action",
-        title: "向右分屏（左右双窗格）",
+        title: t("app.palette.splitRightTitle"),
         shortcut: shortcutHints.splitRight.join("+"),
         keywords: ["split", "pane", "horizontal"],
         run: () => {
@@ -447,7 +490,7 @@ const paletteItems = computed<PaletteItem[]>(() => {
       {
         id: "act-split-down",
         category: "action",
-        title: "向下分屏（上下双窗格）",
+        title: t("app.palette.splitDownTitle"),
         shortcut: shortcutHints.splitDown.join("+"),
         keywords: ["split", "pane", "vertical"],
         run: () => {
@@ -562,7 +605,7 @@ useMobileLifecycle({
   onSessionDropped: (tab, reason) => {
     writeSystemLineToTab(
       tab.tabId,
-      `[TermPulse] 检测到连接已断开：${reason}（命令草稿已完整保留，点击重新连接将建立新会话）`,
+      t("app.mobileDropLog", { reason }),
     );
   },
   onResumeAfterLongBackground: async () => {
@@ -577,7 +620,7 @@ useMobileLifecycle({
     ) {
       return;
     }
-    const verified = await promptBiometricAuth("返回 TermPulse，请验证身份以继续使用凭据");
+    const verified = await promptBiometricAuth(t("app.biometricResumeReason"));
     if (!verified) {
       const locked = await vaultLock();
       hostsStore.setVaultStatus(locked);
@@ -729,10 +772,13 @@ function workspaceDisplayInfo(ws: WorkspaceGroup) {
       t.state === "verifying_host_key",
   );
   const state = focused?.state ?? (anyConnected ? "connected" : anyConnecting ? "connecting" : "disconnected");
-  const title = focused?.title ?? "会话";
+  const title = focused?.title ?? t("app.sessionFallbackTitle");
   const tooltip =
     panes.length > 1
-      ? `${panes.length} 个分屏窗格：${panes.map((p) => p.title).join(" | ")}`
+      ? t("app.splitTooltip", {
+          count: panes.length,
+          titles: panes.map((p) => p.title).join(" | "),
+        })
       : focused
         ? `${focused.username}@${focused.hostname}:${focused.port}`
         : title;
@@ -752,15 +798,15 @@ function workspaceDisplayInfo(ws: WorkspaceGroup) {
 function stateBadgeText(tab: SessionTab): string {
   switch (tab.state) {
     case "connecting":
-      return "连接中";
+      return t("state.connecting");
     case "verifying_host_key":
-      return "核对指纹";
+      return t("state.verifyingHostKey");
     case "authenticating":
-      return "认证中";
+      return t("state.authenticating");
     case "connected":
-      return tab.isReconnectSession ? "已连接 · 新会话" : "已连接";
+      return tab.isReconnectSession ? t("state.connectedNew") : t("state.connected");
     case "disconnected":
-      return "已断开";
+      return t("state.disconnected");
   }
 }
 
@@ -1027,9 +1073,9 @@ async function handleSeedDockerHosts() {
   if (!isTauriRuntime()) {
     return;
   }
-  const grp = await hostsStore.saveGroup("本地 Docker 测试环境");
+  const grp = await hostsStore.saveGroup(t("app.seed.group"));
   const cred = await hostsStore.saveCredential({
-    name: "Docker 测试密码 (testpass)",
+    name: t("app.seed.cred"),
     authType: "password",
     secretValue: "testpass",
   });
@@ -1042,33 +1088,33 @@ async function handleSeedDockerHosts() {
     credentialId: cred.id,
     historyEnabled: true,
     tags: ["docker", "sftp"],
-    notes: "本地主测试靶机：支持密码/密钥、SFTP 与空格路径",
+    notes: t("app.seed.devNotes"),
   });
   await hostsStore.saveHost({
     groupId: grp.id,
-    name: "nosftp-02 (禁用 SFTP)",
+    name: t("app.seed.nosftpName"),
     hostname: "127.0.0.1",
     port: 2222,
     username: "testuser",
     credentialId: cred.id,
     historyEnabled: true,
     tags: ["docker", "nosftp"],
-    notes: "验证 SFTP 禁用时文件面板降级且终端正常工作",
+    notes: t("app.seed.nosftpNotes"),
   });
   await hostsStore.saveHost({
     groupId: grp.id,
-    name: "mitm-03 (指纹轮换靶机)",
+    name: t("app.seed.mitmName"),
     hostname: "127.0.0.1",
     port: 2223,
     username: "testuser",
     credentialId: cred.id,
     historyEnabled: false,
     tags: ["docker", "mitm"],
-    notes: "验证 HostKey 变更时在发凭据前硬阻断",
+    notes: t("app.seed.mitmNotes"),
   });
   await hostsStore.saveHost({
     groupId: grp.id,
-    name: "internal-via-jump (经 dev-01 跳板)",
+    name: t("app.seed.jumpName"),
     hostname: "ssh-nosftp",
     port: 22,
     username: "testuser",
@@ -1076,7 +1122,7 @@ async function handleSeedDockerHosts() {
     jumpHostId: dev01.id,
     historyEnabled: true,
     tags: ["docker", "proxyjump"],
-    notes: "演示 ProxyJump：经 dev-01 隧道直达内网容器 ssh-nosftp:22（逐跳核验指纹）",
+    notes: t("app.seed.jumpNotes"),
   });
 }
 
@@ -1134,8 +1180,8 @@ function handleHostSaved(saved: HostConfig) {
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
           :aria-pressed="showSidebar"
-          :aria-label="showSidebar ? '隐藏侧边栏' : '显示侧边栏'"
-          :title="showSidebar ? '隐藏侧边栏' : '显示侧边栏'"
+          :aria-label="showSidebar ? t('app.topbar.hideSidebar') : t('app.topbar.showSidebar')"
+          :title="showSidebar ? t('app.topbar.hideSidebar') : t('app.topbar.showSidebar')"
           @click="showSidebar = !showSidebar"
         >
           <PanelLeft />
@@ -1165,7 +1211,7 @@ function handleHostSaved(saved: HostConfig) {
         >
           {{
             activeTab.envColor === "prod"
-              ? "生产环境"
+              ? t("env.prod")
               : HOST_ENV_COLOR_META[activeTab.envColor].shortLabel
           }}
         </span>
@@ -1185,50 +1231,50 @@ function handleHostSaved(saved: HostConfig) {
           class="btn btn-sm vault-pill"
           :title="
             hostsStore.vault.legacyKeyDetected
-              ? '检测到旧版自动回退保险库，点击设置主密码升级保护'
-              : '加密凭据保险库已锁定，点击解锁'
+              ? t('app.topbar.vaultLegacyTitle')
+              : t('app.topbar.vaultLockedTitle')
           "
           @click="vaultOpen = true"
         >
           <Lock :size="14" aria-hidden="true" />
-          <span>{{ hostsStore.vault.legacyKeyDetected ? "升级保险库" : "解锁保险库" }}</span>
+          <span>{{ hostsStore.vault.legacyKeyDetected ? t("app.topbar.vaultUpgrade") : t("app.topbar.vaultUnlock") }}</span>
         </button>
         <button
           v-if="updaterStore.hasUpdate"
           type="button"
           class="btn btn-sm update-pill"
-          :title="`发现新版本 v${updaterStore.targetVersion}，点击更新`"
+          :title="t('app.topbar.updateTitle', { version: updaterStore.targetVersion ?? '' })"
           @click="updaterStore.openModal()"
         >
           <CloudDownload :size="14" aria-hidden="true" />
-          <span>更新 v{{ updaterStore.targetVersion }}</span>
+          <span>{{ t("app.topbar.updateBtn", { version: updaterStore.targetVersion ?? "" }) }}</span>
         </button>
         <button
           type="button"
           class="btn btn-ghost btn-sm palette-trigger-btn"
-          :title="`快速切换主机与命令面板 (${shortcutHints.palette.join('+')})`"
+          :title="t('app.topbar.paletteTitle', { shortcut: shortcutHints.palette.join('+') })"
           @click="commandPaletteOpen = true"
         >
           <Search :size="14" aria-hidden="true" />
-          <span>快速跳转</span>
+          <span>{{ t("app.topbar.paletteBtn") }}</span>
           <kbd class="kbd">{{ shortcutHints.palette.join("") }}</kbd>
         </button>
         <button
           type="button"
           class="btn btn-ghost btn-sm"
-          :title="`快速连接 (${shortcutHints.newTab.join('+')})`"
+          :title="t('app.topbar.quickConnectTitle', { shortcut: shortcutHints.newTab.join('+') })"
           @click="quickConnectOpen = true"
         >
           <Zap />
-          <span>快速连接</span>
+          <span>{{ t("app.topbar.quickConnectBtn") }}</span>
         </button>
         <span class="topbar-sep" aria-hidden="true" />
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
           :aria-pressed="showCommandBar"
-          :aria-label="showCommandBar ? '收起命令栏' : '打开命令栏'"
-          :title="`${showCommandBar ? '收起命令栏' : '打开命令栏'} (${shortcutHints.commandBar.join('+')})`"
+          :aria-label="showCommandBar ? t('app.topbar.hideCmdBar') : t('app.topbar.showCmdBar')"
+          :title="`${showCommandBar ? t('app.topbar.hideCmdBar') : t('app.topbar.showCmdBar')} (${shortcutHints.commandBar.join('+')})`"
           @click="showCommandBar = !showCommandBar"
         >
           <Command />
@@ -1237,17 +1283,37 @@ function handleHostSaved(saved: HostConfig) {
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
           :aria-pressed="showFilePanel"
-          :aria-label="showFilePanel ? '收起文件面板' : '打开文件面板'"
-          :title="showFilePanel ? '收起文件面板' : '打开文件面板'"
+          :aria-label="showFilePanel ? t('app.topbar.hideFilePanel') : t('app.topbar.showFilePanel')"
+          :title="showFilePanel ? t('app.topbar.hideFilePanel') : t('app.topbar.showFilePanel')"
           @click="showFilePanel = !showFilePanel"
         >
           <PanelBottom />
         </button>
         <button
           type="button"
+          class="btn btn-ghost btn-sm lang-toggle-btn"
+          :aria-label="
+            t('app.topbar.switchLangTitle', {
+              current: locale === 'zh-CN' ? t('lang.zh-CN') : t('lang.en'),
+              next: locale === 'zh-CN' ? t('lang.en') : t('lang.zh-CN'),
+            })
+          "
+          :title="
+            t('app.topbar.switchLangTitle', {
+              current: locale === 'zh-CN' ? t('lang.zh-CN') : t('lang.en'),
+              next: locale === 'zh-CN' ? t('lang.en') : t('lang.zh-CN'),
+            })
+          "
+          @click="toggleQuickLocale()"
+        >
+          <Languages :size="14" aria-hidden="true" />
+          <span>{{ locale === "zh-CN" ? "中文" : "EN" }}</span>
+        </button>
+        <button
+          type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          :aria-label="isDarkAppearance ? '切换到浅色界面' : '切换到深色界面'"
-          :title="isDarkAppearance ? '切换到浅色界面' : '切换到深色界面'"
+          :aria-label="isDarkAppearance ? t('app.topbar.switchLight') : t('app.topbar.switchDark')"
+          :title="isDarkAppearance ? t('app.topbar.switchLight') : t('app.topbar.switchDark')"
           @click="toggleAppearance"
         >
           <Sun v-if="isDarkAppearance" />
@@ -1288,7 +1354,7 @@ function handleHostSaved(saved: HostConfig) {
           v-if="!isMobileLayout && sessions.workspaces.length > 0"
           class="tab-strip"
         >
-          <div class="tablist" role="tablist" aria-label="SSH 会话标签">
+          <div class="tablist" role="tablist" :aria-label="t('app.tabs.aria')">
             <div
               v-for="ws in sessions.workspaces"
               :key="ws.workspaceId"
@@ -1324,17 +1390,17 @@ function handleHostSaved(saved: HostConfig) {
                   class="badge tab-split-badge"
                   :class="{ 'badge-warn': workspaceDisplayInfo(ws).broadcastEnabled }"
                 >
-                  {{ workspaceDisplayInfo(ws).paneCount }} 窗格
+                  {{ t("app.tabs.panesCount", { count: workspaceDisplayInfo(ws).paneCount }) }}
                 </span>
               </button>
               <button
                 type="button"
                 class="tab-close"
-                :aria-label="`关闭 ${workspaceDisplayInfo(ws).title}`"
+                :aria-label="t('app.tabs.closeAria', { title: workspaceDisplayInfo(ws).title })"
                 :title="
                   workspaceDisplayInfo(ws).paneCount > 1
-                    ? '关闭此工作区的全部窗格'
-                    : `关闭 (${shortcutHints.closeTab.join('+')})`
+                    ? t('app.tabs.closeAllPanes')
+                    : t('app.tabs.closeSingle', { shortcut: shortcutHints.closeTab.join('+') })
                 "
                 @click="handleCloseWorkspace(ws.workspaceId)"
               >
@@ -1346,8 +1412,8 @@ function handleHostSaved(saved: HostConfig) {
           <button
             type="button"
             class="btn btn-ghost btn-icon btn-sm new-tab-btn"
-            aria-label="快速新建连接标签"
-            :title="`快速新建连接标签 (${shortcutHints.newTab.join('+')})`"
+            :aria-label="t('app.tabs.newTabAria')"
+            :title="t('app.tabs.newTabTitle', { shortcut: shortcutHints.newTab.join('+') })"
             @click="quickConnectOpen = true"
           >
             <Plus />
@@ -1360,19 +1426,19 @@ function handleHostSaved(saved: HostConfig) {
             <span
               v-if="activeTab.envColor === 'prod'"
               class="badge badge-pill badge-danger"
-              title="生产环境主机，请谨慎执行破坏性命令"
+              :title="t('app.tabs.prodTooltip')"
             >
-              生产环境
+              {{ t("env.prod") }}
             </span>
             <span
               v-if="activeTab.autoReconnect"
               class="badge badge-pill"
-              title="意外断线时按 2s → 4s → 8s 自动重连（最多 3 次）"
+              :title="t('app.tabs.autoReconnectTitle')"
             >
-              自动重连
+              {{ t("app.tabs.autoReconnect") }}
             </span>
             <span v-if="activeTab.isAlternateScreen" class="badge badge-pill badge-accent">
-              全屏程序
+              {{ t("app.tabs.fullscreenApp") }}
             </span>
 
             <span class="meta-sep" aria-hidden="true" />
@@ -1380,8 +1446,8 @@ function handleHostSaved(saved: HostConfig) {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              :title="`向右分屏 (${shortcutHints.splitRight.join('+')})`"
-              aria-label="向右分屏"
+              :title="t('app.tabs.splitRightTitle', { shortcut: shortcutHints.splitRight.join('+') })"
+              :aria-label="t('split.splitRight')"
               :disabled="activeWorkspacePaneCount >= MAX_PANES_PER_WORKSPACE"
               @click="splitClonePane(activeTab, 'horizontal')"
             >
@@ -1390,8 +1456,8 @@ function handleHostSaved(saved: HostConfig) {
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              :title="`向下分屏 (${shortcutHints.splitDown.join('+')})`"
-              aria-label="向下分屏"
+              :title="t('app.tabs.splitDownTitle', { shortcut: shortcutHints.splitDown.join('+') })"
+              :aria-label="t('split.splitDown')"
               :disabled="activeWorkspacePaneCount >= MAX_PANES_PER_WORKSPACE"
               @click="splitClonePane(activeTab, 'vertical')"
             >
@@ -1403,11 +1469,11 @@ function handleHostSaved(saved: HostConfig) {
               class="btn btn-sm broadcast-toggle"
               :class="activeWorkspace?.broadcastEnabled ? 'is-on' : 'btn-ghost'"
               :aria-pressed="Boolean(activeWorkspace?.broadcastEnabled)"
-              :title="`切换广播输入 (${shortcutHints.broadcast.join('+')})`"
+              :title="t('app.tabs.broadcastTitle', { shortcut: shortcutHints.broadcast.join('+') })"
               @click="sessions.toggleBroadcast()"
             >
               <Radio :size="14" aria-hidden="true" />
-              <span>{{ activeWorkspace?.broadcastEnabled ? "广播中" : "广播" }}</span>
+              <span>{{ activeWorkspace?.broadcastEnabled ? t("app.tabs.broadcastOn") : t("app.tabs.broadcastOff") }}</span>
             </button>
 
             <button
@@ -1417,18 +1483,18 @@ function handleHostSaved(saved: HostConfig) {
               @click="handleReconnectTab(activeTab)"
             >
               <RotateCw />
-              重新连接
+              {{ t("common.reconnect") }}
             </button>
             <template v-else-if="activeTab.state === 'connected'">
               <button
                 type="button"
                 class="btn btn-ghost btn-sm pf-trigger-btn"
                 :class="{ 'has-active': activeForwardCount > 0 }"
-                title="管理当前会话的 SSH 端口转发（-L / -R / -D）"
+                :title="t('app.tabs.forwardsTitle')"
                 @click="openPortForwardsForActiveSession()"
               >
                 <Cable />
-                <span>端口转发</span>
+                <span>{{ t("app.tabs.forwardsBtn") }}</span>
                 <span
                   v-if="activeForwardCount > 0"
                   class="badge badge-success badge-pill pf-count-badge"
@@ -1439,11 +1505,11 @@ function handleHostSaved(saved: HostConfig) {
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
-                :title="`在终端中搜索 (${shortcutHints.search.join('+')})`"
+                :title="t('app.tabs.searchTitle', { shortcut: shortcutHints.search.join('+') })"
                 @click="openSearchInActiveTerminal()"
               >
                 <Search />
-                搜索
+                {{ t("common.search") }}
               </button>
             </template>
           </div>
@@ -1467,9 +1533,9 @@ function handleHostSaved(saved: HostConfig) {
             <div class="welcome-mark" aria-hidden="true">
               <FolderTree :stroke-width="1.75" />
             </div>
-            <h1 class="welcome-title">远程文件管理</h1>
+            <h1 class="welcome-title">{{ t("app.welcome.mobileFilesTitle") }}</h1>
             <p class="welcome-lead">
-              请先连接一台服务器，连接成功后即可在此浏览、编辑与传输远程 SFTP 文件。
+              {{ t("app.welcome.mobileFilesLead") }}
             </p>
             <div class="welcome-actions">
               <button
@@ -1479,8 +1545,8 @@ function handleHostSaved(saved: HostConfig) {
               >
                 <span class="action-icon"><ServerCog /></span>
                 <span class="action-text">
-                  <span class="action-title">前往主机列表</span>
-                  <span class="action-desc">选择已保存的服务器建立连接</span>
+                  <span class="action-title">{{ t("app.welcome.goHostsTitle") }}</span>
+                  <span class="action-desc">{{ t("app.welcome.goHostsDesc") }}</span>
                 </span>
               </button>
               <button
@@ -1490,8 +1556,8 @@ function handleHostSaved(saved: HostConfig) {
               >
                 <span class="action-icon"><Zap /></span>
                 <span class="action-text">
-                  <span class="action-title">快速临时连接</span>
-                  <span class="action-desc">输入地址与账号立即打开 SSH &amp; SFTP</span>
+                  <span class="action-title">{{ t("app.welcome.mobileQuickTitle") }}</span>
+                  <span class="action-desc">{{ t("app.welcome.mobileQuickDesc") }}</span>
                 </span>
               </button>
             </div>
@@ -1501,9 +1567,9 @@ function handleHostSaved(saved: HostConfig) {
             <div class="welcome-mark" aria-hidden="true">
               <SquareTerminal :stroke-width="1.75" />
             </div>
-            <h1 class="welcome-title">欢迎使用 TermPulse</h1>
+            <h1 class="welcome-title">{{ t("app.welcome.title") }}</h1>
             <p class="welcome-lead">
-              从左侧主机列表选择服务器建立会话，或者直接发起一次快速连接。
+              {{ t("app.welcome.lead") }}
             </p>
 
             <div class="welcome-actions">
@@ -1514,8 +1580,8 @@ function handleHostSaved(saved: HostConfig) {
               >
                 <span class="action-icon"><Zap /></span>
                 <span class="action-text">
-                  <span class="action-title">快速连接</span>
-                  <span class="action-desc">输入地址即可打开临时会话</span>
+                  <span class="action-title">{{ t("app.welcome.quickTitle") }}</span>
+                  <span class="action-desc">{{ t("app.welcome.quickDesc") }}</span>
                 </span>
                 <span class="action-kbd">
                   <kbd v-for="k in shortcutHints.newTab" :key="k" class="kbd">{{ k }}</kbd>
@@ -1528,8 +1594,8 @@ function handleHostSaved(saved: HostConfig) {
               >
                 <span class="action-icon"><ServerCog /></span>
                 <span class="action-text">
-                  <span class="action-title">新建主机</span>
-                  <span class="action-desc">保存主机、凭据与跳板机配置</span>
+                  <span class="action-title">{{ t("app.welcome.newHostTitle") }}</span>
+                  <span class="action-desc">{{ t("app.welcome.newHostDesc") }}</span>
                 </span>
               </button>
               <button
@@ -1539,34 +1605,34 @@ function handleHostSaved(saved: HostConfig) {
               >
                 <span class="action-icon"><FileDown /></span>
                 <span class="action-text">
-                  <span class="action-title">导入配置</span>
-                  <span class="action-desc">从 ~/.ssh/config 批量导入主机</span>
+                  <span class="action-title">{{ t("app.welcome.importTitle") }}</span>
+                  <span class="action-desc">{{ t("app.welcome.importDesc") }}</span>
                 </span>
               </button>
             </div>
 
-            <ul class="feature-list" aria-label="功能特性">
-              <li><ShieldCheck /> 主机密钥指纹校验</li>
-              <li><Sparkles /> 三源智能命令补全</li>
-              <li><FolderTree /> 双通道 SFTP 文件管理</li>
-              <li><Waypoints /> ProxyJump 跳板机</li>
+            <ul class="feature-list" :aria-label="t('app.welcome.featuresAria')">
+              <li><ShieldCheck /> {{ t("app.welcome.featHostKey") }}</li>
+              <li><Sparkles /> {{ t("app.welcome.featCompletion") }}</li>
+              <li><FolderTree /> {{ t("app.welcome.featSftp") }}</li>
+              <li><Waypoints /> {{ t("app.welcome.featJump") }}</li>
             </ul>
 
             <dl class="shortcut-list">
               <div>
-                <dt>命令栏</dt>
+                <dt>{{ t("app.welcome.kbdCmdBar") }}</dt>
                 <dd><kbd v-for="k in shortcutHints.commandBar" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
               <div>
-                <dt>向右分屏</dt>
+                <dt>{{ t("app.welcome.kbdSplitRight") }}</dt>
                 <dd><kbd v-for="k in shortcutHints.splitRight" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
               <div>
-                <dt>切换标签</dt>
+                <dt>{{ t("app.welcome.kbdSwitchTab") }}</dt>
                 <dd><kbd v-for="k in shortcutHints.switchTab" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
               <div>
-                <dt>关闭窗格</dt>
+                <dt>{{ t("app.welcome.kbdClosePane") }}</dt>
                 <dd><kbd v-for="k in shortcutHints.closeTab" :key="k" class="kbd">{{ k }}</kbd></dd>
               </div>
             </dl>
@@ -1621,12 +1687,12 @@ function handleHostSaved(saved: HostConfig) {
             role="status"
           >
             <div class="mobile-reconnect-text">
-              <strong>连接已断开</strong>
+              <strong>{{ t("app.mobileReconnect.title") }}</strong>
               <span>
                 {{
                   activeTab.draft.trim()
-                    ? "命令草稿已保留，重连后不会自动发送"
-                    : "点击重连将建立新会话"
+                    ? t("app.mobileReconnect.withDraft")
+                    : t("app.mobileReconnect.noDraft")
                 }}
               </span>
             </div>
@@ -1636,7 +1702,7 @@ function handleHostSaved(saved: HostConfig) {
               @click="handleReconnectTab(activeTab)"
             >
               <RotateCw aria-hidden="true" />
-              重新连接（新会话）
+              {{ t("app.mobileReconnect.btn") }}
             </button>
           </div>
 
@@ -1682,8 +1748,8 @@ function handleHostSaved(saved: HostConfig) {
               :class="{ dragging: isResizingFilePanel }"
               role="separator"
               aria-orientation="horizontal"
-              aria-label="上下拖动调整远程文件面板高度"
-              title="上下拖动调整远程文件面板高度（双击放大/还原）"
+              :aria-label="t('app.fileSplitter.aria')"
+              :title="t('app.fileSplitter.title')"
               @pointerdown.prevent="startResizeFilePanel"
               @dblclick="filePanelMaximized = !filePanelMaximized"
             >
@@ -1871,13 +1937,13 @@ function handleHostSaved(saved: HostConfig) {
           <CircleAlert />
         </div>
         <div class="modal-heading">
-          <h1 id="exit-guard-title" class="modal-title">确认退出 TermPulse？</h1>
-          <p class="modal-subtitle">当前仍有活动连接或传输任务</p>
+          <h1 id="exit-guard-title" class="modal-title">{{ t("app.exitGuard.title") }}</h1>
+          <p class="modal-subtitle">{{ t("app.exitGuard.subtitle") }}</p>
         </div>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm modal-close"
-          aria-label="取消退出"
+          :aria-label="t('app.exitGuard.cancelAria')"
           @click="closeConfirmDialogRef?.close()"
         >
           <X />
@@ -1885,11 +1951,11 @@ function handleHostSaved(saved: HostConfig) {
       </header>
       <div class="modal-body">
         <p class="exit-guard-text">
-          检测到
-          <strong v-if="connectedSessionCount > 0">{{ connectedSessionCount }} 个已连接的 SSH 会话</strong>
-          <template v-if="connectedSessionCount > 0 && activeTransferCount > 0">和 </template>
-          <strong v-if="activeTransferCount > 0">{{ activeTransferCount }} 个进行中的 SFTP 传输</strong>
-          。退出将断开所有会话并中止未完成传输。
+          {{ t("app.exitGuard.prefix") }}
+          <strong v-if="connectedSessionCount > 0">{{ t("app.exitGuard.sessionsPart", { count: connectedSessionCount }) }}</strong>
+          <template v-if="connectedSessionCount > 0 && activeTransferCount > 0">{{ t("app.exitGuard.and") }}</template>
+          <strong v-if="activeTransferCount > 0">{{ t("app.exitGuard.transfersPart", { count: activeTransferCount }) }}</strong>
+          {{ t("app.exitGuard.suffix") }}
         </p>
       </div>
       <div class="modal-actions">
@@ -1899,14 +1965,14 @@ function handleHostSaved(saved: HostConfig) {
           autofocus
           @click="closeConfirmDialogRef?.close()"
         >
-          留在这里
+          {{ t("app.exitGuard.stay") }}
         </button>
         <button
           type="button"
           class="btn btn-danger"
           @click="void confirmAndExitWindow()"
         >
-          断开并退出
+          {{ t("app.exitGuard.confirm") }}
         </button>
       </div>
     </dialog>

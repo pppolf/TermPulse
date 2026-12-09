@@ -7,6 +7,7 @@ import {
   completionListHistory,
 } from "@/api/completion";
 import { isTauriRuntime } from "@/api/health";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import type { HistoryEntry } from "@/types/host";
 
@@ -21,6 +22,7 @@ const emit = defineEmits<{
   useCommand: [command: string];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const activeTab = ref<"snippets" | "history">("snippets");
@@ -79,7 +81,7 @@ function handleClose() {
 async function handleSaveSnippet() {
   errorMsg.value = null;
   if (!title.value.trim() || !command.value.trim()) {
-    errorMsg.value = "请填写收藏名称和命令内容。";
+    errorMsg.value = t("snips.errRequired");
     return;
   }
   await hostsStore.saveSnippet({
@@ -122,14 +124,14 @@ function pickCommand(cmd: string) {
         <Star />
       </div>
       <div class="modal-heading">
-        <h1 id="sh-title" class="modal-title">收藏片段与命令历史</h1>
-        <p class="modal-subtitle">常用命令模板与命令栏历史，一键填入命令栏草稿</p>
+        <h1 id="sh-title" class="modal-title">{{ t("snips.title") }}</h1>
+        <p class="modal-subtitle">{{ t("snips.subtitle") }}</p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -137,7 +139,7 @@ function pickCommand(cmd: string) {
     </header>
 
     <div class="tabbar">
-      <div class="segmented" role="tablist" aria-label="收藏与历史切换">
+      <div class="segmented" role="tablist" :aria-label="t('snips.tabsAria')">
         <button
           type="button"
           role="tab"
@@ -146,7 +148,7 @@ function pickCommand(cmd: string) {
           @click="activeTab = 'snippets'"
         >
           <Star aria-hidden="true" />
-          收藏片段
+          {{ t("snips.tabSnippets") }}
           <span class="tab-count">{{ hostsStore.snippets.length }}</span>
         </button>
         <button
@@ -157,7 +159,7 @@ function pickCommand(cmd: string) {
           @click="activeTab = 'history'; loadHistory()"
         >
           <History aria-hidden="true" />
-          命令栏历史
+          {{ t("snips.tabHistory") }}
           <span class="tab-count">{{ historyItems.length }}</span>
         </button>
       </div>
@@ -166,30 +168,30 @@ function pickCommand(cmd: string) {
     <div class="modal-body">
       <section v-if="activeTab === 'snippets'" class="panel" role="tabpanel">
         <form class="snip-form" @submit.prevent="handleSaveSnippet">
-          <h2 class="section-title">新建收藏</h2>
+          <h2 class="section-title">{{ t("snips.newTitle") }}</h2>
           <div class="row">
             <div class="field">
-              <label for="sn-title">名称 *</label>
+              <label for="sn-title">{{ t("snips.nameLabel") }}</label>
               <input
                 id="sn-title"
                 v-model="title"
                 type="text"
                 required
-                placeholder="例如 追踪容器日志"
+                :placeholder="t('snips.namePlaceholder')"
               />
             </div>
             <div class="field">
-              <label for="sn-scope">作用域</label>
+              <label for="sn-scope">{{ t("snips.scopeLabel") }}</label>
               <select id="sn-scope" v-model="scopeType">
-                <option value="global">全局（所有主机可用）</option>
+                <option value="global">{{ t("snips.scopeGlobal") }}</option>
                 <option value="host" :disabled="!props.activeHostId">
-                  仅当前主机
+                  {{ t("snips.scopeHost") }}
                 </option>
               </select>
             </div>
           </div>
           <div class="field">
-            <label for="sn-cmd">命令模板 *</label>
+            <label for="sn-cmd">{{ t("snips.cmdLabel") }}</label>
             <div class="input-group">
               <input
                 id="sn-cmd"
@@ -204,10 +206,12 @@ function pickCommand(cmd: string) {
               />
               <button type="submit" class="btn btn-primary">
                 <Plus aria-hidden="true" />
-                添加到收藏
+                {{ t("snips.addBtn") }}
               </button>
             </div>
-            <p class="field-hint">支持 <code v-pre>{{占位符}}</code>，填入后可自动选中并跳转到下一个占位符。</p>
+            <p class="field-hint">
+              {{ t("snips.placeholderHintBefore") }} <code>{{ t("snips.placeholderToken") }}</code> {{ t("snips.placeholderHintAfter") }}
+            </p>
           </div>
           <p v-if="errorMsg" class="err-msg" role="alert">
             <CircleAlert :size="14" aria-hidden="true" />
@@ -223,7 +227,7 @@ function pickCommand(cmd: string) {
                 <span
                   class="badge"
                   :class="{ 'badge-accent': sn.scopeType === 'host' }"
-                >{{ sn.scopeType === "host" ? "当前主机" : "全局" }}</span>
+                >{{ sn.scopeType === "host" ? t("snips.badgeHost") : t("snips.badgeGlobal") }}</span>
               </div>
               <code class="cmd">{{ sn.command }}</code>
             </div>
@@ -231,8 +235,8 @@ function pickCommand(cmd: string) {
               <button
                 type="button"
                 class="btn btn-ghost btn-icon btn-sm"
-                title="填入草稿"
-                aria-label="填入草稿"
+                :title="t('snips.insertDraft')"
+                :aria-label="t('snips.insertDraft')"
                 @click="pickCommand(sn.command)"
               >
                 <CornerDownLeft />
@@ -240,8 +244,8 @@ function pickCommand(cmd: string) {
               <button
                 type="button"
                 class="btn btn-danger-ghost btn-icon btn-sm"
-                title="删除"
-                aria-label="删除"
+                :title="t('common.delete')"
+                :aria-label="t('common.delete')"
                 @click="hostsStore.removeSnippet(sn.id)"
               >
                 <Trash2 />
@@ -251,7 +255,7 @@ function pickCommand(cmd: string) {
         </ul>
         <div v-else class="empty-state">
           <div class="empty-icon"><Star aria-hidden="true" /></div>
-          <p>暂无收藏片段。可用 &#123;&#123;var&#125;&#125; 定义常用命令模板。</p>
+          <p>{{ t("snips.emptySnippets") }}</p>
         </div>
       </section>
 
@@ -264,7 +268,7 @@ function pickCommand(cmd: string) {
               type="checkbox"
               :disabled="!props.activeHostId"
             />
-            <label for="hist-only-active">仅看当前主机</label>
+            <label for="hist-only-active">{{ t("snips.filterActiveHost") }}</label>
           </div>
           <button
             type="button"
@@ -273,7 +277,7 @@ function pickCommand(cmd: string) {
             @click="handleClearHistory"
           >
             <Trash2 aria-hidden="true" />
-            清空{{ filterActiveHostOnly ? "当前主机" : "全部" }}历史
+            {{ filterActiveHostOnly ? t("snips.clearHostHistory") : t("snips.clearAllHistory") }}
           </button>
         </div>
 
@@ -282,15 +286,15 @@ function pickCommand(cmd: string) {
             <div class="card-info">
               <code class="cmd">{{ item.command }}</code>
               <span class="meta">
-                {{ item.username }} · 使用 <span class="num">{{ item.useCount }}</span> 次
+                {{ t("snips.usedCount", { user: item.username, count: item.useCount }) }}
               </span>
             </div>
             <div class="card-ops">
               <button
                 type="button"
                 class="btn btn-ghost btn-icon btn-sm"
-                title="填入草稿"
-                aria-label="填入草稿"
+                :title="t('snips.insertDraft')"
+                :aria-label="t('snips.insertDraft')"
                 @click="pickCommand(item.command)"
               >
                 <CornerDownLeft />
@@ -298,8 +302,8 @@ function pickCommand(cmd: string) {
               <button
                 type="button"
                 class="btn btn-danger-ghost btn-icon btn-sm"
-                title="删除"
-                aria-label="删除"
+                :title="t('common.delete')"
+                :aria-label="t('common.delete')"
                 @click="handleDeleteHistory(item.id)"
               >
                 <Trash2 />
@@ -310,14 +314,14 @@ function pickCommand(cmd: string) {
         <div v-else class="empty-state">
           <div class="empty-icon"><History aria-hidden="true" /></div>
           <p>
-            暂无历史记录。请在主机编辑页开启“命令栏历史记录”（原始终端按键与密码永远不会被记录）。
+            {{ t("snips.emptyHistory") }}
           </p>
         </div>
       </section>
 
       <footer class="actions">
         <button type="button" class="btn" @click="emit('close')">
-          关闭
+          {{ t("common.close") }}
         </button>
       </footer>
     </div>

@@ -9,7 +9,10 @@ import {
   TriangleAlert,
   X,
 } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { HostKeyChallenge, HostKeyDecision } from "@/types/session";
+
+const { t } = useI18n();
 
 export interface PendingHostKeyPrompt {
   challengeId: string;
@@ -91,8 +94,8 @@ function handleClose() {
           <h1 id="hostkey-dialog-title" class="modal-title">
             {{
               prompt.challenge.status === "changed"
-                ? "服务器主机密钥发生变化"
-                : "核对服务器主机密钥指纹"
+                ? t("hostKey.changedTitle")
+                : t("hostKey.firstTitle")
             }}
           </h1>
           <p class="modal-subtitle hk-sub">
@@ -100,7 +103,7 @@ function handleClose() {
               class="badge badge-pill"
               :class="prompt.challenge.status === 'changed' ? 'badge-danger' : 'badge-accent'"
             >
-              {{ prompt.challenge.status === "changed" ? "高危警告 · 指纹已变更" : "首次连接校验" }}
+              {{ prompt.challenge.status === "changed" ? t("hostKey.changedBadge") : t("hostKey.firstBadge") }}
             </span>
             <code class="hk-target">{{ prompt.challenge.hostname }}:{{ prompt.challenge.port }}</code>
           </p>
@@ -111,8 +114,8 @@ function handleClose() {
           form="hostkey-decision-form"
           value="reject"
           class="btn btn-ghost btn-icon btn-sm modal-close"
-          title="拒绝并断开"
-          aria-label="拒绝并断开"
+          :title="t('hostKey.rejectTitle')"
+          :aria-label="t('hostKey.rejectTitle')"
         >
           <X />
         </button>
@@ -122,32 +125,32 @@ function handleClose() {
         <p v-if="prompt.challenge.status === 'changed'" class="callout callout-danger" role="alert">
           <ShieldAlert aria-hidden="true" />
           <span>
-            目标主机密钥与之前保存的记录不一致，可能存在中间人攻击或服务器重装。在向管理员核实新指纹之前，请勿继续发送凭据。
+            {{ t("hostKey.changedWarn") }}
           </span>
         </p>
         <p v-else class="callout callout-info">
           <Info aria-hidden="true" />
-          <span>客户端尚未记录该主机的身份。请核对以下 SHA256 指纹无误后再进入认证。</span>
+          <span>{{ t("hostKey.firstInfo") }}</span>
         </p>
 
         <dl class="meta-list meta-grid">
           <div class="meta-item">
-            <dt>目标地址</dt>
+            <dt>{{ t("hostKey.targetAddr") }}</dt>
             <dd class="mono-val">{{ prompt.challenge.hostname }}:{{ prompt.challenge.port }}</dd>
           </div>
           <div class="meta-item">
-            <dt>密钥类型</dt>
+            <dt>{{ t("hostKey.keyType") }}</dt>
             <dd class="mono-val">{{ prompt.challenge.keyType }}</dd>
           </div>
         </dl>
 
         <dl class="meta-list">
           <div v-if="prompt.challenge.oldFingerprint" class="fp-item">
-            <dt>旧指纹（已保存）</dt>
+            <dt>{{ t("hostKey.oldFp") }}</dt>
             <dd class="fp-block old-fp">{{ prompt.challenge.oldFingerprint }}</dd>
           </div>
           <div class="fp-item">
-            <dt>{{ prompt.challenge.status === "changed" ? "新指纹（本次收到）" : "SHA256 指纹" }}</dt>
+            <dt>{{ prompt.challenge.status === "changed" ? t("hostKey.newFpChanged") : t("hostKey.sha256Fp") }}</dt>
             <dd class="fp-block new-fp">{{ prompt.challenge.newFingerprint }}</dd>
           </div>
         </dl>
@@ -156,10 +159,10 @@ function handleClose() {
       <form id="hostkey-decision-form" method="dialog" class="modal-actions">
         <button type="submit" value="reject" class="btn btn-safe" autofocus>
           <ShieldX />
-          拒绝并断开
+          {{ t("hostKey.rejectBtn") }}
         </button>
         <button type="submit" value="accept_once" class="btn btn-ghost">
-          仅本次信任
+          {{ t("hostKey.acceptOnceBtn") }}
         </button>
         <button
           type="submit"
@@ -169,7 +172,7 @@ function handleClose() {
         >
           <TriangleAlert v-if="prompt.challenge.status === 'changed'" />
           <ShieldCheck v-else />
-          {{ prompt.challenge.status === "changed" ? "确认覆盖并连接" : "信任并保存指纹" }}
+          {{ prompt.challenge.status === "changed" ? t("hostKey.overwriteBtn") : t("hostKey.trustAndSaveBtn") }}
         </button>
       </form>
     </template>

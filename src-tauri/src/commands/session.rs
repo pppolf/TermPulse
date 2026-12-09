@@ -699,7 +699,7 @@ pub async fn session_probe(
     let Some(managed) = managed else {
         return Ok(SessionProbeResult {
             alive: false,
-            reason: Some("会话已关闭或已被系统回收".into()),
+            reason: Some("Session was closed or reclaimed by the system".into()),
         });
     };
 
@@ -712,7 +712,7 @@ pub async fn session_probe(
         }
         return Ok(SessionProbeResult {
             alive: false,
-            reason: Some("网络切换或后台休眠导致 SSH 连接中断".into()),
+            reason: Some("SSH connection lost due to network change or background sleep".into()),
         });
     }
     Ok(SessionProbeResult {

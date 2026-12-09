@@ -25,6 +25,7 @@ import { isTauriRuntime } from "@/api/health";
 import { parseProxyConfig } from "@/api/forwards";
 import { readLocalKeyFile } from "@/api/hosts";
 import { formatIpcError, parsePort } from "@/api/session";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import type {
   CredentialAuthType,
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   openCredentials: [];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 
@@ -111,11 +113,13 @@ const existingBoundCred = computed(() =>
 function credentialTypeLabel(authType: CredentialAuthType): string {
   switch (authType) {
     case "private_key":
-      return "私钥";
+      return t("auth.privateKey");
     case "agent":
-      return "SSH Agent";
+      return t("auth.agent");
+    case "keyboard_interactive":
+      return t("auth.kbdInteractive");
     default:
-      return "密码";
+      return t("auth.password");
   }
 }
 
@@ -228,7 +232,7 @@ function handleDialogClose() {
 
 async function handlePickKeyFile() {
   if (!isTauriRuntime()) {
-    errorText.value = "请在桌面端使用本地私钥文件选择功能。";
+    errorText.value = t("auth.desktopKeyPickerOnly");
     return;
   }
   errorText.value = null;
@@ -273,7 +277,7 @@ async function resolveCredentialIdForSave(
       return existingAgent.id;
     }
     const created = await hostsStore.saveCredential({
-      name: "本机 SSH Agent",
+      name: t("auth.localAgent"),
       authType: "agent",
       secretValue: null,
       passphrase: null,
@@ -312,7 +316,7 @@ async function resolveCredentialIdForSave(
         : null;
     const savedCred = await hostsStore.saveCredential({
       id: updateId,
-      name: updateId ? bound!.name : `${credLabel} 私钥`,
+      name: updateId ? bound!.name : t("hostEditor.keySuffix", { label: credLabel }),
       authType: "private_key",
       secretValue: inlinePrivateKeyPem.value,
       passphrase: inlinePassphrase.value || null,
@@ -322,7 +326,7 @@ async function resolveCredentialIdForSave(
   if (bound && bound.authType === "private_key") {
     return bound.id;
   }
-  throw new Error("请粘贴或从文件导入私钥 PEM，或切换为其他认证方式。");
+  throw new Error(t("hostEditor.errNeedKey"));
 }
 
 async function handleSave() {
@@ -333,11 +337,11 @@ async function handleSave() {
   const cleanUser = username.value.trim();
 
   if (!cleanName || !cleanHost || !cleanUser) {
-    errorText.value = "名称、主机地址与用户名均为必填项。";
+    errorText.value = t("hostEditor.errRequiredFields");
     return;
   }
   if (port === null) {
-    errorText.value = "端口必须是 1 到 65535 之间的整数。";
+    errorText.value = t("hostEditor.errInvalidPort");
     return;
   }
   const ka = Number.parseInt(keepaliveSec.value, 10);
@@ -351,11 +355,11 @@ async function handleSave() {
     const cleanProxyHost = proxyHost.value.trim();
     const proxyPort = parsePort(proxyPortText.value);
     if (!cleanProxyHost) {
-      errorText.value = "启用代理时，代理服务器地址不能为空。";
+      errorText.value = t("hostEditor.errProxyHostRequired");
       return;
     }
     if (proxyPort === null) {
-      errorText.value = "代理端口必须是 1 到 65535 之间的整数。";
+      errorText.value = t("hostEditor.errProxyPortInvalid");
       return;
     }
     proxyJson = JSON.stringify({
@@ -422,20 +426,20 @@ async function handleSave() {
       </div>
       <div class="modal-heading">
         <h1 id="host-editor-title" class="modal-title">
-          {{ props.editingHost ? "编辑主机配置" : "新建主机配置" }}
+          {{ props.editingHost ? t("hostEditor.editTitle") : t("hostEditor.newTitle") }}
         </h1>
         <p class="modal-subtitle">
           <template v-if="props.editingHost">
             <span class="mono-inline">{{ props.editingHost.username }}@{{ props.editingHost.hostname }}:{{ props.editingHost.port }}</span>
           </template>
-          <template v-else>保存常用服务器，之后可在左侧列表一键连接</template>
+          <template v-else>{{ t("hostEditor.newSubtitle") }}</template>
         </p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -444,11 +448,11 @@ async function handleSave() {
 
     <form class="modal-form" @submit.prevent="handleSave">
       <section class="form-section" aria-labelledby="he-sec-basic">
-        <h2 id="he-sec-basic" class="section-title">基本信息</h2>
+        <h2 id="he-sec-basic" class="section-title">{{ t("hostEditor.secBasic") }}</h2>
 
         <div class="grid-two">
           <div class="field">
-            <label for="he-name">显示名称 <span class="req" aria-hidden="true">*</span></label>
+            <label for="he-name">{{ t("hostEditor.displayName") }} <span class="req" aria-hidden="true">*</span></label>
             <input
               id="he-name"
               v-model="name"
@@ -456,14 +460,14 @@ async function handleSave() {
               type="text"
               required
               autofocus
-              placeholder="例如 dev-01"
+              :placeholder="t('hostEditor.displayNamePlaceholder')"
             />
           </div>
 
           <div class="field">
-            <label for="he-group">所属分组</label>
+            <label for="he-group">{{ t("hostEditor.group") }}</label>
             <select id="he-group" v-model="groupId" name="group_id">
-              <option value="">未分组</option>
+              <option value="">{{ t("sidebar.ungrouped") }}</option>
               <option v-for="g in hostsStore.groups" :key="g.id" :value="g.id">
                 {{ g.name }}
               </option>
@@ -473,7 +477,7 @@ async function handleSave() {
 
         <div class="grid-host">
           <div class="field">
-            <label for="he-hostname">主机地址 / IP <span class="req" aria-hidden="true">*</span></label>
+            <label for="he-hostname">{{ t("hostEditor.hostname") }} <span class="req" aria-hidden="true">*</span></label>
             <input
               id="he-hostname"
               v-model="hostname"
@@ -489,7 +493,7 @@ async function handleSave() {
           </div>
 
           <div class="field">
-            <label for="he-port">端口 <span class="req" aria-hidden="true">*</span></label>
+            <label for="he-port">{{ t("hostEditor.port") }} <span class="req" aria-hidden="true">*</span></label>
             <input
               id="he-port"
               v-model="portText"
@@ -503,7 +507,7 @@ async function handleSave() {
           </div>
 
           <div class="field">
-            <label for="he-user">用户名 <span class="req" aria-hidden="true">*</span></label>
+            <label for="he-user">{{ t("hostEditor.username") }} <span class="req" aria-hidden="true">*</span></label>
             <input
               id="he-user"
               v-model="username"
@@ -521,7 +525,7 @@ async function handleSave() {
 
       <!-- Inline authentication section -->
       <fieldset class="form-section auth-fieldset">
-        <legend class="section-title">认证方式</legend>
+        <legend class="section-title">{{ t("hostEditor.secAuth") }}</legend>
         <div class="segmented segmented-block auth-segmented" role="radiogroup">
           <input
             id="he-auth-pwd"
@@ -530,7 +534,7 @@ async function handleSave() {
             name="host_auth_mode"
             value="password"
           />
-          <label for="he-auth-pwd"><Lock /> 密码</label>
+          <label for="he-auth-pwd"><Lock /> {{ t("auth.password") }}</label>
 
           <input
             id="he-auth-key"
@@ -539,7 +543,7 @@ async function handleSave() {
             name="host_auth_mode"
             value="private_key"
           />
-          <label for="he-auth-key"><KeyRound /> 私钥</label>
+          <label for="he-auth-key"><KeyRound /> {{ t("auth.privateKey") }}</label>
 
           <input
             id="he-auth-agent"
@@ -548,7 +552,7 @@ async function handleSave() {
             name="host_auth_mode"
             value="agent"
           />
-          <label for="he-auth-agent"><Bot /> SSH Agent</label>
+          <label for="he-auth-agent"><Bot /> {{ t("auth.agent") }}</label>
 
           <input
             id="he-auth-saved"
@@ -557,7 +561,7 @@ async function handleSave() {
             name="host_auth_mode"
             value="saved"
           />
-          <label for="he-auth-saved"><Vault /> 复用凭据库</label>
+          <label for="he-auth-saved"><Vault /> {{ t("hostEditor.modeSaved") }}</label>
 
           <input
             id="he-auth-ask"
@@ -566,23 +570,23 @@ async function handleSave() {
             name="host_auth_mode"
             value="ask"
           />
-          <label for="he-auth-ask"><Keyboard /> 连接时输入</label>
+          <label for="he-auth-ask"><Keyboard /> {{ t("hostEditor.modeAsk") }}</label>
         </div>
         <p class="field-hint secure-hint">
           <ShieldCheck aria-hidden="true" />
-          密码 / 私钥加密存于系统安全存储，不写入 SQLite。
+          {{ t("hostEditor.secureHint") }}
         </p>
 
         <div class="auth-panel">
           <div v-if="authMode === 'password'" class="field">
             <label for="he-password">
-              登录密码
+              {{ t("authPrompt.passwordLabel") }}
               <span
                 v-if="existingBoundCred?.authType === 'password'"
                 class="badge badge-success badge-pill"
               >
                 <CircleCheck aria-hidden="true" />
-                已保存密码
+                {{ t("hostEditor.passwordSavedBadge") }}
               </span>
             </label>
             <div class="input-group">
@@ -594,15 +598,15 @@ async function handleSave() {
                 autocomplete="new-password"
                 :placeholder="
                   existingBoundCred?.authType === 'password'
-                    ? '已安全保存，留空保持不变；输入新密码则更新'
-                    : '输入 SSH 登录密码（留空则在连接时弹窗输入）'
+                    ? t('hostEditor.passwordSavedPlaceholder')
+                    : t('hostEditor.passwordNewPlaceholder')
                 "
               />
               <button
                 type="button"
                 class="btn btn-icon"
-                :title="showPassword ? '隐藏密码' : '显示密码'"
-                aria-label="显示密码"
+                :title="showPassword ? t('common.hidePassword') : t('common.showPassword')"
+                :aria-label="t('common.showPassword')"
                 :aria-pressed="showPassword"
                 @click="showPassword = !showPassword"
               >
@@ -616,18 +620,18 @@ async function handleSave() {
             <div class="field">
               <div class="label-row">
                 <label for="he-pem">
-                  私钥 PEM
+                  {{ t("authPrompt.keyPemLabel") }}
                   <span
                     v-if="existingBoundCred?.authType === 'private_key'"
                     class="badge badge-success badge-pill"
                   >
                     <CircleCheck aria-hidden="true" />
-                    已保存私钥
+                    {{ t("hostEditor.keySavedBadge") }}
                   </span>
                 </label>
                 <button type="button" class="btn btn-ghost btn-sm import-btn" @click="handlePickKeyFile">
                   <FileKey />
-                  从文件导入…
+                  {{ t("auth.importFromFile") }}
                 </button>
               </div>
               <textarea
@@ -641,13 +645,13 @@ async function handleSave() {
                 spellcheck="false"
                 :placeholder="
                   existingBoundCred?.authType === 'private_key'
-                    ? '已安全保存私钥，留空保持不变；粘贴或导入新文件将替换'
+                    ? t('hostEditor.keySavedPlaceholder')
                     : '-----BEGIN OPENSSH PRIVATE KEY-----'
                 "
               />
             </div>
             <div class="field">
-              <label for="he-passphrase">私钥口令 <span class="opt">如私钥已加密，可选</span></label>
+              <label for="he-passphrase">{{ t("authPrompt.passphraseLabel") }} <span class="opt">{{ t("hostEditor.keyPassphraseOptional") }}</span></label>
               <input
                 id="he-passphrase"
                 v-model="inlinePassphrase"
@@ -661,15 +665,15 @@ async function handleSave() {
           <p v-else-if="authMode === 'agent'" class="callout callout-info">
             <Info />
             <span>
-              连接时将自动调用本机 SSH Agent（Windows OpenSSH Agent / Pageant，macOS &amp; Linux <code>SSH_AUTH_SOCK</code>）认证，无需保存私钥。
+              {{ t("auth.agentHelp") }}
             </span>
           </p>
 
           <div v-else-if="authMode === 'saved'" class="field">
-            <label for="he-cred">选择凭据库中的共享凭据</label>
+            <label for="he-cred">{{ t("hostEditor.selectSavedCred") }}</label>
             <div class="input-group">
               <select id="he-cred" v-model="credentialId" name="credential_id">
-                <option value="">未选择（连接时弹窗输入）</option>
+                <option value="">{{ t("hostEditor.noCredSelected") }}</option>
                 <option v-for="c in hostsStore.credentials" :key="c.id" :value="c.id">
                   {{ c.name }} ({{ credentialTypeLabel(c.authType) }})
                 </option>
@@ -680,26 +684,26 @@ async function handleSave() {
                 @click="emit('openCredentials')"
               >
                 <Settings2 />
-                管理凭据
+                {{ t("hostEditor.manageCreds") }}
               </button>
             </div>
           </div>
 
           <p v-else class="callout callout-info">
             <Info />
-            <span>不保存密码或私钥到本地；每次点击连接该主机时弹出认证窗口输入密码或私钥。</span>
+            <span>{{ t("hostEditor.askHelp") }}</span>
           </p>
         </div>
       </fieldset>
 
       <section class="form-section" aria-labelledby="he-sec-adv">
-        <h2 id="he-sec-adv" class="section-title">连接与其他</h2>
+        <h2 id="he-sec-adv" class="section-title">{{ t("hostEditor.secConnection") }}</h2>
 
         <div class="grid-two">
           <div class="field">
-            <label for="he-jump">跳板机 / ProxyJump <span class="opt">可选，支持多级链式跳转</span></label>
+            <label for="he-jump">{{ t("hostEditor.jumpHost") }} <span class="opt">{{ t("hostEditor.jumpHostHint") }}</span></label>
             <select id="he-jump" v-model="jumpHostId" name="jump_host_id">
-              <option value="">直连（不使用跳板机）</option>
+              <option value="">{{ t("hostEditor.directNoJump") }}</option>
               <option v-for="jh in availableJumpHosts" :key="jh.id" :value="jh.id">
                 {{ jh.name }} ({{ jh.username }}@{{ jh.hostname }}:{{ jh.port }})
               </option>
@@ -707,7 +711,7 @@ async function handleSave() {
           </div>
 
           <div class="field">
-            <label for="he-ka">心跳间隔 <span class="opt">秒，0 为禁用</span></label>
+            <label for="he-ka">{{ t("hostEditor.keepalive") }} <span class="opt">{{ t("hostEditor.keepaliveHint") }}</span></label>
             <input
               id="he-ka"
               v-model="keepaliveSec"
@@ -722,7 +726,7 @@ async function handleSave() {
         <fieldset class="proxy-fieldset">
           <legend class="proxy-legend">
             <Globe aria-hidden="true" />
-            网络代理 <span class="opt">可选，经 SOCKS5 或 HTTP CONNECT 隧道直连 SSH</span>
+            {{ t("hostEditor.proxyLegend") }} <span class="opt">{{ t("hostEditor.proxyLegendHint") }}</span>
           </legend>
           <div class="segmented segmented-block proxy-segmented" role="radiogroup">
             <input
@@ -732,7 +736,7 @@ async function handleSave() {
               name="host_proxy_mode"
               value="direct"
             />
-            <label for="he-proxy-direct">不使用代理（直连）</label>
+            <label for="he-proxy-direct">{{ t("hostEditor.proxyDirect") }}</label>
 
             <input
               id="he-proxy-socks5"
@@ -741,7 +745,7 @@ async function handleSave() {
               name="host_proxy_mode"
               value="socks5"
             />
-            <label for="he-proxy-socks5">SOCKS5 代理</label>
+            <label for="he-proxy-socks5">{{ t("hostEditor.proxySocks5") }}</label>
 
             <input
               id="he-proxy-http"
@@ -750,14 +754,14 @@ async function handleSave() {
               name="host_proxy_mode"
               value="http"
             />
-            <label for="he-proxy-http">HTTP(S) 代理</label>
+            <label for="he-proxy-http">{{ t("hostEditor.proxyHttp") }}</label>
           </div>
 
           <div v-if="proxyMode !== 'direct'" class="auth-panel proxy-panel">
             <div class="grid-proxy-addr">
               <div class="field">
                 <label for="he-proxy-host">
-                  代理地址 <span class="req" aria-hidden="true">*</span>
+                  {{ t("hostEditor.proxyHost") }} <span class="req" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="he-proxy-host"
@@ -774,7 +778,7 @@ async function handleSave() {
 
               <div class="field">
                 <label for="he-proxy-port">
-                  代理端口 <span class="req" aria-hidden="true">*</span>
+                  {{ t("hostEditor.proxyPort") }} <span class="req" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="he-proxy-port"
@@ -791,7 +795,7 @@ async function handleSave() {
 
             <div class="grid-two">
               <div class="field">
-                <label for="he-proxy-user">代理用户名 <span class="opt">可选</span></label>
+                <label for="he-proxy-user">{{ t("hostEditor.proxyUser") }} <span class="opt">{{ t("common.optional") }}</span></label>
                 <input
                   id="he-proxy-user"
                   v-model="proxyUsername"
@@ -801,20 +805,20 @@ async function handleSave() {
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  placeholder="无鉴权可留空"
+                  :placeholder="t('hostEditor.proxyUserPlaceholder')"
                 />
               </div>
 
               <div class="field">
                 <div class="label-row">
                   <label for="he-proxy-pass">
-                    代理密码
+                    {{ t("hostEditor.proxyPass") }}
                     <span
                       v-if="existingProxyHasPassword && !clearProxyPassword"
                       class="badge badge-success badge-pill"
                     >
                       <CircleCheck aria-hidden="true" />
-                      已保存
+                      {{ t("hostEditor.proxyPassSaved") }}
                     </span>
                   </label>
                   <button
@@ -823,7 +827,7 @@ async function handleSave() {
                     class="btn btn-ghost btn-sm clear-proxy-pwd-btn"
                     @click="clearProxyPassword = true; proxyPassword = ''"
                   >
-                    清除密码
+                    {{ t("hostEditor.proxyPassClear") }}
                   </button>
                 </div>
                 <div class="input-group">
@@ -835,16 +839,16 @@ async function handleSave() {
                     autocomplete="new-password"
                     :placeholder="
                       existingProxyHasPassword && !clearProxyPassword
-                        ? '已安全保存，留空保持不变'
-                        : '可选，加密存于安全存储'
+                        ? t('hostEditor.proxyPassSavedPlaceholder')
+                        : t('hostEditor.proxyPassNewPlaceholder')
                     "
                     @input="clearProxyPassword = false"
                   />
                   <button
                     type="button"
                     class="btn btn-icon"
-                    :title="showProxyPassword ? '隐藏代理密码' : '显示代理密码'"
-                    aria-label="显示代理密码"
+                    :title="showProxyPassword ? t('hostEditor.proxyPassHide') : t('hostEditor.proxyPassShow')"
+                    :aria-label="t('hostEditor.proxyPassShow')"
                     :aria-pressed="showProxyPassword"
                     @click="showProxyPassword = !showProxyPassword"
                   >
@@ -858,7 +862,7 @@ async function handleSave() {
             <p v-if="jumpHostId" class="callout callout-info proxy-jump-note">
               <Info />
               <span>
-                当前已选择跳板机，连接将优先通过跳板机隧道；如需先经代理再连跳板机，请将该代理配置在对应跳板机主机上。
+                {{ t("hostEditor.proxyJumpNote") }}
               </span>
             </p>
           </div>
@@ -866,7 +870,7 @@ async function handleSave() {
 
         <fieldset class="proxy-fieldset">
           <legend class="proxy-legend">
-            环境标识色标 <span class="opt">可选，在主机列表、标签栏与顶栏高亮区分环境</span>
+            {{ t("hostEditor.envLegend") }} <span class="opt">{{ t("hostEditor.envLegendHint") }}</span>
           </legend>
           <div class="segmented segmented-block env-segmented" role="radiogroup">
             <input
@@ -876,7 +880,7 @@ async function handleSave() {
               name="host_env_color"
               value=""
             />
-            <label for="he-env-none">无</label>
+            <label for="he-env-none">{{ t("hostEditor.envNone") }}</label>
 
             <input
               id="he-env-prod"
@@ -887,7 +891,7 @@ async function handleSave() {
             />
             <label for="he-env-prod">
               <span class="env-dot is-prod" aria-hidden="true" />
-              生产 PROD
+              {{ t("hostEditor.envProd") }}
             </label>
 
             <input
@@ -899,7 +903,7 @@ async function handleSave() {
             />
             <label for="he-env-staging">
               <span class="env-dot is-staging" aria-hidden="true" />
-              预发 STAGING
+              {{ t("hostEditor.envStaging") }}
             </label>
 
             <input
@@ -911,7 +915,7 @@ async function handleSave() {
             />
             <label for="he-env-dev">
               <span class="env-dot is-dev" aria-hidden="true" />
-              开发 DEV
+              {{ t("hostEditor.envDev") }}
             </label>
 
             <input
@@ -923,14 +927,14 @@ async function handleSave() {
             />
             <label for="he-env-test">
               <span class="env-dot is-test" aria-hidden="true" />
-              测试 TEST
+              {{ t("hostEditor.envTest") }}
             </label>
           </div>
         </fieldset>
 
         <div class="field">
           <label for="he-startup-cmd">
-            连接后启动命令 <span class="opt">可选，单行，SSH 会话建立后自动发送执行</span>
+            {{ t("hostEditor.startupCmd") }} <span class="opt">{{ t("hostEditor.startupCmdHint") }}</span>
           </label>
           <input
             id="he-startup-cmd"
@@ -941,13 +945,13 @@ async function handleSave() {
             autocorrect="off"
             autocapitalize="none"
             spellcheck="false"
-            placeholder="例如 cd /opt/app && ls -la"
+            :placeholder="t('hostEditor.startupCmdPlaceholder')"
           />
         </div>
 
         <div class="grid-two">
           <div class="field">
-            <label for="he-tags">标签 <span class="opt">逗号分隔</span></label>
+            <label for="he-tags">{{ t("hostEditor.tags") }} <span class="opt">{{ t("hostEditor.tagsHint") }}</span></label>
             <input
               id="he-tags"
               v-model="tagsText"
@@ -958,8 +962,8 @@ async function handleSave() {
           </div>
 
           <div class="field">
-            <label for="he-notes">备注</label>
-            <input id="he-notes" v-model="notes" name="notes" type="text" placeholder="可选备注" />
+            <label for="he-notes">{{ t("hostEditor.notes") }}</label>
+            <input id="he-notes" v-model="notes" name="notes" type="text" :placeholder="t('hostEditor.notesPlaceholder')" />
           </div>
         </div>
 
@@ -971,8 +975,8 @@ async function handleSave() {
             name="auto_reconnect"
           />
           <label for="he-auto-reconnect">
-            意外断线自动重连
-            <small>网络抖动断开时按 2s → 4s → 8s 退避自动重连（最多 3 次），保留命令草稿；手动退出或认证失败不重试</small>
+            {{ t("hostEditor.autoReconnect") }}
+            <small>{{ t("hostEditor.autoReconnectHint") }}</small>
           </label>
         </div>
 
@@ -984,8 +988,8 @@ async function handleSave() {
             name="history_enabled"
           />
           <label for="he-history">
-            为此主机开启命令栏历史记录
-            <small>仅记录命令栏填入项，自动过滤敏感词与空格开头命令</small>
+            {{ t("hostEditor.history") }}
+            <small>{{ t("hostEditor.historyHint") }}</small>
           </label>
         </div>
       </section>
@@ -997,11 +1001,11 @@ async function handleSave() {
 
       <footer class="actions">
         <button type="button" class="btn" @click="emit('close')">
-          取消
+          {{ t("common.cancel") }}
         </button>
         <button type="submit" class="btn btn-primary">
           <Save />
-          保存主机
+          {{ t("hostEditor.saveHost") }}
         </button>
       </footer>
     </form>

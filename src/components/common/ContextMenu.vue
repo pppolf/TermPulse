@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from "vue";
+import { useI18n } from "@/i18n";
+
+const { t } = useI18n();
 
 export type ContextMenuEntry =
   | {
@@ -17,14 +20,9 @@ export type ContextMenuEntry =
       onSelect: () => void | Promise<void>;
     };
 
-const props = withDefaults(
-  defineProps<{
-    ariaLabel?: string;
-  }>(),
-  {
-    ariaLabel: "快捷操作菜单",
-  },
-);
+const props = defineProps<{
+  ariaLabel?: string;
+}>();
 
 const menuId = `ctx-menu-${useId()}`;
 const anchorRef = ref<HTMLSpanElement | null>(null);
@@ -327,7 +325,7 @@ defineExpose({
     <div
       ref="groupRef"
       focusgroup="menu nomemory"
-      :aria-label="props.ariaLabel"
+      :aria-label="props.ariaLabel || t('common.contextMenu')"
       class="ctx-menu-list"
       @keydown="handleMenuKeydown"
     >

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -9,7 +9,7 @@
     <meta name="color-scheme" content="dark light" />
     <title>TermPulse</title>
     <script>
-      // Apply the saved appearance before first paint to avoid a theme flash.
+      // Apply saved appearance and initial document language before first paint.
       (function () {
         try {
           var mode = localStorage.getItem("termpulse.appearance") || "dark";
@@ -18,6 +18,31 @@
           }
         } catch (e) {
           document.documentElement.setAttribute("data-theme", "dark");
+        }
+        try {
+          var pref = localStorage.getItem("termpulse.locale");
+          var lang = "en";
+          if (pref === "en" || pref === "zh-CN") {
+            lang = pref;
+          } else {
+            var list =
+              Array.isArray(navigator.languages) && navigator.languages.length > 0
+                ? navigator.languages
+                : navigator.language
+                  ? [navigator.language]
+                  : [];
+            for (var i = 0; i < list.length; i++) {
+              var raw = String(list[i] || "").trim();
+              if (!raw) continue;
+              var norm = raw.split(".")[0].split("@")[0].replace(/_/g, "-").toLowerCase();
+              if (!norm || norm === "c" || norm === "posix") continue;
+              lang = norm === "zh" || norm.indexOf("zh-") === 0 ? "zh-CN" : "en";
+              break;
+            }
+          }
+          document.documentElement.lang = lang;
+        } catch (e) {
+          document.documentElement.lang = "en";
         }
       })();
     </script>

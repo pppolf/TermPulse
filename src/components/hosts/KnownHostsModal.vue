@@ -18,6 +18,7 @@ import {
   knownHostsList,
 } from "@/api/hosts";
 import { formatIpcError } from "@/api/session";
+import { useI18n } from "@/i18n";
 import type { KnownHostEntry } from "@/types/host";
 
 const props = defineProps<{
@@ -28,6 +29,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const { t, locale } = useI18n();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const entries = ref<KnownHostEntry[]>([]);
 const loading = ref(false);
@@ -63,7 +65,7 @@ function formatTimestamp(sec: number): string {
     return "—";
   }
   try {
-    return new Date(sec * 1000).toLocaleString("zh-CN", {
+    return new Date(sec * 1000).toLocaleString(locale.value === "zh-CN" ? "zh-CN" : "en-US", {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -133,7 +135,7 @@ async function handleCopyFingerprint(item: KnownHostEntry) {
     ok = false;
   }
   copiedKey.value = ok ? key : null;
-  let msg = ok ? "已复制 SHA256 指纹" : "复制失败";
+  let msg = ok ? t("knownHosts.copied") : t("knownHosts.copyFailed");
   if (msg === lastAnnouncement) {
     msg += "\u00A0";
   }
@@ -183,16 +185,16 @@ async function handleClearAll() {
         <FingerprintPattern />
       </div>
       <div class="modal-heading">
-        <h1 id="kh-mgr-title" class="modal-title">已知主机指纹（known_hosts）</h1>
+        <h1 id="kh-mgr-title" class="modal-title">{{ t("knownHosts.title") }}</h1>
         <p class="modal-subtitle">
-          TOFU 首次连接确认后保存的服务器公钥指纹；服务器重装系统后可移除旧记录重新核验
+          {{ t("knownHosts.subtitle") }}
         </p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -206,11 +208,11 @@ async function handleClearAll() {
           <input
             v-model="searchQuery"
             type="search"
-            placeholder="搜索主机地址、端口、算法或 SHA256 指纹…"
-            aria-label="搜索已知主机指纹"
+            :placeholder="t('knownHosts.searchPlaceholder')"
+            :aria-label="t('knownHosts.searchAria')"
           />
         </div>
-        <span class="badge badge-pill num">{{ filteredEntries.length }} 条</span>
+        <span class="badge badge-pill num">{{ t("knownHosts.count", { count: filteredEntries.length }) }}</span>
         <span class="copy-live" :class="{ 'is-visible': Boolean(copyAnnouncement) }" role="status">
           {{ copyAnnouncement }}
         </span>
@@ -223,11 +225,11 @@ async function handleClearAll() {
 
       <div v-if="loading" class="empty-state">
         <span class="empty-icon" aria-hidden="true"><LoaderCircle class="spin" /></span>
-        <p>正在读取 known_hosts…</p>
+        <p>{{ t("knownHosts.loading") }}</p>
       </div>
       <div v-else-if="filteredEntries.length === 0" class="empty-state">
         <span class="empty-icon" aria-hidden="true"><ShieldCheck /></span>
-        <p>{{ searchQuery.trim() ? "没有匹配的主机指纹记录" : "尚无已保存的主机指纹记录" }}</p>
+        <p>{{ searchQuery.trim() ? t("knownHosts.noMatch") : t("knownHosts.empty") }}</p>
       </div>
       <ul v-else class="list kh-list">
         <li v-for="item in filteredEntries" :key="entryKey(item)" class="kh-row">
@@ -238,16 +240,16 @@ async function handleClearAll() {
             </div>
             <code class="kh-fp">{{ item.fingerprintSha256 }}</code>
             <div class="kh-meta">
-              <span>首次信任：{{ formatTimestamp(item.firstSeenAt) }}</span>
-              <span>最近连接：{{ formatTimestamp(item.lastSeenAt) }}</span>
+              <span>{{ t("knownHosts.firstSeen", { time: formatTimestamp(item.firstSeenAt) }) }}</span>
+              <span>{{ t("knownHosts.lastSeen", { time: formatTimestamp(item.lastSeenAt) }) }}</span>
             </div>
           </div>
           <div class="kh-ops">
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              :title="copiedKey === entryKey(item) ? '已复制指纹' : '复制 SHA256 指纹'"
-              :aria-label="`复制 ${item.hostname}:${item.port} 的 SHA256 指纹`"
+              :title="copiedKey === entryKey(item) ? t('knownHosts.copiedTitle') : t('knownHosts.copyTitle')"
+              :aria-label="t('knownHosts.copyAria', { host: item.hostname, port: item.port })"
               @click="handleCopyFingerprint(item)"
             >
               <Check v-if="copiedKey === entryKey(item)" class="is-copied" aria-hidden="true" />
@@ -256,8 +258,8 @@ async function handleClearAll() {
             <button
               type="button"
               class="btn btn-danger-ghost btn-icon btn-sm"
-              title="删除此指纹记录"
-              :aria-label="`删除 ${item.hostname}:${item.port} 的指纹记录`"
+              :title="t('knownHosts.deleteTitle')"
+              :aria-label="t('knownHosts.deleteAria', { host: item.hostname, port: item.port })"
               @click="handleDelete(item)"
             >
               <Trash2 aria-hidden="true" />
@@ -270,12 +272,12 @@ async function handleClearAll() {
     <footer class="modal-actions">
       <template v-if="entries.length > 0">
         <template v-if="confirmClear">
-          <span class="clear-warn">确认清空全部 {{ entries.length }} 条指纹？</span>
+          <span class="clear-warn">{{ t("knownHosts.confirmClear", { count: entries.length }) }}</span>
           <button type="button" class="btn btn-danger btn-sm" @click="handleClearAll">
-            确认清空
+            {{ t("knownHosts.confirmClearBtn") }}
           </button>
           <button type="button" class="btn btn-sm" autofocus @click="confirmClear = false">
-            取消
+            {{ t("common.cancel") }}
           </button>
         </template>
         <button
@@ -285,11 +287,11 @@ async function handleClearAll() {
           @click="confirmClear = true"
         >
           <Trash2 :size="14" aria-hidden="true" />
-          清空全部指纹
+          {{ t("knownHosts.clearAllBtn") }}
         </button>
       </template>
       <span class="spacer" />
-      <button type="button" class="btn btn-primary" @click="emit('close')">完成</button>
+      <button type="button" class="btn btn-primary" @click="emit('close')">{{ t("knownHosts.doneBtn") }}</button>
     </footer>
   </dialog>
 </template>

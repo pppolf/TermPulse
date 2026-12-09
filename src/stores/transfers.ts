@@ -9,6 +9,7 @@ import {
   type ConflictPolicy,
 } from "@/api/sftp";
 import { formatIpcError } from "@/api/session";
+import { t } from "@/i18n";
 import type { ErrorPayload } from "@/types/session";
 
 export type TransferStatus =
@@ -165,7 +166,7 @@ export const useTransfersStore = defineStore("transfers", () => {
       const payload = err as Partial<ErrorPayload> | undefined;
       if (payload?.code === "SFTP_TARGET_EXISTS") {
         item.status = "conflict";
-        item.error = "远端已存在同名文件";
+        item.error = t("transfer.error.targetExists");
         pendingConflict.value = {
           transferId: item.transferId,
           remotePath: item.remotePath,
@@ -173,7 +174,7 @@ export const useTransfersStore = defineStore("transfers", () => {
         };
       } else if (payload?.code === "SFTP_ATOMIC_REPLACE_UNSUPPORTED") {
         item.status = "conflict";
-        item.error = "服务端不支持原子替换，请选择另存为新文件名";
+        item.error = t("transfer.error.atomicUnsupported");
         pendingConflict.value = {
           transferId: item.transferId,
           remotePath: item.remotePath,
@@ -186,7 +187,7 @@ export const useTransfersStore = defineStore("transfers", () => {
       } else if (payload?.code === "TRANSFER_CANCELLED") {
         item.status = "cancelled";
         item.speedBps = 0;
-        item.error = "已取消（目标原文件保持完好）";
+        item.error = t("transfer.error.uploadCancelled");
       } else {
         item.status = "failed";
         item.speedBps = 0;
@@ -299,7 +300,7 @@ export const useTransfersStore = defineStore("transfers", () => {
       } else if (payload?.code === "TRANSFER_CANCELLED") {
         item.status = "cancelled";
         item.speedBps = 0;
-        item.error = "已取消下载";
+        item.error = t("transfer.error.downloadCancelled");
       } else {
         item.status = "failed";
         item.speedBps = 0;
@@ -323,7 +324,7 @@ export const useTransfersStore = defineStore("transfers", () => {
     }
     if (action === "cancel") {
       item.status = "cancelled";
-      item.error = "用户取消覆盖";
+      item.error = t("transfer.error.overwriteCancelled");
       return;
     }
     await startUpload({
@@ -364,7 +365,7 @@ export const useTransfersStore = defineStore("transfers", () => {
       }
       item.status = "cancelled";
       item.speedBps = 0;
-      item.error = "已取消并清理未完成分片";
+      item.error = t("transfer.error.cancelledCleaned");
     }
   }
 

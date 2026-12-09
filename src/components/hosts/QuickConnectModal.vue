@@ -17,6 +17,7 @@ import {
 import { isTauriRuntime } from "@/api/health";
 import { readLocalKeyFile } from "@/api/hosts";
 import { formatIpcError, parsePort } from "@/api/session";
+import { useI18n } from "@/i18n";
 import { useHostsStore } from "@/stores/hosts";
 import type { AuthType, ConnectRequest } from "@/types/session";
 
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   connect: [title: string, request: ConnectRequest];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const hostname = ref("127.0.0.1");
@@ -71,7 +73,7 @@ function handleClose() {
 
 async function handlePickKeyFile() {
   if (!isTauriRuntime()) {
-    errorText.value = "请在桌面端使用本地私钥文件选择功能。";
+    errorText.value = t("auth.desktopKeyPickerOnly");
     return;
   }
   errorText.value = null;
@@ -95,11 +97,11 @@ async function handleSubmit() {
   const user = username.value.trim();
   const port = parsePort(portText.value);
   if (!host || !user || port === null) {
-    errorText.value = "请填写有效的主机地址、端口（1-65535）与用户名。";
+    errorText.value = t("qc.errInvalidHost");
     return;
   }
   if (authType.value === "private_key" && !privateKeyPem.value.trim()) {
-    errorText.value = "请粘贴或导入私钥 PEM 内容。";
+    errorText.value = t("auth.enterPrivateKey");
     return;
   }
 
@@ -135,7 +137,7 @@ async function handleSubmit() {
       });
       savedHostId = createdHost.id;
     } catch (err) {
-      errorText.value = `保存主机失败：${formatIpcError(err)}`;
+      errorText.value = t("qc.errSaveHost", { message: formatIpcError(err) });
       return;
     }
   }
@@ -175,14 +177,14 @@ async function handleSubmit() {
     <header class="modal-header">
       <div class="modal-header-icon is-accent" aria-hidden="true"><Zap /></div>
       <div class="modal-heading">
-        <h1 id="qc-title" class="modal-title">快速连接</h1>
-        <p class="modal-subtitle">临时会话，默认不会保存到主机列表</p>
+        <h1 id="qc-title" class="modal-title">{{ t("qc.title") }}</h1>
+        <p class="modal-subtitle">{{ t("qc.subtitle") }}</p>
       </div>
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -192,7 +194,7 @@ async function handleSubmit() {
     <form class="modal-form" @submit.prevent="handleSubmit">
       <div class="grid-host">
         <div class="field">
-          <label for="qc-host">主机地址 <span class="req" aria-hidden="true">*</span></label>
+          <label for="qc-host">{{ t("qc.hostLabel") }} <span class="req" aria-hidden="true">*</span></label>
           <input
             id="qc-host"
             v-model="hostname"
@@ -207,7 +209,7 @@ async function handleSubmit() {
           />
         </div>
         <div class="field">
-          <label for="qc-port">端口 <span class="req" aria-hidden="true">*</span></label>
+          <label for="qc-port">{{ t("hostEditor.port") }} <span class="req" aria-hidden="true">*</span></label>
           <input
             id="qc-port"
             v-model="portText"
@@ -220,7 +222,7 @@ async function handleSubmit() {
           />
         </div>
         <div class="field">
-          <label for="qc-user">用户名 <span class="req" aria-hidden="true">*</span></label>
+          <label for="qc-user">{{ t("hostEditor.username") }} <span class="req" aria-hidden="true">*</span></label>
           <input
             id="qc-user"
             v-model="username"
@@ -236,19 +238,19 @@ async function handleSubmit() {
       </div>
 
       <fieldset class="auth-set">
-        <legend>认证方式</legend>
+        <legend>{{ t("authPrompt.method") }}</legend>
         <div class="segmented segmented-block" role="radiogroup">
           <input id="qc-auth-pwd" v-model="authType" type="radio" name="qc_auth" value="password" />
-          <label for="qc-auth-pwd"><Lock /> 密码</label>
+          <label for="qc-auth-pwd"><Lock /> {{ t("auth.password") }}</label>
           <input id="qc-auth-key" v-model="authType" type="radio" name="qc_auth" value="private_key" />
-          <label for="qc-auth-key"><KeyRound /> 私钥</label>
+          <label for="qc-auth-key"><KeyRound /> {{ t("auth.privateKey") }}</label>
           <input id="qc-auth-agent" v-model="authType" type="radio" name="qc_auth" value="agent" />
-          <label for="qc-auth-agent"><Bot /> 本机 SSH Agent</label>
+          <label for="qc-auth-agent"><Bot /> {{ t("auth.localAgent") }}</label>
         </div>
       </fieldset>
 
       <div v-if="authType === 'password'" class="field">
-        <label for="qc-pwd">密码</label>
+        <label for="qc-pwd">{{ t("auth.password") }}</label>
         <div class="input-group">
           <input
             id="qc-pwd"
@@ -260,8 +262,8 @@ async function handleSubmit() {
           <button
             type="button"
             class="btn btn-icon"
-            :title="showPassword ? '隐藏密码' : '显示密码'"
-            aria-label="显示密码"
+            :title="showPassword ? t('common.hidePassword') : t('common.showPassword')"
+            :aria-label="t('common.showPassword')"
             :aria-pressed="showPassword"
             @click="showPassword = !showPassword"
           >
@@ -273,16 +275,16 @@ async function handleSubmit() {
 
       <p v-else-if="authType === 'agent'" class="callout callout-info">
         <Info />
-        <span>自动使用本机 SSH Agent（OpenSSH Agent / Pageant / <code>SSH_AUTH_SOCK</code>）完成公钥认证。</span>
+        <span>{{ t("auth.agentHelp") }}</span>
       </p>
 
       <template v-else>
         <div class="field">
           <div class="label-row">
-            <label for="qc-pem">私钥 PEM <span class="req" aria-hidden="true">*</span></label>
+            <label for="qc-pem">{{ t("authPrompt.keyPemLabel") }} <span class="req" aria-hidden="true">*</span></label>
             <button type="button" class="btn btn-ghost btn-sm import-btn" @click="handlePickKeyFile">
               <FileKey />
-              从文件导入…
+              {{ t("auth.importFromFile") }}
             </button>
           </div>
           <textarea
@@ -298,15 +300,15 @@ async function handleSubmit() {
           />
         </div>
         <div class="field">
-          <label for="qc-pass">私钥口令 <span class="opt">可选</span></label>
+          <label for="qc-pass">{{ t("authPrompt.passphraseLabel") }} <span class="opt">{{ t("common.optional") }}</span></label>
           <input id="qc-pass" v-model="passphrase" name="passphrase" type="password" />
         </div>
       </template>
 
       <div v-if="hostsStore.hosts.length > 0" class="field">
-        <label for="qc-jump">跳板机 / ProxyJump <span class="opt">可选</span></label>
+        <label for="qc-jump">{{ t("hostEditor.jumpHost") }} <span class="opt">{{ t("common.optional") }}</span></label>
         <select id="qc-jump" v-model="jumpHostId" name="jump_host_id">
-          <option value="">直连（不使用跳板机）</option>
+          <option value="">{{ t("hostEditor.directNoJump") }}</option>
           <option v-for="jh in hostsStore.hosts" :key="jh.id" :value="jh.id">
             {{ jh.name }} ({{ jh.username }}@{{ jh.hostname }}:{{ jh.port }})
           </option>
@@ -316,8 +318,8 @@ async function handleSubmit() {
       <div class="check-row save-row">
         <input id="qc-save" v-model="saveToHosts" type="checkbox" name="save_to_hosts" />
         <label for="qc-save">
-          同时保存到左侧主机列表
-          <small>凭据将加密存入系统安全凭据库</small>
+          {{ t("qc.saveToHosts") }}
+          <small>{{ t("qc.saveToHostsHint") }}</small>
         </label>
       </div>
 
@@ -328,11 +330,11 @@ async function handleSubmit() {
 
       <footer class="actions">
         <button type="button" class="btn" @click="emit('close')">
-          取消
+          {{ t("common.cancel") }}
         </button>
         <button type="submit" class="btn btn-primary">
           <SquareTerminal />
-          打开终端标签
+          {{ t("qc.submit") }}
         </button>
       </footer>
     </form>

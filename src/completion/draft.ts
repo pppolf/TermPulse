@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { quoteShellPath, type QuoteContext } from "./quoting";
 
 export interface DraftValidationResult {
@@ -66,8 +67,8 @@ export function validateDraftForPaste(draft: string): DraftValidationResult {
   return {
     valid: false,
     reason: hasNewline
-      ? "草稿包含换行符，为防止误执行多条命令，请先转为单行再填入。"
-      : "草稿包含控制字符，请先清理后再填入。",
+      ? t("completion.draft.newline")
+      : t("completion.draft.controlChar"),
     singleLineSuggestion: cleaned,
   };
 }

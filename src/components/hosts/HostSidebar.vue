@@ -8,10 +8,12 @@ import ServerMonitorPanel from "@/components/hosts/ServerMonitorPanel.vue";
 import { useHostsStore } from "@/stores/hosts";
 import { useSessionsStore } from "@/stores/sessions";
 import {
+  getHostEnvColorLabel,
   HOST_ENV_COLOR_META,
   type HostConfig,
   type HostGroup,
 } from "@/types/host";
+import { useI18n } from "@/i18n";
 import type { SplitDirection } from "@/utils/paneTree";
 import { appendTelemetryHistory } from "@/utils/sparkline";
 import { shouldPollServerTelemetry } from "@/utils/telemetryPolling";
@@ -70,6 +72,7 @@ const emit = defineEmits<{
   fillCommand: [command: string];
 }>();
 
+const { t } = useI18n();
 const hostsStore = useHostsStore();
 const sessionsStore = useSessionsStore();
 const hostMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
@@ -118,20 +121,20 @@ function openHostContextMenu(event: MouseEvent, host: HostConfig) {
   const items: ContextMenuEntry[] = [
     {
       id: "open-tab",
-      label: "在新标签中连接",
+      label: t("sidebar.menu.openTab"),
       icon: SquareTerminal,
       onSelect: () => emit("connectHost", host),
     },
     {
       id: "split-right",
-      label: "向右分屏连接（左右）",
+      label: t("sidebar.menu.splitRight"),
       icon: Columns2,
       disabled: !hasActivePane,
       onSelect: () => emit("connectHostSplit", host, "horizontal"),
     },
     {
       id: "split-down",
-      label: "向下分屏连接（上下）",
+      label: t("sidebar.menu.splitDown"),
       icon: Rows2,
       disabled: !hasActivePane,
       onSelect: () => emit("connectHostSplit", host, "vertical"),
@@ -139,19 +142,19 @@ function openHostContextMenu(event: MouseEvent, host: HostConfig) {
     { type: "separator", id: "sep-host-manage" },
     {
       id: "port-forwards",
-      label: "端口转发规则…",
+      label: t("sidebar.menu.portForwards"),
       icon: Cable,
       onSelect: () => emit("openPortForwardsForHost", host),
     },
     {
       id: "edit-host",
-      label: "编辑主机配置",
+      label: t("sidebar.menu.editHost"),
       icon: Pencil,
       onSelect: () => emit("editHost", host),
     },
     {
       id: "delete-host",
-      label: "删除主机",
+      label: t("sidebar.menu.deleteHost"),
       icon: Trash2,
       danger: true,
       onSelect: () => handleDeleteHost(host),
@@ -369,8 +372,12 @@ function hostProxyInfo(host: HostConfig): { label: string; title: string } | nul
   }
   const kindLabel = proxy.kind === "socks5" ? "SOCKS5" : "HTTP";
   return {
-    label: "代理",
-    title: `${kindLabel} 代理：${proxy.host}:${proxy.port}`,
+    label: t("sidebar.proxyBadge"),
+    title: t("sidebar.proxyTitle", {
+      kind: kindLabel,
+      host: proxy.host,
+      port: proxy.port,
+    }),
   };
 }
 
@@ -389,13 +396,13 @@ function meterLevel(value: number): string | undefined {
   <aside
     class="host-sidebar"
     :class="{ 'is-mobile': props.mobileMode }"
-    aria-label="主机与服务器监控侧边栏"
+    :aria-label="t('sidebar.ariaLabel')"
   >
     <div v-if="!props.mobileMode" class="sidebar-top">
       <div
         class="segmented segmented-block sidebar-tabs"
         role="tablist"
-        aria-label="侧边栏视图"
+        :aria-label="t('sidebar.viewsLabel')"
         @keydown="handleTablistKeydown"
       >
         <button
@@ -409,7 +416,7 @@ function meterLevel(value: number): string | undefined {
           @click="sidebarMode = 'hosts'"
         >
           <Server />
-          主机列表
+          {{ t("sidebar.tabHosts") }}
         </button>
         <button
           id="side-tab-monitor"
@@ -422,7 +429,7 @@ function meterLevel(value: number): string | undefined {
           @click="sidebarMode = 'monitor'"
         >
           <Activity />
-          实时监控
+          {{ t("sidebar.tabMonitor") }}
           <span
             v-if="isConnected"
             class="live-dot"
@@ -441,15 +448,15 @@ function meterLevel(value: number): string | undefined {
     >
       <div class="sidebar-header">
         <h2 class="section-title">
-          主机
+          {{ t("sidebar.hostsHeading") }}
           <span class="header-count">{{ hostsStore.hosts.length }}</span>
         </h2>
         <div class="header-actions">
           <button
             type="button"
             class="btn btn-ghost btn-icon btn-sm"
-            title="新建主机"
-            aria-label="新建主机"
+            :title="t('sidebar.newHost')"
+            :aria-label="t('sidebar.newHost')"
             @click="emit('newHost', null)"
           >
             <Plus />
@@ -457,8 +464,8 @@ function meterLevel(value: number): string | undefined {
           <button
             type="button"
             class="btn btn-ghost btn-icon btn-sm"
-            title="新建分组"
-            aria-label="新建分组"
+            :title="t('sidebar.newGroup')"
+            :aria-label="t('sidebar.newGroup')"
             :aria-pressed="addingGroup"
             @click="addingGroup = !addingGroup"
           >
@@ -468,7 +475,7 @@ function meterLevel(value: number): string | undefined {
       </div>
 
       <search class="search-wrap">
-        <label for="host-search-input" class="visually-hidden">搜索主机</label>
+        <label for="host-search-input" class="visually-hidden">{{ t("sidebar.searchLabel") }}</label>
         <div class="input-icon-wrap">
           <SearchIcon />
           <input
@@ -476,7 +483,7 @@ function meterLevel(value: number): string | undefined {
             v-model="hostsStore.searchQuery"
             type="search"
             name="host_search"
-            placeholder="搜索主机、IP、账号或标签…"
+            :placeholder="t('sidebar.searchPlaceholder')"
             autocorrect="off"
             autocapitalize="none"
             spellcheck="false"
@@ -489,20 +496,20 @@ function meterLevel(value: number): string | undefined {
         class="inline-group-form"
         @submit.prevent="submitNewGroup"
       >
-        <label for="new-group-name" class="visually-hidden">分组名称</label>
+        <label for="new-group-name" class="visually-hidden">{{ t("sidebar.groupNameLabel") }}</label>
         <input
           id="new-group-name"
           v-model="newGroupName"
           type="text"
-          placeholder="分组名（如 生产环境）"
+          :placeholder="t('sidebar.groupNamePlaceholder')"
           required
         />
-        <button type="submit" class="btn btn-primary btn-sm">保存</button>
+        <button type="submit" class="btn btn-primary btn-sm">{{ t("common.save") }}</button>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          aria-label="取消新建分组"
-          title="取消"
+          :aria-label="t('sidebar.cancelNewGroup')"
+          :title="t('common.cancel')"
           @click="addingGroup = false"
         >
           <X />
@@ -516,24 +523,24 @@ function meterLevel(value: number): string | undefined {
           class="empty-state sidebar-empty"
         >
           <span class="empty-icon"><Server /></span>
-          <p class="empty-title">还没有保存的主机</p>
-          <p class="empty-sub">保存常用服务器，一键建立 SSH 会话</p>
+          <p class="empty-title">{{ t("sidebar.emptyTitle") }}</p>
+          <p class="empty-sub">{{ t("sidebar.emptySub") }}</p>
           <div class="empty-actions">
             <button type="button" class="btn btn-primary btn-block" @click="emit('newHost', null)">
               <Plus />
-              新建第一台主机
+              {{ t("sidebar.createFirstHost") }}
             </button>
             <button type="button" class="btn btn-block" @click="emit('quickConnect')">
               <Zap />
-              快速临时连接
+              {{ t("sidebar.quickConnect") }}
             </button>
             <button type="button" class="btn btn-block" @click="emit('openImportExport')">
               <FileDown />
-              导入 ~/.ssh/config
+              {{ t("sidebar.importSshConfig") }}
             </button>
             <button type="button" class="btn btn-ghost btn-block btn-sm" @click="emit('seedDockerHosts')">
               <Container />
-              添加本地 Docker 测试靶机
+              {{ t("sidebar.seedDocker") }}
             </button>
           </div>
         </div>
@@ -559,8 +566,8 @@ function meterLevel(value: number): string | undefined {
               <button
                 type="button"
                 class="op-btn"
-                title="在此分组新建主机"
-                aria-label="在此分组新建主机"
+                :title="t('sidebar.newHostInGroup')"
+                :aria-label="t('sidebar.newHostInGroup')"
                 @click="emit('newHost', group.id)"
               >
                 <Plus :size="14" />
@@ -568,8 +575,8 @@ function meterLevel(value: number): string | undefined {
               <button
                 type="button"
                 class="op-btn danger"
-                title="删除分组（主机将移至未分组）"
-                aria-label="删除分组"
+                :title="t('sidebar.deleteGroupTitle')"
+                :aria-label="t('sidebar.deleteGroupLabel')"
                 @click="handleDeleteGroup(group)"
               >
                 <Trash2 :size="14" />
@@ -587,7 +594,7 @@ function meterLevel(value: number): string | undefined {
               <button
                 type="button"
                 class="host-main-btn"
-                :title="`连接 ${host.username}@${host.hostname}:${host.port}`"
+                :title="t('sidebar.connectTo', { target: `${host.username}@${host.hostname}:${host.port}` })"
                 @click="emit('connectHost', host)"
               >
                 <span
@@ -609,17 +616,17 @@ function meterLevel(value: number): string | undefined {
                       v-if="host.envColor"
                       class="badge env-badge"
                       :class="`badge-${HOST_ENV_COLOR_META[host.envColor].tone}`"
-                      :title="HOST_ENV_COLOR_META[host.envColor].label"
+                      :title="getHostEnvColorLabel(host.envColor)"
                     >
                       {{ HOST_ENV_COLOR_META[host.envColor].shortLabel }}
                     </span>
                     <span
                       v-if="host.jumpHostId"
                       class="badge jump-badge"
-                      :title="`跳板机：${hostsStore.findHostById(host.jumpHostId)?.name ?? host.jumpHostId}`"
+                      :title="t('sidebar.jumpHostTitle', { name: hostsStore.findHostById(host.jumpHostId)?.name ?? host.jumpHostId })"
                     >
                       <Waypoints />
-                      跳板
+                      {{ t("sidebar.jumpBadge") }}
                     </span>
                     <span
                       v-if="hostProxyInfo(host)"
@@ -640,8 +647,8 @@ function meterLevel(value: number): string | undefined {
                   v-if="props.mobileMode"
                   type="button"
                   class="op-btn op-btn-more"
-                  title="主机操作菜单"
-                  :aria-label="`${host.name} 更多操作`"
+                  :title="t('sidebar.hostActionsTitle')"
+                  :aria-label="t('sidebar.hostMoreActions', { name: host.name })"
                   @click="openHostContextMenu($event, host)"
                 >
                   <MoreVertical :size="16" />
@@ -650,8 +657,8 @@ function meterLevel(value: number): string | undefined {
                   <button
                     type="button"
                     class="op-btn"
-                    title="编辑主机"
-                    aria-label="编辑主机"
+                    :title="t('sidebar.editHost')"
+                    :aria-label="t('sidebar.editHost')"
                     @click="emit('editHost', host)"
                   >
                     <Pencil :size="13" />
@@ -659,8 +666,8 @@ function meterLevel(value: number): string | undefined {
                   <button
                     type="button"
                     class="op-btn danger"
-                    title="删除主机"
-                    aria-label="删除主机"
+                    :title="t('sidebar.deleteHost')"
+                    :aria-label="t('sidebar.deleteHost')"
                     @click="handleDeleteHost(host)"
                   >
                     <Trash2 :size="13" />
@@ -669,7 +676,7 @@ function meterLevel(value: number): string | undefined {
               </div>
             </li>
             <li v-if="hostsInGroup(group.id).length === 0" class="group-empty">
-              暂无主机
+              {{ t("sidebar.groupEmpty") }}
             </li>
           </ul>
         </section>
@@ -677,7 +684,7 @@ function meterLevel(value: number): string | undefined {
         <!-- Ungrouped hosts -->
         <section v-if="ungroupedHosts.length > 0" class="group-section">
           <div class="group-header ungrouped-label">
-            <span class="group-name">未分组</span>
+            <span class="group-name">{{ t("sidebar.ungrouped") }}</span>
             <span class="group-count">{{ ungroupedHosts.length }}</span>
           </div>
           <ul class="host-list">
@@ -690,7 +697,7 @@ function meterLevel(value: number): string | undefined {
               <button
                 type="button"
                 class="host-main-btn"
-                :title="`连接 ${host.username}@${host.hostname}:${host.port}`"
+                :title="t('sidebar.connectTo', { target: `${host.username}@${host.hostname}:${host.port}` })"
                 @click="emit('connectHost', host)"
               >
                 <span
@@ -712,17 +719,17 @@ function meterLevel(value: number): string | undefined {
                       v-if="host.envColor"
                       class="badge env-badge"
                       :class="`badge-${HOST_ENV_COLOR_META[host.envColor].tone}`"
-                      :title="HOST_ENV_COLOR_META[host.envColor].label"
+                      :title="getHostEnvColorLabel(host.envColor)"
                     >
                       {{ HOST_ENV_COLOR_META[host.envColor].shortLabel }}
                     </span>
                     <span
                       v-if="host.jumpHostId"
                       class="badge jump-badge"
-                      :title="`跳板机：${hostsStore.findHostById(host.jumpHostId)?.name ?? host.jumpHostId}`"
+                      :title="t('sidebar.jumpHostTitle', { name: hostsStore.findHostById(host.jumpHostId)?.name ?? host.jumpHostId })"
                     >
                       <Waypoints />
-                      跳板
+                      {{ t("sidebar.jumpBadge") }}
                     </span>
                     <span
                       v-if="hostProxyInfo(host)"
@@ -743,8 +750,8 @@ function meterLevel(value: number): string | undefined {
                   v-if="props.mobileMode"
                   type="button"
                   class="op-btn op-btn-more"
-                  title="主机操作菜单"
-                  :aria-label="`${host.name} 更多操作`"
+                  :title="t('sidebar.hostActionsTitle')"
+                  :aria-label="t('sidebar.hostMoreActions', { name: host.name })"
                   @click="openHostContextMenu($event, host)"
                 >
                   <MoreVertical :size="16" />
@@ -753,8 +760,8 @@ function meterLevel(value: number): string | undefined {
                   <button
                     type="button"
                     class="op-btn"
-                    title="编辑主机"
-                    aria-label="编辑主机"
+                    :title="t('sidebar.editHost')"
+                    :aria-label="t('sidebar.editHost')"
                     @click="emit('editHost', host)"
                   >
                     <Pencil :size="13" />
@@ -762,8 +769,8 @@ function meterLevel(value: number): string | undefined {
                   <button
                     type="button"
                     class="op-btn danger"
-                    title="删除主机"
-                    aria-label="删除主机"
+                    :title="t('sidebar.deleteHost')"
+                    :aria-label="t('sidebar.deleteHost')"
                     @click="handleDeleteHost(host)"
                   >
                     <Trash2 :size="13" />
@@ -778,7 +785,7 @@ function meterLevel(value: number): string | undefined {
           v-if="hostsStore.searchQuery.trim() && hostsStore.filteredHosts.length === 0 && hostsStore.hosts.length > 0"
           class="no-match"
         >
-          没有匹配 “{{ hostsStore.searchQuery.trim() }}” 的主机
+          {{ t("sidebar.noMatch", { query: hostsStore.searchQuery.trim() }) }}
         </p>
       </div>
 
@@ -787,14 +794,14 @@ function meterLevel(value: number): string | undefined {
         v-if="isConnected && activeTab?.telemetry"
         type="button"
         class="mini-telemetry"
-        title="点击切换至完整服务器性能与后台服务监控"
+        :title="t('sidebar.miniTelemetryTitle')"
         @click="sidebarMode = 'monitor'"
       >
         <span class="mini-head">
           <span class="status-dot" data-state="connected" aria-hidden="true" />
           <span class="mini-host">{{ activeTab.title }}</span>
           <span class="mini-more">
-            {{ activeTab.telemetry.services.length }} 服务
+            {{ t("sidebar.servicesCount", { count: activeTab.telemetry.services.length }) }}
             <ChevronRight :size="12" />
           </span>
         </span>
@@ -815,7 +822,7 @@ function meterLevel(value: number): string | undefined {
             />
           </span>
           <span class="mini-metric">
-            <span class="mini-label">内存</span>
+            <span class="mini-label">{{ t("sidebar.memShort") }}</span>
             <strong>{{ activeTab.telemetry.memPercent.toFixed(0) }}%</strong>
             <span
               class="meter"
@@ -824,7 +831,7 @@ function meterLevel(value: number): string | undefined {
             />
           </span>
           <span v-if="activeTab.telemetry.disks[0]" class="mini-metric">
-            <span class="mini-label">磁盘</span>
+            <span class="mini-label">{{ t("sidebar.diskShort") }}</span>
             <strong>{{ activeTab.telemetry.disks[0].usedPercent.toFixed(0) }}%</strong>
             <span
               class="meter"
@@ -863,8 +870,8 @@ function meterLevel(value: number): string | undefined {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="快速连接"
-        aria-label="快速连接"
+        :title="t('sidebar.quickConnect')"
+        :aria-label="t('sidebar.quickConnect')"
         @click="emit('quickConnect')"
       >
         <Zap />
@@ -872,8 +879,8 @@ function meterLevel(value: number): string | undefined {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm foot-cred"
-        :title="`凭据库 (${hostsStore.credentials.length})`"
-        :aria-label="`凭据库，共 ${hostsStore.credentials.length} 条`"
+        :title="t('sidebar.credentialsTitle', { count: hostsStore.credentials.length })"
+        :aria-label="t('sidebar.credentialsAria', { count: hostsStore.credentials.length })"
         @click="emit('openCredentials')"
       >
         <KeyRound />
@@ -884,8 +891,8 @@ function meterLevel(value: number): string | undefined {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="收藏 / 历史命令"
-        aria-label="收藏与历史命令"
+        :title="t('sidebar.snippetsTitle')"
+        :aria-label="t('sidebar.snippetsAria')"
         @click="emit('openSnippets')"
       >
         <History />
@@ -893,8 +900,8 @@ function meterLevel(value: number): string | undefined {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm"
-        title="导入 / 导出"
-        aria-label="导入与导出"
+        :title="t('sidebar.importExportTitle')"
+        :aria-label="t('sidebar.importExportAria')"
         @click="emit('openImportExport')"
       >
         <ArrowDownUp />
@@ -903,15 +910,15 @@ function meterLevel(value: number): string | undefined {
       <button
         type="button"
         class="btn btn-ghost btn-sm"
-        title="设置"
+        :title="t('common.settings')"
         @click="emit('openSettings')"
       >
         <Settings />
-        设置
+        {{ t("common.settings") }}
       </button>
     </footer>
 
-    <ContextMenu ref="hostMenuRef" aria-label="主机快捷操作菜单" />
+    <ContextMenu ref="hostMenuRef" :aria-label="t('sidebar.hostMenuAria')" />
   </aside>
 </template>
 

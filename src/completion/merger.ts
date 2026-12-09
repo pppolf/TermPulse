@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { CompletionCandidate } from "./draft";
 
 export interface MergedCandidate extends CompletionCandidate {
@@ -78,10 +79,10 @@ export function mergeCandidates(
       kind: "command",
       description:
         h.source === "snippet"
-          ? "收藏片段"
+          ? t("completion.desc.snippet")
           : h.sameHost
-            ? `本机历史 ×${h.useCount}`
-            : `历史 ×${h.useCount}`,
+            ? t("completion.desc.hostHistory", { count: h.useCount })
+            : t("completion.desc.history", { count: h.useCount }),
       sourceTag: h.source === "snippet" ? "收藏" : "历史",
       replaceWholeDraft: true,
       historyId: h.source === "history" ? h.id : undefined,

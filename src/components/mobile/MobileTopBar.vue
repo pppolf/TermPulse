@@ -13,7 +13,10 @@ import {
   WifiOff,
   Zap,
 } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { SessionTab } from "@/stores/sessions";
+
+const { t } = useI18n();
 
 export type MobileView = "hosts" | "terminal" | "files" | "monitor";
 
@@ -47,15 +50,15 @@ const stateLabel = computed(() => {
   }
   switch (tab.state) {
     case "connecting":
-      return "连接中";
+      return t("state.connecting");
     case "verifying_host_key":
-      return "核对指纹";
+      return t("state.verifyingHostKey");
     case "authenticating":
-      return "认证中";
+      return t("state.authenticating");
     case "connected":
-      return tab.isReconnectSession ? "新会话" : "已连接";
+      return tab.isReconnectSession ? t("state.connectedNewShort") : t("state.connected");
     case "disconnected":
-      return "已断开";
+      return t("state.disconnected");
   }
 });
 
@@ -64,11 +67,11 @@ const viewHeading = computed(() => {
     case "hosts":
       return "TermPulse";
     case "files":
-      return "远程文件";
+      return t("mobileTop.headingFiles");
     case "monitor":
-      return "实时监控";
+      return t("mobileTop.headingMonitor");
     default:
-      return "终端";
+      return t("mobileTop.headingTerminal");
   }
 });
 </script>
@@ -81,7 +84,7 @@ const viewHeading = computed(() => {
         v-if="props.activeTab && props.activeView !== 'hosts'"
         type="button"
         class="session-pill"
-        :aria-label="`当前会话 ${props.activeTab.title}，点按切换会话或打开操作菜单`"
+        :aria-label="t('mobileTop.sessionPillAria', { title: props.activeTab.title })"
         @click="emit('openSessionSheet')"
       >
         <span
@@ -94,7 +97,7 @@ const viewHeading = computed(() => {
           <span class="session-pill-sub">
             {{ stateLabel }}
             <template v-if="props.activeForwardCount > 0">
-              · {{ props.activeForwardCount }} 转发
+              · {{ t("mobileTop.forwardsCount", { count: props.activeForwardCount }) }}
             </template>
           </span>
         </span>
@@ -115,11 +118,11 @@ const viewHeading = computed(() => {
         v-if="props.isOffline"
         class="badge badge-danger badge-pill offline-badge"
         role="status"
-        aria-label="当前网络离线"
-        title="当前网络离线"
+        :aria-label="t('mobileTop.offlineAria')"
+        :title="t('mobileTop.offlineAria')"
       >
         <WifiOff aria-hidden="true" />
-        <span class="offline-text">离线</span>
+        <span class="offline-text">{{ t("mobileTop.offlineShort") }}</span>
       </span>
     </div>
 
@@ -129,24 +132,24 @@ const viewHeading = computed(() => {
         v-if="props.hasUpdate && props.activeView === 'hosts'"
         type="button"
         class="btn btn-sm mtop-update-btn"
-        :aria-label="`发现新版本 v${props.updateVersion || ''}，点击更新`"
-        :title="`发现新版本 v${props.updateVersion || ''}，点击更新`"
+        :aria-label="t('mobileTop.updateAria', { version: props.updateVersion || '' })"
+        :title="t('mobileTop.updateAria', { version: props.updateVersion || '' })"
         @click="emit('openUpdate')"
       >
         <CloudDownload aria-hidden="true" />
-        <span class="mtop-btn-label">更新</span>
+        <span class="mtop-btn-label">{{ t("mobileTop.updateShort") }}</span>
       </button>
 
       <button
         v-if="props.showVaultBadge"
         type="button"
         class="btn btn-sm mtop-vault-btn"
-        :aria-label="props.vaultLegacy ? '升级凭据保险库' : '解锁凭据保险库'"
-        :title="props.vaultLegacy ? '升级凭据保险库' : '解锁凭据保险库'"
+        :aria-label="props.vaultLegacy ? t('mobileTop.vaultUpgradeAria') : t('mobileTop.vaultUnlockAria')"
+        :title="props.vaultLegacy ? t('mobileTop.vaultUpgradeAria') : t('mobileTop.vaultUnlockAria')"
         @click="emit('openVault')"
       >
         <Lock aria-hidden="true" />
-        <span class="mtop-btn-label">{{ props.vaultLegacy ? "升级" : "解锁" }}</span>
+        <span class="mtop-btn-label">{{ props.vaultLegacy ? t("mobileTop.vaultUpgradeShort") : t("mobileTop.vaultUnlockShort") }}</span>
       </button>
 
       <button
@@ -156,14 +159,14 @@ const viewHeading = computed(() => {
         @click="emit('reconnect')"
       >
         <RotateCw aria-hidden="true" />
-        <span>重连</span>
+        <span>{{ t("mobileTop.reconnectShort") }}</span>
       </button>
 
       <button
         type="button"
         class="btn btn-ghost btn-icon mtop-icon-btn"
-        aria-label="快速连接"
-        title="快速连接"
+        :aria-label="t('mobileSheet.quickConnect')"
+        :title="t('mobileSheet.quickConnect')"
         @click="emit('quickConnect')"
       >
         <Zap aria-hidden="true" />
@@ -173,7 +176,7 @@ const viewHeading = computed(() => {
         v-if="props.activeView === 'hosts'"
         type="button"
         class="btn btn-ghost btn-icon mtop-icon-btn"
-        :aria-label="props.isDark ? '切换到浅色外观' : '切换到深色外观'"
+        :aria-label="props.isDark ? t('mobileTop.switchLight') : t('mobileTop.switchDark')"
         @click="emit('toggleAppearance')"
       >
         <Sun v-if="props.isDark" aria-hidden="true" />
@@ -184,7 +187,7 @@ const viewHeading = computed(() => {
         v-if="props.activeView === 'hosts'"
         type="button"
         class="btn btn-ghost btn-icon mtop-icon-btn"
-        aria-label="应用设置"
+        :aria-label="t('mobileSheet.appSettings')"
         @click="emit('openSettings')"
       >
         <Settings aria-hidden="true" />
@@ -194,7 +197,7 @@ const viewHeading = computed(() => {
         v-else
         type="button"
         class="btn btn-ghost btn-icon mtop-icon-btn"
-        aria-label="会话与终端操作菜单"
+        :aria-label="t('mobileTop.sessionMenuAria')"
         @click="emit('openSessionSheet')"
       >
         <MoreHorizontal aria-hidden="true" />

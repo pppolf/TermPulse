@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
 import { Eye, EyeOff, Info, KeySquare, LogIn, X } from "@lucide/vue";
+import { useI18n } from "@/i18n";
 import type { KeyboardInteractiveChallenge } from "@/types/session";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   challenge: KeyboardInteractiveChallenge | null;
@@ -72,7 +75,7 @@ function handleSubmit() {
       </div>
       <div class="modal-heading">
         <h1 id="kbd-auth-title" class="modal-title">
-          {{ props.challenge?.name?.trim() || "交互式身份验证（2FA / PAM）" }}
+          {{ props.challenge?.name?.trim() || t("kbdAuth.defaultTitle") }}
         </h1>
         <p v-if="props.challenge" class="modal-subtitle mono">
           {{ props.challenge.username }}@{{ props.challenge.hostname }}:{{ props.challenge.port }}
@@ -81,8 +84,8 @@ function handleSubmit() {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="取消验证"
-        aria-label="取消验证"
+        :title="t('kbdAuth.cancelTitle')"
+        :aria-label="t('kbdAuth.cancelTitle')"
         @click="emit('cancel')"
       >
         <X />
@@ -100,7 +103,7 @@ function handleSubmit() {
         :key="idx"
         class="field"
       >
-        <label :for="`kbd-prompt-${idx}`">{{ field.prompt.trim() || `验证项 ${idx + 1}` }}</label>
+        <label :for="`kbd-prompt-${idx}`">{{ field.prompt.trim() || t("kbdAuth.promptFallback", { index: idx + 1 }) }}</label>
         <div class="input-group">
           <input
             :id="`kbd-prompt-${idx}`"
@@ -117,8 +120,8 @@ function handleSubmit() {
             v-if="!field.echo"
             type="button"
             class="btn btn-icon"
-            :title="revealed[idx] ? '隐藏输入' : '显示输入'"
-            :aria-label="revealed[idx] ? '隐藏输入' : '显示输入'"
+            :title="revealed[idx] ? t('kbdAuth.hideInput') : t('kbdAuth.showInput')"
+            :aria-label="revealed[idx] ? t('kbdAuth.hideInput') : t('kbdAuth.showInput')"
             :aria-pressed="revealed[idx]"
             @click="revealed[idx] = !revealed[idx]"
           >
@@ -129,10 +132,10 @@ function handleSubmit() {
       </div>
 
       <footer class="actions">
-        <button type="button" class="btn" @click="emit('cancel')">取消连接</button>
+        <button type="button" class="btn" @click="emit('cancel')">{{ t("kbdAuth.cancelBtn") }}</button>
         <button type="submit" class="btn btn-primary">
           <LogIn aria-hidden="true" />
-          提交验证
+          {{ t("kbdAuth.submitBtn") }}
         </button>
       </footer>
     </form>

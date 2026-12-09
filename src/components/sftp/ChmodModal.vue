@@ -4,6 +4,7 @@ import { CircleAlert, LoaderCircle, Shield, X } from "@lucide/vue";
 import type { SftpEntry } from "@/api/completion";
 import { formatIpcError } from "@/api/session";
 import { sftpChmod } from "@/api/sftp";
+import { useI18n } from "@/i18n";
 import {
   bitsToMode,
   formatOctalMode,
@@ -11,6 +12,8 @@ import {
   modeToBits,
   parseOctalMode,
 } from "@/utils/permissions";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   sessionId: string | null;
@@ -31,12 +34,12 @@ const octalInput = ref("644");
 const saving = ref(false);
 const errorText = ref<string | null>(null);
 
-const presets = [
-  { label: "644 文件默认", mode: 0o644 },
-  { label: "755 目录/脚本", mode: 0o755 },
-  { label: "600 仅属主读写", mode: 0o600 },
-  { label: "700 私有目录", mode: 0o700 },
-];
+const presets = computed(() => [
+  { label: t("chmod.preset644"), mode: 0o644 },
+  { label: t("chmod.preset755"), mode: 0o755 },
+  { label: t("chmod.preset600"), mode: 0o600 },
+  { label: t("chmod.preset700"), mode: 0o700 },
+]);
 
 const isOpen = computed(() => props.entries.length > 0);
 const isBatch = computed(() => props.entries.length > 1);
@@ -115,7 +118,7 @@ async function handleSubmit() {
   }
   const parsed = parseOctalMode(octalInput.value);
   if (parsed === null) {
-    errorText.value = "请输入有效的 3 或 4 位八进制权限（例如 644、755、0600）。";
+    errorText.value = t("chmod.errInvalid");
     octalInputRef.value?.focus();
     return;
   }
@@ -139,7 +142,11 @@ async function handleSubmit() {
     if (failures.length > 0) {
       errorText.value =
         succeeded.length > 0
-          ? `已完成 ${succeeded.length}/${props.entries.length} 项；失败：${failures[0]}`
+          ? t("chmod.partialFail", {
+              done: succeeded.length,
+              total: props.entries.length,
+              error: failures[0],
+            })
           : failures[0];
     } else {
       emit("close");
@@ -163,14 +170,18 @@ async function handleSubmit() {
       </div>
       <div class="modal-heading">
         <h1 id="chmod-title" class="modal-title">
-          {{ isBatch ? `批量修改权限（${props.entries.length} 项）` : "修改文件权限（chmod）" }}
+          {{
+            isBatch
+              ? t("chmod.titleBatch", { count: props.entries.length })
+              : t("chmod.titleSingle")
+          }}
         </h1>
         <p
           v-if="isBatch"
           class="modal-subtitle chmod-path"
           :title="props.entries.map((e) => e.name).join(', ')"
         >
-          将为选中的 {{ props.entries.length }} 个文件/目录统一设置权限
+          {{ t("chmod.subtitleBatch", { count: props.entries.length }) }}
         </p>
         <p
           v-else-if="primaryEntry"
@@ -183,8 +194,8 @@ async function handleSubmit() {
       <button
         type="button"
         class="btn btn-ghost btn-icon btn-sm modal-close"
-        title="关闭"
-        aria-label="关闭"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
         <X />
@@ -194,7 +205,7 @@ async function handleSubmit() {
     <form class="modal-form" @submit.prevent="handleSubmit">
       <div class="chmod-top">
         <div class="field chmod-octal-field">
-          <label for="chmod-octal">八进制权限</label>
+          <label for="chmod-octal">{{ t("chmod.octalLabel") }}</label>
           <input
             id="chmod-octal"
             ref="octalInputRef"
@@ -211,43 +222,43 @@ async function handleSubmit() {
           />
         </div>
         <div class="chmod-preview">
-          <span class="field-label">符号预览</span>
+          <span class="field-label">{{ t("chmod.symbolicLabel") }}</span>
           <code class="chmod-sym">{{ !isBatch && primaryEntry?.isDir ? "d" : "-" }}{{ symbolicPreview }}</code>
         </div>
       </div>
 
-      <table class="chmod-grid" aria-label="权限位矩阵">
+      <table class="chmod-grid" :aria-label="t('chmod.gridAria')">
         <thead>
           <tr>
-            <th scope="col">角色</th>
-            <th scope="col">读取 (r)</th>
-            <th scope="col">写入 (w)</th>
-            <th scope="col">执行 (x)</th>
+            <th scope="col">{{ t("chmod.colRole") }}</th>
+            <th scope="col">{{ t("chmod.colRead") }}</th>
+            <th scope="col">{{ t("chmod.colWrite") }}</th>
+            <th scope="col">{{ t("chmod.colExec") }}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row">所有者 (Owner)</th>
-            <td><input v-model="bits.ownerRead" type="checkbox" aria-label="所有者可读" @change="handleBitToggle" /></td>
-            <td><input v-model="bits.ownerWrite" type="checkbox" aria-label="所有者可写" @change="handleBitToggle" /></td>
-            <td><input v-model="bits.ownerExec" type="checkbox" aria-label="所有者可执行" @change="handleBitToggle" /></td>
+            <th scope="row">{{ t("chmod.roleOwner") }}</th>
+            <td><input v-model="bits.ownerRead" type="checkbox" :aria-label="t('chmod.ownerReadAria')" @change="handleBitToggle" /></td>
+            <td><input v-model="bits.ownerWrite" type="checkbox" :aria-label="t('chmod.ownerWriteAria')" @change="handleBitToggle" /></td>
+            <td><input v-model="bits.ownerExec" type="checkbox" :aria-label="t('chmod.ownerExecAria')" @change="handleBitToggle" /></td>
           </tr>
           <tr>
-            <th scope="row">用户组 (Group)</th>
-            <td><input v-model="bits.groupRead" type="checkbox" aria-label="用户组可读" @change="handleBitToggle" /></td>
-            <td><input v-model="bits.groupWrite" type="checkbox" aria-label="用户组可写" @change="handleBitToggle" /></td>
-            <td><input v-model="bits.groupExec" type="checkbox" aria-label="用户组可执行" @change="handleBitToggle" /></td>
+            <th scope="row">{{ t("chmod.roleGroup") }}</th>
+            <td><input v-model="bits.groupRead" type="checkbox" :aria-label="t('chmod.groupReadAria')" @change="handleBitToggle" /></td>
+            <td><input v-model="bits.groupWrite" type="checkbox" :aria-label="t('chmod.groupWriteAria')" @change="handleBitToggle" /></td>
+            <td><input v-model="bits.groupExec" type="checkbox" :aria-label="t('chmod.groupExecAria')" @change="handleBitToggle" /></td>
           </tr>
           <tr>
-            <th scope="row">其他人 (Other)</th>
-            <td><input v-model="bits.otherRead" type="checkbox" aria-label="其他人可读" @change="handleBitToggle" /></td>
-            <td><input v-model="bits.otherWrite" type="checkbox" aria-label="其他人可写" @change="handleBitToggle" /></td>
-            <td><input v-model="bits.otherExec" type="checkbox" aria-label="其他人可执行" @change="handleBitToggle" /></td>
+            <th scope="row">{{ t("chmod.roleOther") }}</th>
+            <td><input v-model="bits.otherRead" type="checkbox" :aria-label="t('chmod.otherReadAria')" @change="handleBitToggle" /></td>
+            <td><input v-model="bits.otherWrite" type="checkbox" :aria-label="t('chmod.otherWriteAria')" @change="handleBitToggle" /></td>
+            <td><input v-model="bits.otherExec" type="checkbox" :aria-label="t('chmod.otherExecAria')" @change="handleBitToggle" /></td>
           </tr>
         </tbody>
       </table>
 
-      <div class="chmod-presets" role="group" aria-label="常用权限预设">
+      <div class="chmod-presets" role="group" :aria-label="t('chmod.presetsAria')">
         <button
           v-for="p in presets"
           :key="p.mode"
@@ -265,10 +276,16 @@ async function handleSubmit() {
       </p>
 
       <footer class="actions">
-        <button type="button" class="btn" :disabled="saving" @click="emit('close')">取消</button>
+        <button type="button" class="btn" :disabled="saving" @click="emit('close')">{{ t("common.cancel") }}</button>
         <button type="submit" class="btn btn-primary" :disabled="saving">
           <LoaderCircle v-if="saving" :size="14" class="spin" aria-hidden="true" />
-          {{ saving ? "应用中…" : isBatch ? `批量应用到 ${props.entries.length} 项` : "应用权限" }}
+          {{
+            saving
+              ? t("chmod.applying")
+              : isBatch
+                ? t("chmod.applyBatch", { count: props.entries.length })
+                : t("chmod.applySingle")
+          }}
         </button>
       </footer>
     </form>

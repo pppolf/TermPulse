@@ -134,7 +134,7 @@ impl DualSftpClient {
                 resumed_from_bytes: None,
                 files_done: Some(0),
                 files_total: Some(files_total),
-                current_file: Some("准备远端目录…".into()),
+                current_file: Some("Preparing remote directories…".into()),
             });
         }
 
@@ -867,7 +867,7 @@ impl DualSftpClient {
                 resumed_from_bytes: None,
                 files_done: Some(0),
                 files_total: Some(files_total),
-                current_file: Some("准备下载…".into()),
+                current_file: Some("Preparing download…".into()),
             });
         }
 

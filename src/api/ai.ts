@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "@/i18n";
 
 export type AiRiskLevel = "safe" | "caution" | "destructive";
 
@@ -41,12 +42,19 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
   },
   {
     id: "ollama",
-    label: "本地 Ollama",
+    label: "Local Ollama",
     baseUrl: "http://127.0.0.1:11434/v1",
     model: "qwen2.5-coder:7b",
     requiresKey: false,
   },
 ];
+
+export function getAiProviderLabel(preset: AiProviderPreset): string {
+  if (preset.id === "ollama") {
+    return t("ai.preset.ollama");
+  }
+  return preset.label;
+}
 
 export async function aiSetApiKey(apiKey: string | null): Promise<boolean> {
   return invoke<boolean>("ai_set_api_key", { apiKey });

@@ -27,6 +27,7 @@ import {
   Unplug,
 } from "@lucide/vue";
 import { quoteShellPath } from "@/completion/quoting";
+import { useI18n } from "@/i18n";
 import type {
   ContainerInfo,
   RunningService,
@@ -53,6 +54,7 @@ const emit = defineEmits<{
   fillCommand: [command: string];
 }>();
 
+const { t, locale } = useI18n();
 const serviceFilter = ref("");
 const containerFilter = ref("");
 const copiedIp = ref(false);
@@ -188,7 +190,7 @@ function formatBytes(bytes: number): string {
 
 function formatRate(bps: number | null): string {
   if (bps === null) {
-    return "采样中…";
+    return t("monitor.sampling");
   }
   if (bps < 1024) {
     return `${bps} B/s`;
@@ -201,22 +203,26 @@ function formatRate(bps: number | null): string {
 
 function formatUptime(secs: number): string {
   if (secs < 60) {
-    return `${secs}秒`;
+    return t("monitor.uptimeSec", { s: secs });
   }
   const days = Math.floor(secs / 86400);
   const hours = Math.floor((secs % 86400) / 3600);
   const mins = Math.floor((secs % 3600) / 60);
   if (days > 0) {
-    return `${days}天 ${hours}小时`;
+    return t("monitor.uptimeDays", { d: days, h: hours });
   }
   if (hours > 0) {
-    return `${hours}小时 ${mins}分`;
+    return t("monitor.uptimeHours", { h: hours, m: mins });
   }
-  return `${mins}分钟`;
+  return t("monitor.uptimeMins", { m: mins });
 }
 
 /* ---------- Presentational helpers (styling only) ---------- */
-const LOAD_LABELS = ["1 分钟", "5 分钟", "15 分钟"] as const;
+const loadLabels = computed(() => [
+  t("monitor.load1m"),
+  t("monitor.load5m"),
+  t("monitor.load15m"),
+]);
 
 /** Maps a usage percentage to the global `.meter[data-level]` scale. */
 function meterLevel(pct: number | null | undefined): "warn" | "danger" | undefined {
@@ -247,15 +253,15 @@ function loadPercent(t: ServerTelemetry): number {
 
 const liveStatus = computed<{ state: string; label: string }>(() => {
   if (props.error) {
-    return { state: "error", label: "采集失败" };
+    return { state: "error", label: t("monitor.statusError") };
   }
   if (props.paused) {
-    return { state: "disconnected", label: "已暂停" };
+    return { state: "disconnected", label: t("monitor.statusPaused") };
   }
   if (!props.telemetry) {
-    return { state: "connecting", label: "采集中" };
+    return { state: "connecting", label: t("monitor.statusSampling") };
   }
-  return { state: "connected", label: "实时" };
+  return { state: "connected", label: t("monitor.statusLive") };
 });
 
 const sampledAtLabel = computed(() => {
@@ -263,18 +269,20 @@ const sampledAtLabel = computed(() => {
   if (!ms) {
     return "";
   }
-  return new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
+  return new Date(ms).toLocaleTimeString(locale.value === "zh-CN" ? "zh-CN" : "en-US", {
+    hour12: false,
+  });
 });
 /* ----------------------------------------------------------- */
 
 function sourceBadgeLabel(src: string): string {
   switch (src) {
     case "systemd":
-      return "systemd 服务";
+      return t("monitor.srcSystemd");
     case "openrc":
-      return "OpenRC 服务";
+      return t("monitor.srcOpenrc");
     default:
-      return "后台进程";
+      return t("monitor.srcProcess");
   }
 }
 
@@ -299,9 +307,9 @@ function inspectServiceLogs(svc: RunningService) {
   <div class="monitor-panel">
     <div v-if="!props.connected" class="empty-state monitor-empty">
       <div class="empty-icon"><Unplug /></div>
-      <p class="empty-title">当前未连接 SSH 会话</p>
+      <p class="empty-title">{{ t("monitor.disconnectedTitle") }}</p>
       <span class="empty-note">
-        连接任意 Linux 服务器后，此处将通过独立通道实时采集 CPU、内存、磁盘、网络与后台运行服务（不影响终端交互）。
+        {{ t("monitor.disconnectedNote") }}
       </span>
     </div>
 
@@ -322,14 +330,14 @@ function inspectServiceLogs(svc: RunningService) {
                   type="button"
                   class="btn btn-ghost btn-icon copy-ip-btn"
                   :class="{ copied: copiedIp }"
-                  :title="copiedIp ? '已复制' : '复制服务器地址'"
-                  :aria-label="`复制服务器地址 ${props.hostAddress}`"
+                  :title="copiedIp ? t('monitor.copied') : t('monitor.copyAddress')"
+                  :aria-label="t('monitor.copyAddressAria', { addr: props.hostAddress })"
                   @click="copyHostAddress"
                 >
                   <Check v-if="copiedIp" />
                   <Copy v-else />
                 </button>
-                <span class="visually-hidden" aria-live="polite">{{ copiedIp ? "已复制" : "" }}</span>
+                <span class="visually-hidden" aria-live="polite">{{ copiedIp ? t("monitor.copied") : "" }}</span>
               </div>
             </div>
             <div class="toolbar-ops">
@@ -337,8 +345,8 @@ function inspectServiceLogs(svc: RunningService) {
                 type="button"
                 class="btn btn-ghost btn-icon btn-sm"
                 :aria-pressed="props.paused"
-                :title="props.paused ? '继续采集' : '暂停采集'"
-                :aria-label="props.paused ? '继续采集' : '暂停采集'"
+                :title="props.paused ? t('monitor.resumePolling') : t('monitor.pausePolling')"
+                :aria-label="props.paused ? t('monitor.resumePolling') : t('monitor.pausePolling')"
                 @click="emit('togglePause')"
               >
                 <Play v-if="props.paused" />
@@ -348,8 +356,8 @@ function inspectServiceLogs(svc: RunningService) {
                 type="button"
                 class="btn btn-ghost btn-icon btn-sm"
                 :disabled="props.loading"
-                title="立即刷新"
-                aria-label="立即刷新"
+                :title="t('monitor.refreshNow')"
+                :aria-label="t('monitor.refreshNow')"
                 @click="emit('refresh')"
               >
                 <RefreshCw :class="{ spin: props.loading }" />
@@ -362,7 +370,7 @@ function inspectServiceLogs(svc: RunningService) {
               <span class="status-dot" :data-state="liveStatus.state" aria-hidden="true" />
               {{ liveStatus.label }}
             </span>
-            <span v-if="sampledAtLabel" class="sampled-at" :title="`最近采样 ${sampledAtLabel}`">
+            <span v-if="sampledAtLabel" class="sampled-at" :title="t('monitor.sampledAt', { time: sampledAtLabel })">
               {{ sampledAtLabel }}
             </span>
           </div>
@@ -370,10 +378,10 @@ function inspectServiceLogs(svc: RunningService) {
           <div v-if="props.telemetry" class="os-meta">
             <span class="os-name" :title="props.telemetry.osName">{{ props.telemetry.osName }}</span>
             <span class="os-detail">
-              <span class="os-chip">{{ props.telemetry.cpuCores }} 核</span>
+              <span class="os-chip">{{ t("monitor.cores", { count: props.telemetry.cpuCores }) }}</span>
               <span v-if="props.telemetry.arch" class="os-chip">{{ props.telemetry.arch }}</span>
-              <span class="os-chip" title="运行时长">
-                <Clock aria-hidden="true" />运行 {{ formatUptime(props.telemetry.uptimeSecs) }}
+              <span class="os-chip" :title="t('monitor.uptimeTitle')">
+                <Clock aria-hidden="true" />{{ t("monitor.uptimeLabel", { duration: formatUptime(props.telemetry.uptimeSecs) }) }}
               </span>
             </span>
           </div>
@@ -382,12 +390,12 @@ function inspectServiceLogs(svc: RunningService) {
 
       <div v-if="props.error" class="callout callout-danger err-box" role="alert">
         <CircleAlert aria-hidden="true" />
-        <span class="err-text">采集失败：{{ props.error }}</span>
+        <span class="err-text">{{ t("monitor.errorPrefix", { error: props.error }) }}</span>
       </div>
 
       <div v-if="!props.telemetry && !props.error" class="empty-state loading-box">
         <div class="empty-icon"><LoaderCircle class="spin" /></div>
-        <p>正在采集服务器性能指标…</p>
+        <p>{{ t("monitor.loading") }}</p>
       </div>
 
       <div v-else-if="props.telemetry" class="metrics-scroll">
@@ -399,7 +407,7 @@ function inspectServiceLogs(svc: RunningService) {
               CPU
             </span>
             <span class="metric-aside">
-              {{ props.telemetry.cpuCores }} 核<template v-if="props.telemetry.arch"> · {{ props.telemetry.arch }}</template>
+              {{ t("monitor.cores", { count: props.telemetry.cpuCores }) }}<template v-if="props.telemetry.arch"> · {{ props.telemetry.arch }}</template>
             </span>
           </div>
           <div class="metric-value-row">
@@ -410,12 +418,12 @@ function inspectServiceLogs(svc: RunningService) {
             >
               {{ props.telemetry.cpuPercent.toFixed(1) }}<span class="metric-unit">%</span>
             </strong>
-            <span v-else class="metric-pending">采样中…</span>
+            <span v-else class="metric-pending">{{ t("monitor.sampling") }}</span>
           </div>
           <div
             class="meter"
             role="progressbar"
-            aria-label="CPU 使用率"
+            :aria-label="t('monitor.cpuAria')"
             aria-valuemin="0"
             aria-valuemax="100"
             :aria-valuenow="props.telemetry.cpuPercent ?? 0"
@@ -446,7 +454,7 @@ function inspectServiceLogs(svc: RunningService) {
           <div class="metric-head">
             <span class="metric-label">
               <span class="metric-icon" aria-hidden="true"><MemoryStick /></span>
-              内存
+              {{ t("monitor.memory") }}
             </span>
           </div>
           <div class="metric-value-row">
@@ -461,7 +469,7 @@ function inspectServiceLogs(svc: RunningService) {
           <div
             class="meter"
             role="progressbar"
-            aria-label="内存使用率"
+            :aria-label="t('monitor.memoryAria')"
             aria-valuemin="0"
             aria-valuemax="100"
             :aria-valuenow="props.telemetry.memPercent"
@@ -499,7 +507,7 @@ function inspectServiceLogs(svc: RunningService) {
             <div
               class="meter meter-thin"
               role="progressbar"
-              aria-label="Swap 使用率"
+              :aria-label="t('monitor.swapAria')"
               aria-valuemin="0"
               aria-valuemax="100"
               :aria-valuenow="props.telemetry.swapPercent"
@@ -514,9 +522,9 @@ function inspectServiceLogs(svc: RunningService) {
           <div class="metric-head">
             <span class="metric-label">
               <span class="metric-icon" aria-hidden="true"><HardDrive /></span>
-              磁盘
+              {{ t("monitor.disk") }}
             </span>
-            <span class="metric-aside">{{ props.telemetry.disks.length }} 个挂载点</span>
+            <span class="metric-aside">{{ t("monitor.mounts", { count: props.telemetry.disks.length }) }}</span>
           </div>
           <div
             v-for="disk in props.telemetry.disks"
@@ -532,7 +540,7 @@ function inspectServiceLogs(svc: RunningService) {
             <div
               class="meter meter-thin"
               role="progressbar"
-              :aria-label="`磁盘 ${disk.mount} 使用率`"
+              :aria-label="t('monitor.diskAria', { mount: disk.mount })"
               aria-valuemin="0"
               aria-valuemax="100"
               :aria-valuenow="disk.usedPercent"
@@ -550,16 +558,16 @@ function inspectServiceLogs(svc: RunningService) {
           <div class="metric-head">
             <span class="metric-label">
               <span class="metric-icon" aria-hidden="true"><Network /></span>
-              网络
+              {{ t("monitor.network") }}
             </span>
           </div>
           <div class="cell-grid cell-grid-2">
             <div class="cell">
-              <span class="cell-label"><ArrowDown class="rx" aria-hidden="true" />接收</span>
+              <span class="cell-label"><ArrowDown class="rx" aria-hidden="true" />{{ t("monitor.rx") }}</span>
               <strong class="cell-val">{{ formatRate(props.telemetry.netRxBps) }}</strong>
             </div>
             <div class="cell">
-              <span class="cell-label"><ArrowUp class="tx" aria-hidden="true" />发送</span>
+              <span class="cell-label"><ArrowUp class="tx" aria-hidden="true" />{{ t("monitor.tx") }}</span>
               <strong class="cell-val">{{ formatRate(props.telemetry.netTxBps) }}</strong>
             </div>
           </div>
@@ -585,20 +593,20 @@ function inspectServiceLogs(svc: RunningService) {
           <div class="metric-head">
             <span class="metric-label">
               <span class="metric-icon" aria-hidden="true"><Gauge /></span>
-              负载
+              {{ t("monitor.load") }}
             </span>
-            <span class="metric-aside">{{ props.telemetry.cpuCores }} 核</span>
+            <span class="metric-aside">{{ t("monitor.cores", { count: props.telemetry.cpuCores }) }}</span>
           </div>
           <div class="cell-grid cell-grid-3">
             <div v-for="(v, i) in props.telemetry.loadAvg" :key="i" class="cell">
-              <span class="cell-label">{{ LOAD_LABELS[i] }}</span>
+              <span class="cell-label">{{ loadLabels[i] }}</span>
               <strong class="cell-val">{{ v.toFixed(2) }}</strong>
             </div>
           </div>
           <div
             class="meter meter-thin"
             role="progressbar"
-            aria-label="1 分钟负载（相对 CPU 核数）"
+            :aria-label="t('monitor.loadAria')"
             aria-valuemin="0"
             aria-valuemax="100"
             :aria-valuenow="loadPercent(props.telemetry)"
@@ -615,10 +623,10 @@ function inspectServiceLogs(svc: RunningService) {
           <div class="metric-head">
             <span class="metric-label">
               <span class="metric-icon" aria-hidden="true"><Container /></span>
-              Docker 容器
+              {{ t("monitor.dockerTitle") }}
             </span>
             <span class="badge badge-accent badge-pill svc-count">
-              {{ props.telemetry.containers.length }} 运行中
+              {{ t("monitor.runningCount", { count: props.telemetry.containers.length }) }}
             </span>
           </div>
 
@@ -627,12 +635,12 @@ function inspectServiceLogs(svc: RunningService) {
             class="svc-search input-icon-wrap"
           >
             <Search aria-hidden="true" />
-            <label for="sidebar-docker-filter" class="visually-hidden">筛选容器</label>
+            <label for="sidebar-docker-filter" class="visually-hidden">{{ t("monitor.filterContainersLabel") }}</label>
             <input
               id="sidebar-docker-filter"
               v-model="containerFilter"
               type="search"
-              placeholder="筛选容器名或镜像…"
+              :placeholder="t('monitor.filterContainersPlaceholder')"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
@@ -659,8 +667,8 @@ function inspectServiceLogs(svc: RunningService) {
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  :title="`填入命令栏：docker logs -f --tail 100 ${ctr.name}`"
-                  :aria-label="`填入查看容器 ${ctr.name} 日志命令`"
+                  :title="t('monitor.fillContainerLogsTitle', { name: ctr.name })"
+                  :aria-label="t('monitor.fillContainerLogsAria', { name: ctr.name })"
                   @click="inspectContainerLogs(ctr)"
                 >
                   <ScrollText />
@@ -668,8 +676,8 @@ function inspectServiceLogs(svc: RunningService) {
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  :title="`填入命令栏：docker exec -it ${ctr.name} sh`"
-                  :aria-label="`填入进入容器 ${ctr.name} 终端命令`"
+                  :title="t('monitor.fillContainerShellTitle', { name: ctr.name })"
+                  :aria-label="t('monitor.fillContainerShellAria', { name: ctr.name })"
                   @click="inspectContainerShell(ctr)"
                 >
                   <SquareTerminal />
@@ -677,7 +685,7 @@ function inspectServiceLogs(svc: RunningService) {
               </div>
             </li>
           </ul>
-          <p v-else class="svc-empty">没有匹配的运行中容器</p>
+          <p v-else class="svc-empty">{{ t("monitor.noMatchingContainers") }}</p>
         </section>
 
         <!-- Running Background Services -->
@@ -688,18 +696,18 @@ function inspectServiceLogs(svc: RunningService) {
               {{ sourceBadgeLabel(props.telemetry.serviceSource) }}
             </span>
             <span class="badge badge-success badge-pill svc-count">
-              {{ props.telemetry.services.length }} 运行中
+              {{ t("monitor.runningCount", { count: props.telemetry.services.length }) }}
             </span>
           </div>
 
           <div class="svc-search input-icon-wrap">
             <Search aria-hidden="true" />
-            <label for="sidebar-svc-filter" class="visually-hidden">筛选后台服务</label>
+            <label for="sidebar-svc-filter" class="visually-hidden">{{ t("monitor.filterServicesLabel") }}</label>
             <input
               id="sidebar-svc-filter"
               v-model="serviceFilter"
               type="search"
-              placeholder="筛选服务名或进程…"
+              :placeholder="t('monitor.filterServicesPlaceholder')"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
@@ -733,8 +741,8 @@ function inspectServiceLogs(svc: RunningService) {
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  :title="`将查看 ${svc.name} 状态的命令填入命令栏`"
-                  :aria-label="`${svc.source === 'process' ? '详情' : '状态'}：将查看 ${svc.name} 状态的命令填入命令栏`"
+                  :title="t('monitor.fillServiceStatusTitle', { name: svc.name })"
+                  :aria-label="t('monitor.fillServiceStatusAria', { name: svc.name })"
                   @click="inspectServiceStatus(svc)"
                 >
                   <Info v-if="svc.source === 'process'" />
@@ -744,8 +752,8 @@ function inspectServiceLogs(svc: RunningService) {
                   v-if="svc.source === 'systemd'"
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  :title="`将查看 ${svc.name} 日志的命令填入命令栏`"
-                  :aria-label="`日志：将查看 ${svc.name} 日志的命令填入命令栏`"
+                  :title="t('monitor.fillServiceLogsTitle', { name: svc.name })"
+                  :aria-label="t('monitor.fillServiceLogsAria', { name: svc.name })"
                   @click="inspectServiceLogs(svc)"
                 >
                   <ScrollText />
@@ -753,7 +761,7 @@ function inspectServiceLogs(svc: RunningService) {
               </div>
             </li>
           </ul>
-          <p v-else class="svc-empty">没有匹配的运行中服务</p>
+          <p v-else class="svc-empty">{{ t("monitor.noMatchingServices") }}</p>
         </section>
       </div>
     </template>

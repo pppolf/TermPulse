@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { t } from "@/i18n";
 import type { SessionTab } from "@/stores/sessions";
 import { probeConnectedTabs } from "./useMobileLifecycle";
 
@@ -87,7 +88,9 @@ describe("useMobileLifecycle AC-10 background/weak-network session probe", () =>
     expect(tabDead.sessionId).toBeNull();
     expect(tabDead.isAlternateScreen).toBe(false);
     expect(tabDead.draft).toBe("kubectl rollout restart deploy/api");
-    expect(tabDead.errorBanner).toContain("命令草稿已完整保留");
+    expect(tabDead.errorBanner).toBe(
+      t("mobile.droppedBanner", { reason: "网络切换导致 SSH 连接中断" }),
+    );
     expect(onDropped).toHaveBeenCalledWith(tabDead, "网络切换导致 SSH 连接中断");
 
     // Alive tab stays connected with draft untouched

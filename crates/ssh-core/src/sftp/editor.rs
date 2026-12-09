@@ -33,7 +33,7 @@ impl DualSftpClient {
         let size = meta.size.unwrap_or(0);
         if size as usize > max_bytes {
             return Err(CoreError::InvalidArgument(format!(
-                "文件过大（{} KB），在线编辑器上限为 {} KB，请先下载到本地修改",
+                "File is too large ({} KB). The inline editor limit is {} KB; download it locally to edit.",
                 size / 1024,
                 max_bytes / 1024
             )));
@@ -57,7 +57,7 @@ impl DualSftpClient {
             if raw.len() + n > max_bytes {
                 let _ = file.close().await;
                 return Err(CoreError::InvalidArgument(format!(
-                    "文件超过在线编辑大小限制（{} KB）",
+                    "File exceeds the inline editor size limit ({} KB).",
                     max_bytes / 1024
                 )));
             }
@@ -67,13 +67,13 @@ impl DualSftpClient {
 
         if raw.contains(&0u8) {
             return Err(CoreError::InvalidArgument(
-                "检测到二进制文件（含 NUL 字节），请使用下载功能处理".into(),
+                "Binary file detected (contains NUL bytes); use Download instead.".into(),
             ));
         }
 
         let content = String::from_utf8(raw).map_err(|_| {
             CoreError::InvalidArgument(
-                "文件不是有效的 UTF-8 文本编码，暂不支持在线编辑".into(),
+                "File is not valid UTF-8 text and cannot be edited inline.".into(),
             )
         })?;
 

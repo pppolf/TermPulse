@@ -32,10 +32,13 @@ import {
   searchKeymap,
 } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
+import { useI18n } from "@/i18n";
 import {
   loadLanguageExtension,
   type EditorLanguageId,
 } from "@/utils/editorLanguages";
+
+const { locale, t: tr } = useI18n();
 
 const props = defineProps<{
   modelValue: string;
@@ -57,6 +60,7 @@ const languageCompartment = new Compartment();
 const themeCompartment = new Compartment();
 const wrapCompartment = new Compartment();
 const fontCompartment = new Compartment();
+const ariaCompartment = new Compartment();
 
 let view: EditorView | null = null;
 let langSeq = 0;
@@ -289,9 +293,11 @@ onMounted(() => {
       themeCompartment.of(buildThemeExtension(props.isDark)),
       wrapCompartment.of(props.wordWrap ? EditorView.lineWrapping : []),
       fontCompartment.of(buildFontExtension(props.fontSize)),
-      EditorView.contentAttributes.of({
-        "aria-label": "远程文件内容编辑器",
-      }),
+      ariaCompartment.of(
+        EditorView.contentAttributes.of({
+          "aria-label": tr("editor.ariaLabel"),
+        }),
+      ),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           emit("update:modelValue", update.state.doc.toString());
@@ -361,6 +367,16 @@ watch(
     });
   },
 );
+
+watch(locale, () => {
+  view?.dispatch({
+    effects: ariaCompartment.reconfigure(
+      EditorView.contentAttributes.of({
+        "aria-label": tr("editor.ariaLabel"),
+      }),
+    ),
+  });
+});
 
 onBeforeUnmount(() => {
   langSeq += 1;
