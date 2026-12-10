@@ -44,7 +44,7 @@ jobs:
           trap 'rm -rf "${STAGE_DIR}" "${HOME}/.ssh/deploy_key"' EXIT
           cp -a site/. "${STAGE_DIR}/"
 
-          # Stamp styles.css & app.js query revision so Cloudflare/browser caches update immediately
+          # Stamp static asset query revisions so Cloudflare/browser caches update immediately
           python3 - "${STAGE_DIR}/index.html" "${SHORT_REV}" <<'PY'
           import re, sys
 
@@ -53,7 +53,7 @@ jobs:
               html = f.read()
 
           html = re.sub(
-              r'(\./(?:styles\.css|app\.js))(?:\?v=[^"\']*)?',
+              r'(\./(?:styles\.css|app\.js|favicon\.svg|favicon\.png|apple-touch-icon\.png|logo\.png))(?:\?v=[^"\']*)?',
               rf'\1?v={rev}',
               html,
           )

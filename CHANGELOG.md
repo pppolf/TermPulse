@@ -4,6 +4,16 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-10
+
+New TermPulse terminal-pulse brand icon across desktop, mobile, download portal, and in-app UI, with upgrade icon-refresh fixes on Windows, Android, and web.
+
+### Brand Icon Refresh & Upgrade Icon Synchronization
+- **Lossless Vector Icon Set (`src-tauri/icons/`, `site/`, `public/`)**: Replaced the legacy green-bordered terminal icon with the new midnight-navy cyan-to-magenta `>_` heartbeat-pulse brand emblem across all desktop (`icon.ico`, `icon.icns`, PNGs, Windows Store logos), iOS (`AppIcon-*.png`), Android (legacy, round, adaptive foreground/background, Material You monochrome, and status-bar notification vector `ic_stat_termpulse.xml`), and web/download-portal (`logo.png`, `favicon.svg`, `favicon.png`, `apple-touch-icon.png`) targets.
+- **Android APK Icon Overlay Sync (`mobile/android/apply-android-overlay.mjs`, `mobile/android/KeepAliveService.kt`)**: Added automatic syncing of `src-tauri/icons/android/` into the generated Android project (`src-tauri/gen/android/app/src/main/res/`) during CI builds, wired `android:roundIcon` and dark `#0D111A` adaptive background, and switched the foreground keep-alive notification to the monochrome `R.drawable.ic_stat_termpulse` vector so Android users immediately receive the updated launcher and status-bar icons on in-place APK upgrades.
+- **Windows Shell Icon Cache Refresh (`src-tauri/windows/hooks.nsh`, `src-tauri/tauri.conf.json`)**: Added NSIS `NSIS_HOOK_POSTINSTALL` / `NSIS_HOOK_POSTUNINSTALL` hooks calling `shell32.dll::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_FLUSH, ...)` so Windows Explorer, Desktop, Start Menu, and Taskbar shortcuts refresh the updated icon immediately after in-app auto-updates.
+- **In-App Brand Mark & Portal Cache Busting (`src/components/common/BrandMark.vue`, `src/App.vue`, `MobileTopBar.vue`, `.github/workflows/deploy-site.yml`)**: Updated the desktop top bar, welcome screen, mobile top bar, and HTML favicon to render the new TermPulse SVG brand mark, and extended the download portal deployment workflow to version-stamp `favicon.svg`, `favicon.png`, `apple-touch-icon.png`, and `logo.png` for instant browser/CDN cache invalidation.
+
 ## [1.3.0] - 2026-12-09
 
 Full English & Simplified Chinese internationalization (i18n), automatic system-locale initialization with English fallback for non-Chinese locales, and live language switching across desktop and mobile.

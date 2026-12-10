@@ -8,11 +8,11 @@ import {
   MoreHorizontal,
   RotateCw,
   Settings,
-  SquareTerminal,
   Sun,
   WifiOff,
   Zap,
 } from "@lucide/vue";
+import BrandMark from "@/components/common/BrandMark.vue";
 import { useI18n } from "@/i18n";
 import type { SessionTab } from "@/stores/sessions";
 
@@ -109,7 +109,7 @@ const viewHeading = computed(() => {
 
       <div v-else class="mtop-brand">
         <span class="mtop-mark" aria-hidden="true">
-          <SquareTerminal :stroke-width="2.25" />
+          <BrandMark />
         </span>
         <strong class="mtop-title">{{ viewHeading }}</strong>
       </div>
@@ -235,19 +235,19 @@ const viewHeading = computed(() => {
 }
 
 .mtop-mark {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
+  display: block;
+  width: 28px;
+  height: 28px;
   flex: none;
   border-radius: 7px;
-  color: #fff;
-  background: linear-gradient(135deg, #7c87ff 0%, #5865f2 55%, #3b3fc4 100%);
+  overflow: hidden;
+  background: #0d111a;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
 }
 
 .mtop-mark :deep(svg) {
-  width: 15px;
-  height: 15px;
+  width: 100%;
+  height: 100%;
 }
 
 .mtop-title {

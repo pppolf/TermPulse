@@ -22,6 +22,7 @@ on:
       - "mobile/**"
       - "src-tauri/capabilities/mobile.json"
       - "src-tauri/Info.ios.plist"
+      - "src-tauri/icons/android/**"
       - ".github/workflows/build-mobile.yml"
 
 concurrency:

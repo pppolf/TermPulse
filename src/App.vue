@@ -51,6 +51,7 @@ import SplitWorkspace from "@/components/terminal/SplitWorkspace.vue";
 import CommandBar from "@/components/terminal/CommandBar.vue";
 import TmuxBanner from "@/components/terminal/TmuxBanner.vue";
 import CommandPaletteModal from "@/components/common/CommandPaletteModal.vue";
+import BrandMark from "@/components/common/BrandMark.vue";
 import { buildTmuxAttachCommand } from "@/api/session";
 import FilePanel from "@/components/sftp/FilePanel.vue";
 import ConflictModal from "@/components/sftp/ConflictModal.vue";
@@ -81,7 +82,6 @@ import {
   ServerCog,
   ShieldCheck,
   Sparkles,
-  SquareTerminal,
   Sun,
   Waypoints,
   X,
@@ -1188,7 +1188,7 @@ function handleHostSaved(saved: HostConfig) {
         </button>
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">
-            <SquareTerminal :stroke-width="2.25" />
+            <BrandMark />
           </span>
           <strong class="brand-name">TermPulse</strong>
           <span v-if="appStore.health" class="badge brand-ver">
@@ -1565,7 +1565,7 @@ function handleHostSaved(saved: HostConfig) {
 
           <div v-else class="welcome">
             <div class="welcome-mark" aria-hidden="true">
-              <SquareTerminal :stroke-width="1.75" />
+              <BrandMark />
             </div>
             <h1 class="welcome-title">{{ t("app.welcome.title") }}</h1>
             <p class="welcome-lead">
@@ -2026,21 +2026,20 @@ function handleHostSaved(saved: HostConfig) {
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
+  display: block;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
-  color: #fff;
-  background: linear-gradient(135deg, #7c87ff 0%, #5865f2 55%, #3b3fc4 100%);
+  overflow: hidden;
+  background: #0d111a;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.25),
-    0 1px 3px rgb(40 46 160 / 0.45);
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 1px 3px rgb(13 17 26 / 0.45);
 }
 
 .brand-mark :deep(svg) {
-  width: 14px;
-  height: 14px;
+  width: 100%;
+  height: 100%;
 }
 
 .brand-name {
@@ -2368,23 +2367,21 @@ function handleHostSaved(saved: HostConfig) {
 }
 
 .welcome-mark {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
+  display: block;
+  width: 60px;
+  height: 60px;
   margin-bottom: 18px;
   border-radius: 16px;
-  color: #fff;
-  background: linear-gradient(135deg, #8b95ff 0%, #5865f2 50%, #3a3dbf 100%);
+  overflow: hidden;
+  background: #0d111a;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.3),
-    0 12px 32px -8px rgb(88 101 242 / 0.6),
-    0 0 0 1px rgb(255 255 255 / 0.06);
+    0 14px 34px -8px rgb(88 101 242 / 0.45),
+    0 0 0 1px rgb(255 255 255 / 0.1);
 }
 
 .welcome-mark :deep(svg) {
-  width: 28px;
-  height: 28px;
+  width: 100%;
+  height: 100%;
 }
 
 .welcome-title {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Android 13+ Material You themed monochrome icon layer (scaled to 0.70 for 66dp adaptive safe circle) -->
+  <g transform="translate(512 512) scale(0.70) translate(-512 -512)">
+    <g
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-width="46"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M 188 429 L 274 512 L 188 595" />
+      <path d="M 346 512 L 404 512 L 458 356 L 526 667 L 591 429 L 632 512 L 692 512" />
+      <path d="M 736 595 L 836 595" />
+    </g>
+  </g>
+</svg>

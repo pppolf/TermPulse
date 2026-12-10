@@ -147,7 +147,7 @@ class KeepAliveService : Service() {
         return builder
             .setContentTitle("TermPulse SSH 保活运行中")
             .setContentText(summary)
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_stat_termpulse)
             .setOngoing(true)
             .setContentIntent(openPending)
             .addAction(

@@ -114,6 +114,81 @@ function applyAndroidOverlay() {
 
   fs.writeFileSync(manifestPath, manifest, "utf8");
   console.log("[mobile-overlay] Patched AndroidManifest.xml (permissions, adjustResize, KeepAliveService)");
+
+  // 3. Sync TermPulse launcher, adaptive, monochrome, and status-bar notification icons
+  //    from src-tauri/icons/android/ into the generated Android project so APK builds always
+  //    ship the latest brand icons (and never fall back to the default Tauri template icons).
+  syncAndroidIcons(androidAppDir, manifestPath);
+}
+
+function copyDirRecursive(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, dstPath);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
+function syncAndroidIcons(androidAppDir, manifestPath) {
+  const srcIconsDir = path.join(repoRoot, "src-tauri", "icons", "android");
+  const resDir = path.join(androidAppDir, "src", "main", "res");
+  if (!fs.existsSync(srcIconsDir)) {
+    console.warn(`[mobile-overlay] Warning: ${srcIconsDir} not found; skipping icon sync`);
+    return;
+  }
+
+  // Remove any template vector/xml launcher drawables that could shadow or conflict with our assets
+  const staleTemplateFiles = [
+    path.join(resDir, "drawable", "ic_launcher_foreground.xml"),
+    path.join(resDir, "drawable-v24", "ic_launcher_foreground.xml"),
+    path.join(resDir, "drawable", "ic_launcher_background.xml"),
+    path.join(resDir, "mipmap-anydpi-v26", "ic_launcher.xml"),
+    path.join(resDir, "mipmap-anydpi-v26", "ic_launcher_round.xml"),
+  ];
+  for (const file of staleTemplateFiles) {
+    if (fs.existsSync(file)) {
+      fs.rmSync(file, { force: true });
+    }
+  }
+
+  // Prevent AAPT2 duplicate color resource error if colors.xml also defines ic_launcher_background
+  const colorsXmlPath = path.join(resDir, "values", "colors.xml");
+  const srcBgXmlPath = path.join(srcIconsDir, "values", "ic_launcher_background.xml");
+  if (fs.existsSync(colorsXmlPath) && fs.existsSync(srcBgXmlPath)) {
+    const colorsRaw = fs.readFileSync(colorsXmlPath, "utf8");
+    const colorsCleaned = colorsRaw.replace(
+      /^[ \t]*<color\s+name="ic_launcher_background"[^>]*>.*?<\/color>[ \t]*\r?\n?/gm,
+      "",
+    );
+    if (colorsCleaned !== colorsRaw) {
+      fs.writeFileSync(colorsXmlPath, colorsCleaned, "utf8");
+    }
+  }
+
+  copyDirRecursive(srcIconsDir, resDir);
+
+  // Ensure AndroidManifest.xml wires both android:icon and android:roundIcon
+  if (fs.existsSync(manifestPath)) {
+    let manifest = fs.readFileSync(manifestPath, "utf8");
+    let changed = false;
+    if (!manifest.includes("android:roundIcon=")) {
+      manifest = manifest.replace(
+        /(<application\b[^>]*android:icon="[^"]*")/,
+        '$1\n        android:roundIcon="@mipmap/ic_launcher_round"',
+      );
+      changed = true;
+    }
+    if (changed) {
+      fs.writeFileSync(manifestPath, manifest, "utf8");
+    }
+  }
+
+  console.log("[mobile-overlay] Synced Android launcher, adaptive, monochrome, and notification icons");
 }
 
 if (args.has("--enable-mobile-crate-types")) {

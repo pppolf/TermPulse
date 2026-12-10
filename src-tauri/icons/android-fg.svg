@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tp-stroke-grad" x1="170" y1="512" x2="854" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00E5FC" />
+      <stop offset="28%" stop-color="#2DA9EF" />
+      <stop offset="52%" stop-color="#6D71EC" />
+      <stop offset="75%" stop-color="#B64CC6" />
+      <stop offset="100%" stop-color="#FF2D94" />
+    </linearGradient>
+  </defs>
+
+  <!-- Scaled to 0.70 so the mark occupies ~70% of Android's 72dp adaptive viewport (comfortably inside the 66dp safe circle) -->
+  <g transform="translate(512 512) scale(0.70) translate(-512 -512)">
+    <g
+      fill="none"
+      stroke="url(#tp-stroke-grad)"
+      stroke-width="44"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M 188 429 L 274 512 L 188 595" />
+      <path d="M 346 512 L 404 512 L 458 356 L 526 667 L 591 429 L 632 512 L 692 512" />
+      <path d="M 736 595 L 836 595" />
+    </g>
+  </g>
+</svg>
