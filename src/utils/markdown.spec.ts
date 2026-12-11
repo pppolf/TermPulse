@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdownToSafeHtml, sanitizeMarkdownUrl } from "./markdown";
+import {
+  renderMarkdownToSafeHtml,
+  resolveLocalizedReleaseNotes,
+  sanitizeMarkdownUrl,
+} from "./markdown";
 
 describe("safe markdown renderer", () => {
   it("renders TermPulse release notes with headings, nested lists, code blocks, quotes, and links", () => {
@@ -94,5 +98,49 @@ describe("safe markdown renderer", () => {
     expect(sanitizeMarkdownUrl("javascript:alert(1)")).toBeNull();
     expect(sanitizeMarkdownUrl("file:///etc/passwd")).toBeNull();
     expect(sanitizeMarkdownUrl("")).toBeNull();
+  });
+
+  it("selects localized Chinese or English section from bilingual release notes", () => {
+    const bilingual = `## 简体中文
+
+新增实时 GPU 显卡监控。
+
+### 更新亮点
+- 支持 NVIDIA 与 AMD
+
+---
+
+## English
+
+Added live GPU monitoring.
+
+### Highlights
+- Supports NVIDIA and AMD`;
+
+    const zh = resolveLocalizedReleaseNotes(bilingual, "zh-CN");
+    expect(zh).toContain("新增实时 GPU 显卡监控。");
+    expect(zh).toContain("- 支持 NVIDIA 与 AMD");
+    expect(zh).not.toContain("Added live GPU monitoring");
+    expect(zh).not.toContain("## 简体中文");
+    expect(zh).not.toMatch(/---$/);
+
+    const en = resolveLocalizedReleaseNotes(bilingual, "en");
+    expect(en).toContain("Added live GPU monitoring.");
+    expect(en).toContain("- Supports NVIDIA and AMD");
+    expect(en).not.toContain("新增实时 GPU 显卡监控");
+    expect(en).not.toContain("## English");
+  });
+
+  it("leaves single-language release notes intact and ignores headings inside code fences", () => {
+    const single = `### Highlights
+- Only English notes here
+\`\`\`markdown
+## 简体中文
+demo
+## English
+demo
+\`\`\``;
+    expect(resolveLocalizedReleaseNotes(single, "zh-CN")).toBe(single);
+    expect(resolveLocalizedReleaseNotes(single, "en")).toBe(single);
   });
 });

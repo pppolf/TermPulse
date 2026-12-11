@@ -15,7 +15,10 @@ import {
 import { openExternalUrl } from "@/api/hosts";
 import { useI18n } from "@/i18n";
 import { useUpdaterStore } from "@/stores/updater";
-import { renderMarkdownToSafeHtml } from "@/utils/markdown";
+import {
+  renderMarkdownToSafeHtml,
+  resolveLocalizedReleaseNotes,
+} from "@/utils/markdown";
 
 const { t, locale } = useI18n();
 const updater = useUpdaterStore();
@@ -102,9 +105,16 @@ const statusAnnouncement = computed(() => {
   return progressText.value;
 });
 
-const renderedReleaseNotes = computed(() =>
-  updater.releaseNotes ? renderMarkdownToSafeHtml(updater.releaseNotes) : "",
-);
+const renderedReleaseNotes = computed(() => {
+  if (!updater.releaseNotes) {
+    return "";
+  }
+  const localized = resolveLocalizedReleaseNotes(
+    updater.releaseNotes,
+    locale.value,
+  );
+  return renderMarkdownToSafeHtml(localized);
+});
 
 function handleNotesClick(event: MouseEvent) {
   const target = event.target as HTMLElement | null;

@@ -408,8 +408,8 @@ function renderBlocks(lines: string[]): string {
   while (i < lines.length) {
     const line = lines[i];
 
-    // Blank line
-    if (!line.trim()) {
+    // Blank line or standalone HTML comment
+    if (!line.trim() || /^[ \t]*<!--.*-->[ \t]*$/.test(line)) {
       i += 1;
       continue;
     }
@@ -539,6 +539,100 @@ function renderBlocks(lines: string[]): string {
   }
 
   return html.join("");
+}
+
+/**
+ * Selects the matching language section from bilingual release notes generated
+ * by `scripts/extract-release-notes.mjs` (`## 简体中文` + `---` + `## English`
+ * or `<!-- lang:zh-CN -->` / `<!-- lang:en -->`).
+ *
+ * Returns the original text untouched for single-language release notes.
+ */
+export function resolveLocalizedReleaseNotes(
+  markdown: string,
+  locale: "en" | "zh-CN",
+): string {
+  const normalized = markdown.replace(/\r\n?/g, "\n").trim();
+  if (!normalized) {
+    return "";
+  }
+
+  const lines = normalized.split("\n");
+  const sections: Partial<Record<"zh-CN" | "en", string[]>> = {};
+  let currentLang: "zh-CN" | "en" | null = null;
+  let activeFence: RegExp | null = null;
+
+  for (const line of lines) {
+    if (activeFence) {
+      if (activeFence.test(line)) {
+        activeFence = null;
+      }
+      if (currentLang) {
+        sections[currentLang]?.push(line);
+      }
+      continue;
+    }
+
+    const fence = matchFenceOpen(line);
+    if (fence) {
+      activeFence = new RegExp(
+        `^[ \\t]*${fence.marker[0]}{${fence.marker.length},}[ \\t]*$`,
+      );
+      if (currentLang) {
+        sections[currentLang]?.push(line);
+      }
+      continue;
+    }
+
+    const trimmed = line.trim();
+    if (
+      /^#{1,3}\s+(?:简体中文|中文|Chinese(?:\s*\(Simplified\))?)\s*$/i.test(trimmed) ||
+      /^<!--\s*lang:\s*(?:zh|zh-CN)\s*-->$/i.test(trimmed)
+    ) {
+      currentLang = "zh-CN";
+      sections["zh-CN"] = sections["zh-CN"] ?? [];
+      continue;
+    }
+    if (
+      /^#{1,3}\s+(?:English|英文)\s*$/i.test(trimmed) ||
+      /^<!--\s*lang:\s*en\s*-->$/i.test(trimmed)
+    ) {
+      currentLang = "en";
+      sections.en = sections.en ?? [];
+      continue;
+    }
+
+    if (currentLang) {
+      sections[currentLang]?.push(line);
+    }
+  }
+
+  const cleanSection = (rawLines: string[] | undefined): string => {
+    if (!rawLines) {
+      return "";
+    }
+    const copy = [...rawLines];
+    while (copy.length > 0 && (!copy[0].trim() || isHorizontalRule(copy[0]))) {
+      copy.shift();
+    }
+    while (
+      copy.length > 0 &&
+      (!copy[copy.length - 1].trim() || isHorizontalRule(copy[copy.length - 1]))
+    ) {
+      copy.pop();
+    }
+    return copy.join("\n").trim();
+  };
+
+  const zhBody = cleanSection(sections["zh-CN"]);
+  const enBody = cleanSection(sections.en);
+
+  // Only split when both Chinese and English sections are genuinely present
+  if (!zhBody || !enBody) {
+    return normalized;
+  }
+
+  return locale === "zh-CN" ? zhBody : enBody;
 }
 
 /**
