@@ -1,7 +1,11 @@
 const GITHUB_REPO = "pppolf/TermPulse";
 const LOCAL_MANIFEST_URL = "./releases/downloads.json";
+const LOCAL_REPO_STATS_URL = "./repo-stats.json";
 const GITHUB_LATEST_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 const GITHUB_REPO_API = `https://api.github.com/repos/${GITHUB_REPO}`;
+const GITHUB_STATS_CACHE_KEY = "tp-gh-stats-v1";
+const GITHUB_STATS_TTL_MS = 5 * 60 * 1000;
+const GITHUB_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
 const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
 const GITHUB_ACTIONS_PAGE = `https://github.com/${GITHUB_REPO}/actions`;
 
@@ -1491,24 +1495,95 @@ async function loadReleaseManifest() {
   applyReleaseData({ tag: "v1.3.3", version: "1.3.3", assets: {} });
 }
 
+function applyGitHubStats(stats) {
+  if (typeof stats?.stars === "number" && Number.isFinite(stats.stars)) {
+    const s = stats.stars.toLocaleString();
+    const navStar = document.getElementById("gh-star-count");
+    const ossStar = document.getElementById("oss-stars");
+    if (navStar) navStar.textContent = s;
+    if (ossStar) ossStar.textContent = s;
+  }
+  if (typeof stats?.forks === "number" && Number.isFinite(stats.forks)) {
+    const ossFork = document.getElementById("oss-forks");
+    if (ossFork) ossFork.textContent = stats.forks.toLocaleString();
+  }
+}
+
+function readGitHubStatsCache() {
+  try {
+    const raw = localStorage.getItem(GITHUB_STATS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeGitHubStatsCache(payload) {
+  try {
+    localStorage.setItem(GITHUB_STATS_CACHE_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
 async function loadGitHubStats() {
+  let mirrorUpdatedAt = 0;
+
+  // 1. Primary: same-origin repo-stats.json synced by GitHub Actions (authenticated, CDN-backed, never 403-limited)
+  try {
+    const res = await fetch(LOCAL_REPO_STATS_URL, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      applyGitHubStats(data);
+      const parsedTs = Date.parse(data?.updated_at || "");
+      if (Number.isFinite(parsedTs)) {
+        mirrorUpdatedAt = parsedTs;
+      }
+    }
+  } catch {}
+
+  const now = Date.now();
+  const cached = readGitHubStatsCache();
+  if (cached) {
+    if (typeof cached.fetchedAt === "number" && now - cached.fetchedAt < GITHUB_STATS_TTL_MS) {
+      if (cached.fetchedAt > mirrorUpdatedAt) {
+        applyGitHubStats(cached);
+      }
+      return;
+    }
+    if (typeof cached.rateLimitedUntil === "number" && cached.rateLimitedUntil > now) {
+      return;
+    }
+  }
+
+  // If the same-origin snapshot was refreshed within the last 2 minutes, no need to spend visitor GitHub API quota
+  if (mirrorUpdatedAt > 0 && now - mirrorUpdatedAt < 2 * 60 * 1000) {
+    return;
+  }
+
+  // 2. Opportunistic live refresh from GitHub REST API (gracefully ignored if rate-limited or unreachable)
   try {
     const res = await fetch(GITHUB_REPO_API, {
+      cache: "no-store",
       headers: { Accept: "application/vnd.github+json" },
     });
+    if (res.status === 403 || res.status === 429) {
+      const resetHeader = Number(res.headers.get("x-ratelimit-reset"));
+      const resetMs = Number.isFinite(resetHeader) && resetHeader > 0
+        ? Math.min(resetHeader * 1000, now + 60 * 60 * 1000)
+        : now + GITHUB_RATE_LIMIT_COOLDOWN_MS;
+      writeGitHubStatsCache({ rateLimitedUntil: Math.max(resetMs, now + 60 * 1000) });
+      return;
+    }
     if (!res.ok) return;
     const repo = await res.json();
-    if (typeof repo.stargazers_count === "number") {
-      const s = repo.stargazers_count.toLocaleString();
-      const navStar = document.getElementById("gh-star-count");
-      const ossStar = document.getElementById("oss-stars");
-      if (navStar) navStar.textContent = s;
-      if (ossStar) ossStar.textContent = s;
-    }
-    if (typeof repo.forks_count === "number") {
-      const ossFork = document.getElementById("oss-forks");
-      if (ossFork) ossFork.textContent = repo.forks_count.toLocaleString();
-    }
+    const live = {
+      stars: typeof repo.stargazers_count === "number" ? repo.stargazers_count : null,
+      forks: typeof repo.forks_count === "number" ? repo.forks_count : null,
+      fetchedAt: Date.now(),
+    };
+    applyGitHubStats(live);
+    writeGitHubStatsCache(live);
   } catch {}
 }
 

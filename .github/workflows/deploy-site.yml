@@ -24,6 +24,8 @@ jobs:
 
       - name: Sync static portal with cache-busting revision
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -43,6 +45,33 @@ jobs:
           STAGE_DIR="$(mktemp -d)"
           trap 'rm -rf "${STAGE_DIR}" "${HOME}/.ssh/deploy_key"' EXIT
           cp -a site/. "${STAGE_DIR}/"
+
+          # Generate fresh same-origin repo-stats.json using authenticated GITHUB_TOKEN
+          python3 - "${GITHUB_REPOSITORY}" "${STAGE_DIR}/repo-stats.json" <<'PY' || true
+          import datetime, json, os, sys, urllib.request
+
+          repo, dst = sys.argv[1], sys.argv[2]
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "User-Agent": "TermPulse-Portal-Deploy",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          payload = {
+              "stars": int(data.get("stargazers_count", 0)),
+              "forks": int(data.get("forks_count", 0)),
+              "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          with open(dst, "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"Generated repo-stats.json: stars={payload['stars']}, forks={payload['forks']}")
+          PY
 
           # Stamp static asset query revisions so Cloudflare/browser caches update immediately
           python3 - "${STAGE_DIR}/index.html" "${SHORT_REV}" <<'PY'

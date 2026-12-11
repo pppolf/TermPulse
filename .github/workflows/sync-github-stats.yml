@@ -1,0 +1,82 @@
+name: Sync GitHub Repo Stats to Portal
+
+on:
+  watch:
+    types: [started]
+  fork:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-github-stats
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync-stats:
+    name: Sync repo-stats.json to Cloud Portal
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Fetch live stars & forks and sync to portal
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SITE_DIR: ${{ secrets.DEPLOY_SITE_DIR }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEPLOY_SSH_KEY:-}" || -z "${DEPLOY_HOST:-}" ]]; then
+            echo "DEPLOY_SSH_KEY / DEPLOY_HOST not configured; skipping stats sync."
+            exit 0
+          fi
+
+          SSH_USER="${DEPLOY_USER:-termpulse-deploy}"
+          REMOTE_SITE_DIR="${DEPLOY_SITE_DIR:-/var/www/termpulse-site}"
+          STAGE_DIR="$(mktemp -d)"
+          trap 'rm -rf "${STAGE_DIR}" "${HOME}/.ssh/deploy_key"' EXIT
+
+          python3 - "${GITHUB_REPOSITORY}" "${STAGE_DIR}/repo-stats.json" <<'PY'
+          import datetime, json, os, sys, urllib.request
+
+          repo, dst = sys.argv[1], sys.argv[2]
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "User-Agent": "TermPulse-Stats-Sync",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          payload = {
+              "stars": int(data.get("stargazers_count", 0)),
+              "forks": int(data.get("forks_count", 0)),
+              "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          with open(dst, "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"Fetched {repo}: stars={payload['stars']}, forks={payload['forks']}")
+          PY
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if ! ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1; then
+            echo "::error::DEPLOY_SSH_KEY is not a valid OpenSSH private key."
+            exit 1
+          fi
+          ssh-keyscan -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          SSH_OPTS="-i ${HOME}/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
+          ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "mkdir -p '${REMOTE_SITE_DIR}'"
+          scp ${SSH_OPTS} "${STAGE_DIR}/repo-stats.json" "${SSH_USER}@${DEPLOY_HOST}:${REMOTE_SITE_DIR}/repo-stats.json.tmp"
+          ssh ${SSH_OPTS} "${SSH_USER}@${DEPLOY_HOST}" "chmod 644 '${REMOTE_SITE_DIR}/repo-stats.json.tmp' && mv -f '${REMOTE_SITE_DIR}/repo-stats.json.tmp' '${REMOTE_SITE_DIR}/repo-stats.json'"
+          echo "Synced repo-stats.json to ${DEPLOY_HOST}:${REMOTE_SITE_DIR}/repo-stats.json"
