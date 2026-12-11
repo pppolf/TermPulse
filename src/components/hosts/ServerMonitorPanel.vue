@@ -11,6 +11,7 @@ import {
   Copy,
   Cpu,
   Gauge,
+  Gpu,
   HardDrive,
   Info,
   Layers,
@@ -24,7 +25,9 @@ import {
   Search,
   Server,
   SquareTerminal,
+  Thermometer,
   Unplug,
+  Zap,
 } from "@lucide/vue";
 import { quoteShellPath } from "@/completion/quoting";
 import { useI18n } from "@/i18n";
@@ -34,7 +37,7 @@ import type {
   ServerTelemetry,
   TelemetrySamplePoint,
 } from "@/types/session";
-import { buildSparklineGeometry } from "@/utils/sparkline";
+import { averageGpuUtilization, buildSparklineGeometry } from "@/utils/sparkline";
 
 const props = defineProps<{
   connected: boolean;
@@ -71,6 +74,86 @@ const cpuSparkline = computed(() =>
     { fixedMax: 100 },
   ),
 );
+
+const gpus = computed(() => props.telemetry?.gpus ?? []);
+
+const avgGpuPercent = computed(() => averageGpuUtilization(gpus.value));
+
+const gpuSparkline = computed(() =>
+  buildSparklineGeometry(
+    (props.history ?? []).map((p) => p.gpuPercent),
+    SPARK_W,
+    SPARK_H,
+    { fixedMax: 100 },
+  ),
+);
+
+const gpuTotalVram = computed<{ used: number; total: number } | null>(() => {
+  let used = 0;
+  let total = 0;
+  for (const g of gpus.value) {
+    if (g.memUsedBytes !== null && g.memTotalBytes !== null && g.memTotalBytes > 0) {
+      used += g.memUsedBytes;
+      total += g.memTotalBytes;
+    }
+  }
+  return total > 0 ? { used, total } : null;
+});
+
+const gpuInspectCmd = computed(() =>
+  gpus.value[0]?.vendor === "amd" ? "rocm-smi" : "nvidia-smi",
+);
+
+function inspectGpu() {
+  emit("fillCommand", gpuInspectCmd.value);
+}
+
+function shortGpuName(name: string): string {
+  return name.replace(/^NVIDIA\s+/i, "").trim() || name;
+}
+
+function formatPercentCompact(pct: number): string {
+  return Number.isInteger(pct) ? pct.toFixed(0) : pct.toFixed(1);
+}
+
+function tempLevel(temp: number | null | undefined): "warn" | "danger" | undefined {
+  if (temp === null || temp === undefined) {
+    return undefined;
+  }
+  if (temp >= 85) {
+    return "danger";
+  }
+  if (temp >= 75) {
+    return "warn";
+  }
+  return undefined;
+}
+
+function formatPower(
+  draw: number | null,
+  limit: number | null,
+  compact = false,
+): string | null {
+  if (draw === null) {
+    return null;
+  }
+  const d = Math.round(draw);
+  if (!compact && limit !== null) {
+    return `${d}/${Math.round(limit)}W`;
+  }
+  return `${d}W`;
+}
+
+function powerTooltip(draw: number | null, limit: number | null): string {
+  if (draw === null) {
+    return "";
+  }
+  const base = t("monitor.gpuPowerTitle");
+  if (limit !== null) {
+    return `${base}: ${Math.round(draw)}W / ${Math.round(limit)}W`;
+  }
+  return `${base}: ${Math.round(draw)}W`;
+}
 
 const memSparkline = computed(() =>
   buildSparklineGeometry(
@@ -447,6 +530,220 @@ function inspectServiceLogs(svc: RunningService) {
               r="2.2"
             />
           </svg>
+        </section>
+
+        <!-- GPU -->
+        <section v-if="gpus.length > 0" class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">
+              <span class="metric-icon" aria-hidden="true"><Gpu /></span>
+              GPU
+            </span>
+            <span class="gpu-head-right">
+              <span
+                class="metric-aside"
+                :title="gpus.length === 1 ? gpus[0].name : t('monitor.gpuCount', { count: gpus.length })"
+              >
+                {{
+                  gpus.length === 1
+                    ? shortGpuName(gpus[0].name)
+                    : t("monitor.gpuCount", { count: gpus.length })
+                }}
+              </span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-icon gpu-inspect-btn"
+                :title="t('monitor.fillGpuInspectTitle', { cmd: gpuInspectCmd })"
+                :aria-label="t('monitor.fillGpuInspectAria', { cmd: gpuInspectCmd })"
+                @click="inspectGpu"
+              >
+                <SquareTerminal />
+              </button>
+            </span>
+          </div>
+
+          <!-- Single GPU layout -->
+          <template v-if="gpus.length === 1">
+            <div class="metric-value-row">
+              <strong
+                v-if="gpus[0].utilizationPercent !== null"
+                class="metric-val"
+                :data-level="meterLevel(gpus[0].utilizationPercent)"
+              >
+                {{ formatPercentCompact(gpus[0].utilizationPercent) }}<span class="metric-unit">%</span>
+              </strong>
+              <span v-else class="metric-pending">—</span>
+              <span
+                v-if="gpus[0].tempCelsius !== null || gpus[0].powerDrawWatts !== null"
+                class="gpu-chips"
+              >
+                <span
+                  v-if="gpus[0].tempCelsius !== null"
+                  class="gpu-chip"
+                  :data-level="tempLevel(gpus[0].tempCelsius)"
+                  :title="t('monitor.gpuTempTitle')"
+                >
+                  <Thermometer aria-hidden="true" />{{ Math.round(gpus[0].tempCelsius) }}°C
+                </span>
+                <span
+                  v-if="gpus[0].powerDrawWatts !== null"
+                  class="gpu-chip"
+                  :title="powerTooltip(gpus[0].powerDrawWatts, gpus[0].powerLimitWatts)"
+                >
+                  <Zap aria-hidden="true" />{{ formatPower(gpus[0].powerDrawWatts, gpus[0].powerLimitWatts) }}
+                </span>
+              </span>
+            </div>
+            <div
+              v-if="gpus[0].utilizationPercent !== null"
+              class="meter"
+              role="progressbar"
+              :aria-label="t('monitor.gpuUtilAria', { index: gpus[0].index })"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="gpus[0].utilizationPercent"
+              :data-level="meterLevel(gpus[0].utilizationPercent)"
+              :style="meterStyle(gpus[0].utilizationPercent)"
+            />
+            <svg
+              v-if="gpuSparkline"
+              class="sparkline"
+              :data-level="meterLevel(gpus[0].utilizationPercent)"
+              :viewBox="`0 0 ${SPARK_W} ${SPARK_H}`"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path class="spark-area" :d="gpuSparkline.areaPath" />
+              <polyline class="spark-line" :points="gpuSparkline.linePoints" />
+              <circle
+                class="spark-dot"
+                :cx="gpuSparkline.lastX"
+                :cy="gpuSparkline.lastY"
+                r="2.2"
+              />
+            </svg>
+            <template v-if="gpus[0].memTotalBytes !== null && gpus[0].memUsedBytes !== null">
+              <div class="sub-row swap-row">
+                <span class="sub-label">{{ t("monitor.gpuVram") }}</span>
+                <span class="sub-val">
+                  {{ formatBytes(gpus[0].memUsedBytes) }} /
+                  {{ formatBytes(gpus[0].memTotalBytes) }}
+                </span>
+                <span class="sub-pct" :data-level="meterLevel(gpus[0].memPercent)">
+                  {{ (gpus[0].memPercent ?? 0).toFixed(0) }}%
+                </span>
+              </div>
+              <div
+                class="meter meter-thin"
+                role="progressbar"
+                :aria-label="t('monitor.gpuVramAria', { index: gpus[0].index })"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="gpus[0].memPercent ?? 0"
+                :data-level="meterLevel(gpus[0].memPercent)"
+                :style="meterStyle(gpus[0].memPercent)"
+              />
+            </template>
+          </template>
+
+          <!-- Multi-GPU layout -->
+          <template v-else>
+            <div v-if="avgGpuPercent !== null || gpuTotalVram" class="metric-value-row">
+              <strong
+                v-if="avgGpuPercent !== null"
+                class="metric-val"
+                :data-level="meterLevel(avgGpuPercent)"
+              >
+                {{ formatPercentCompact(avgGpuPercent) }}<span class="metric-unit">%</span>
+              </strong>
+              <span v-if="gpuTotalVram" class="metric-detail">
+                {{ formatBytes(gpuTotalVram.used) }} / {{ formatBytes(gpuTotalVram.total) }}
+              </span>
+            </div>
+            <svg
+              v-if="gpuSparkline"
+              class="sparkline"
+              :data-level="meterLevel(avgGpuPercent)"
+              :viewBox="`0 0 ${SPARK_W} ${SPARK_H}`"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path class="spark-area" :d="gpuSparkline.areaPath" />
+              <polyline class="spark-line" :points="gpuSparkline.linePoints" />
+              <circle
+                class="spark-dot"
+                :cx="gpuSparkline.lastX"
+                :cy="gpuSparkline.lastY"
+                r="2.2"
+              />
+            </svg>
+            <div v-for="gpu in gpus" :key="gpu.index" class="gpu-row">
+              <div class="gpu-row-head">
+                <span class="gpu-row-name" :title="`#${gpu.index} ${gpu.name}`">
+                  <span class="gpu-idx">#{{ gpu.index }}</span> {{ shortGpuName(gpu.name) }}
+                </span>
+                <span
+                  v-if="gpu.tempCelsius !== null || gpu.powerDrawWatts !== null"
+                  class="gpu-chips"
+                >
+                  <span
+                    v-if="gpu.tempCelsius !== null"
+                    class="gpu-chip"
+                    :data-level="tempLevel(gpu.tempCelsius)"
+                    :title="t('monitor.gpuTempTitle')"
+                  >
+                    {{ Math.round(gpu.tempCelsius) }}°C
+                  </span>
+                  <span
+                    v-if="gpu.powerDrawWatts !== null"
+                    class="gpu-chip"
+                    :title="powerTooltip(gpu.powerDrawWatts, gpu.powerLimitWatts)"
+                  >
+                    {{ formatPower(gpu.powerDrawWatts, gpu.powerLimitWatts, true) }}
+                  </span>
+                </span>
+              </div>
+              <template v-if="gpu.utilizationPercent !== null">
+                <div class="sub-row">
+                  <span class="sub-label">{{ t("monitor.gpuCore") }}</span>
+                  <span class="sub-pct" :data-level="meterLevel(gpu.utilizationPercent)">
+                    {{ gpu.utilizationPercent.toFixed(0) }}%
+                  </span>
+                </div>
+                <div
+                  class="meter meter-thin"
+                  role="progressbar"
+                  :aria-label="t('monitor.gpuUtilAria', { index: gpu.index })"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-valuenow="gpu.utilizationPercent"
+                  :data-level="meterLevel(gpu.utilizationPercent)"
+                  :style="meterStyle(gpu.utilizationPercent)"
+                />
+              </template>
+              <template v-if="gpu.memTotalBytes !== null && gpu.memUsedBytes !== null">
+                <div class="sub-row">
+                  <span class="sub-label">{{ t("monitor.gpuVram") }}</span>
+                  <span class="sub-val">
+                    {{ formatBytes(gpu.memUsedBytes) }} / {{ formatBytes(gpu.memTotalBytes) }}
+                  </span>
+                  <span class="sub-pct" :data-level="meterLevel(gpu.memPercent)">
+                    {{ (gpu.memPercent ?? 0).toFixed(0) }}%
+                  </span>
+                </div>
+                <div
+                  class="meter meter-thin"
+                  role="progressbar"
+                  :aria-label="t('monitor.gpuVramAria', { index: gpu.index })"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-valuenow="gpu.memPercent ?? 0"
+                  :data-level="meterLevel(gpu.memPercent)"
+                  :style="meterStyle(gpu.memPercent)"
+                />
+              </template>
+            </div>
+          </template>
         </section>
 
         <!-- Memory & Swap -->
@@ -1248,6 +1545,110 @@ function inspectServiceLogs(svc: RunningService) {
   color: var(--text-faint);
 }
 
+/* ---------- GPU ---------- */
+.gpu-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 72%;
+}
+
+.gpu-inspect-btn {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  color: var(--text-faint);
+}
+
+.gpu-inspect-btn:hover {
+  color: var(--accent);
+}
+
+.gpu-inspect-btn > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.gpu-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.gpu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gpu-chip > svg {
+  width: 10px;
+  height: 10px;
+  color: var(--text-faint);
+}
+
+.gpu-chip[data-level="warn"] {
+  color: var(--warn);
+}
+
+.gpu-chip[data-level="warn"] > svg {
+  color: var(--warn);
+}
+
+.gpu-chip[data-level="danger"] {
+  color: var(--danger);
+}
+
+.gpu-chip[data-level="danger"] > svg {
+  color: var(--danger);
+}
+
+.gpu-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gpu-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gpu-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.gpu-idx {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
 .cell-grid {
   display: grid;
   gap: 6px;
@@ -1519,6 +1920,11 @@ function inspectServiceLogs(svc: RunningService) {
     width: 32px;
     height: 32px;
     margin-top: -7px;
+  }
+
+  .gpu-inspect-btn {
+    width: 30px;
+    height: 30px;
   }
 
   .mount-path {

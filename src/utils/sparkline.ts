@@ -1,6 +1,33 @@
-import type { ServerTelemetry, TelemetrySamplePoint } from "@/types/session";
+import type {
+  GpuMetrics,
+  ServerTelemetry,
+  TelemetrySamplePoint,
+} from "@/types/session";
 
 export const MAX_TELEMETRY_HISTORY = 30;
+
+/**
+ * Computes average GPU core utilization across all reporting GPUs (rounded to 0.1%).
+ */
+export function averageGpuUtilization(
+  gpus: readonly GpuMetrics[] | null | undefined,
+): number | null {
+  if (!gpus || gpus.length === 0) {
+    return null;
+  }
+  let sum = 0;
+  let count = 0;
+  for (const gpu of gpus) {
+    if (typeof gpu.utilizationPercent === "number" && Number.isFinite(gpu.utilizationPercent)) {
+      sum += gpu.utilizationPercent;
+      count += 1;
+    }
+  }
+  if (count === 0) {
+    return null;
+  }
+  return Math.round((sum / count) * 10) / 10;
+}
 
 export interface SparklineGeometry {
   linePoints: string;
@@ -21,6 +48,7 @@ export function appendTelemetryHistory(
   const nextPoint: TelemetrySamplePoint = {
     sampledAtMs: telemetry.sampledAtMs,
     cpuPercent: telemetry.cpuPercent,
+    gpuPercent: averageGpuUtilization(telemetry.gpus),
     memPercent: telemetry.memPercent,
     netRxBps: telemetry.netRxBps,
     netTxBps: telemetry.netTxBps,

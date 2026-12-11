@@ -12,8 +12,10 @@ import {
   ShieldAlert,
   X,
 } from "@lucide/vue";
+import { openExternalUrl } from "@/api/hosts";
 import { useI18n } from "@/i18n";
 import { useUpdaterStore } from "@/stores/updater";
+import { renderMarkdownToSafeHtml } from "@/utils/markdown";
 
 const { t, locale } = useI18n();
 const updater = useUpdaterStore();
@@ -100,6 +102,24 @@ const statusAnnouncement = computed(() => {
   return progressText.value;
 });
 
+const renderedReleaseNotes = computed(() =>
+  updater.releaseNotes ? renderMarkdownToSafeHtml(updater.releaseNotes) : "",
+);
+
+function handleNotesClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  const anchor = target?.closest("a[href]") as HTMLAnchorElement | null;
+  if (!anchor) {
+    return;
+  }
+  const href = anchor.getAttribute("href");
+  if (!href) {
+    return;
+  }
+  event.preventDefault();
+  void openExternalUrl(href);
+}
+
 watch(
   () => updater.modalOpen,
   async (open) => {
@@ -140,7 +160,7 @@ function handleClose() {
 <template>
   <dialog
     ref="dialogRef"
-    class="modal-dialog modal-sm update-dialog"
+    class="modal-dialog update-dialog"
     aria-labelledby="upd-title"
     :closedby="updater.isBusy ? 'none' : 'closerequest'"
     @cancel="handleCancel"
@@ -192,9 +212,13 @@ function handleClose() {
         </span>
       </div>
 
-      <div v-if="updater.releaseNotes" class="notes-box">
+      <div v-if="renderedReleaseNotes" class="notes-box">
         <div class="section-title">{{ t("update.releaseNotes") }}</div>
-        <pre class="notes-body">{{ updater.releaseNotes }}</pre>
+        <div
+          class="notes-body"
+          @click="handleNotesClick"
+          v-html="renderedReleaseNotes"
+        />
       </div>
 
       <div
@@ -356,6 +380,10 @@ function handleClose() {
 </template>
 
 <style scoped>
+.update-dialog {
+  width: min(520px, calc(100dvw - 48px));
+}
+
 .update-dialog:modal {
   overscroll-behavior: contain;
 }
@@ -404,18 +432,142 @@ function handleClose() {
 
 .notes-body {
   margin: 0;
-  max-height: 200px;
+  max-height: min(320px, 44vh);
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: var(--fs-sm);
-  line-height: 1.6;
-  white-space: pre-wrap;
+  line-height: 1.65;
   word-break: break-word;
+  user-select: text;
+}
+
+.notes-body :deep(> :first-child) {
+  margin-top: 0;
+}
+
+.notes-body :deep(> :last-child) {
+  margin-bottom: 0;
+}
+
+.notes-body :deep(h2),
+.notes-body :deep(h3),
+.notes-body :deep(h4) {
+  margin: 12px 0 6px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.notes-body :deep(.md-h1),
+.notes-body :deep(.md-h2) {
+  font-size: var(--fs-md);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.notes-body :deep(.md-h3),
+.notes-body :deep(.md-h4),
+.notes-body :deep(.md-h5),
+.notes-body :deep(.md-h6) {
+  font-size: var(--fs-sm);
+}
+
+.notes-body :deep(p) {
+  margin: 0 0 8px;
+}
+
+.notes-body :deep(strong) {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.notes-body :deep(ul),
+.notes-body :deep(ol) {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.notes-body :deep(li) {
+  margin: 3px 0;
+}
+
+.notes-body :deep(li > p) {
+  margin: 0 0 4px;
+}
+
+.notes-body :deep(li > p:last-child),
+.notes-body :deep(li > ul),
+.notes-body :deep(li > ol) {
+  margin-bottom: 0;
+}
+
+.notes-body :deep(li > ul),
+.notes-body :deep(li > ol) {
+  margin-top: 4px;
+}
+
+.notes-body :deep(code) {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.notes-body :deep(pre.md-code) {
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.notes-body :deep(pre.md-code code) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-xs);
+  white-space: pre;
+}
+
+.notes-body :deep(blockquote) {
+  margin: 6px 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent-solid);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-surface));
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.notes-body :deep(blockquote > :last-child) {
+  margin-bottom: 0;
+}
+
+.notes-body :deep(a) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.notes-body :deep(a:hover) {
+  color: var(--accent-hover);
+}
+
+.notes-body :deep(hr) {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .progress-box {

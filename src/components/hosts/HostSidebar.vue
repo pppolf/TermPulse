@@ -15,7 +15,7 @@ import {
 } from "@/types/host";
 import { useI18n } from "@/i18n";
 import type { SplitDirection } from "@/utils/paneTree";
-import { appendTelemetryHistory } from "@/utils/sparkline";
+import { appendTelemetryHistory, averageGpuUtilization } from "@/utils/sparkline";
 import { shouldPollServerTelemetry } from "@/utils/telemetryPolling";
 import {
   Activity,
@@ -170,6 +170,18 @@ function openHostContextMenu(event: MouseEvent, host: HostConfig) {
 const isConnected = computed(
   () => Boolean(activeTab.value?.sessionId && activeTab.value.state === "connected"),
 );
+
+const miniGpuPercent = computed<number | null>(() => {
+  const gpus = activeTab.value?.telemetry?.gpus;
+  if (!gpus || gpus.length === 0) {
+    return null;
+  }
+  const avgUtil = averageGpuUtilization(gpus);
+  if (avgUtil !== null) {
+    return avgUtil;
+  }
+  return gpus[0]?.memPercent ?? null;
+});
 
 function clearPollTimer() {
   if (pollTimer) {
@@ -805,7 +817,10 @@ function meterLevel(value: number): string | undefined {
             <ChevronRight :size="12" />
           </span>
         </span>
-        <span class="mini-metrics">
+        <span
+          class="mini-metrics"
+          :class="{ 'has-gpu': (activeTab.telemetry.gpus?.length ?? 0) > 0 }"
+        >
           <span class="mini-metric">
             <span class="mini-label">CPU</span>
             <strong>
@@ -819,6 +834,17 @@ function meterLevel(value: number): string | undefined {
               class="meter"
               :data-level="meterLevel(activeTab.telemetry.cpuPercent ?? 0)"
               :style="{ '--value': `${activeTab.telemetry.cpuPercent ?? 0}%` }"
+            />
+          </span>
+          <span v-if="(activeTab.telemetry.gpus?.length ?? 0) > 0" class="mini-metric">
+            <span class="mini-label">GPU</span>
+            <strong>
+              {{ miniGpuPercent !== null ? `${miniGpuPercent.toFixed(0)}%` : "—" }}
+            </strong>
+            <span
+              class="meter"
+              :data-level="meterLevel(miniGpuPercent ?? 0)"
+              :style="{ '--value': `${miniGpuPercent ?? 0}%` }"
             />
           </span>
           <span class="mini-metric">
@@ -1339,6 +1365,11 @@ function meterLevel(value: number): string | undefined {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+.mini-metrics.has-gpu {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
 }
 
 .mini-metric {

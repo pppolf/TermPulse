@@ -54,6 +54,37 @@ const REMOTE_PROBE_CMD: &str = concat!(
     "printf '__DOCKER__\\n'; ",
     "if command -v docker >/dev/null 2>&1; then ",
     "  docker ps --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null | head -n 25; ",
+    "fi; ",
+    "printf '__GPU__\\n'; ",
+    "_nvsmi=''; ",
+    "if command -v nvidia-smi >/dev/null 2>&1; then _nvsmi=nvidia-smi; ",
+    "elif [ -x /usr/local/nvidia/bin/nvidia-smi ]; then _nvsmi=/usr/local/nvidia/bin/nvidia-smi; fi; ",
+    "if [ -n \"$_nvsmi\" ]; then ",
+    "  printf 'SOURCE:nvidia\\n'; ",
+    "  if command -v timeout >/dev/null 2>&1; then ",
+    "    timeout 2 \"$_nvsmi\" --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit --format=csv,noheader,nounits 2>/dev/null | head -n 16; ",
+    "  else ",
+    "    \"$_nvsmi\" --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit --format=csv,noheader,nounits 2>/dev/null | head -n 16; ",
+    "  fi; ",
+    "else ",
+    "  _gi=0; ",
+    "  for _gf in /sys/class/drm/card*/device/gpu_busy_percent; do ",
+    "    [ -r \"$_gf\" ] || continue; ",
+    "    _gd=${_gf%/gpu_busy_percent}; ",
+    "    [ -r \"$_gd/mem_info_vram_total\" ] || continue; ",
+    "    [ \"$_gi\" -eq 0 ] && printf 'SOURCE:amd\\n'; ",
+    "    _gn='AMD GPU'; [ -r \"$_gd/product_name\" ] && _gn=$(tr '\\t\\r\\n' '   ' < \"$_gd/product_name\" 2>/dev/null); ",
+    "    [ -n \"$_gn\" ] || _gn='AMD GPU'; ",
+    "    _gu=$(cat \"$_gf\" 2>/dev/null); ",
+    "    _gmu=$(cat \"$_gd/mem_info_vram_used\" 2>/dev/null); ",
+    "    _gmt=$(cat \"$_gd/mem_info_vram_total\" 2>/dev/null); ",
+    "    _gt=$(cat \"$_gd\"/hwmon/hwmon*/temp1_input 2>/dev/null | head -n 1); ",
+    "    _gp=$(cat \"$_gd\"/hwmon/hwmon*/power1_average \"$_gd\"/hwmon/hwmon*/power1_input 2>/dev/null | head -n 1); ",
+    "    _gpl=$(cat \"$_gd\"/hwmon/hwmon*/power1_cap 2>/dev/null | head -n 1); ",
+    "    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$_gi\" \"$_gn\" \"$_gu\" \"$_gmu\" \"$_gmt\" \"$_gt\" \"$_gp\" \"$_gpl\"; ",
+    "    _gi=$((_gi+1)); ",
+    "    [ \"$_gi\" -ge 16 ] && break; ",
+    "  done; ",
     "fi"
 );
 
@@ -92,6 +123,21 @@ pub struct ContainerInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GpuMetrics {
+    pub index: u32,
+    pub name: String,
+    pub vendor: String,
+    pub utilization_percent: Option<f32>,
+    pub mem_used_bytes: Option<u64>,
+    pub mem_total_bytes: Option<u64>,
+    pub mem_percent: Option<f32>,
+    pub temp_celsius: Option<f32>,
+    pub power_draw_watts: Option<f32>,
+    pub power_limit_watts: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServerTelemetry {
     pub hostname: String,
     pub os_name: String,
@@ -108,6 +154,7 @@ pub struct ServerTelemetry {
     pub swap_used_bytes: u64,
     pub swap_percent: f32,
     pub disks: Vec<DiskMetrics>,
+    pub gpus: Vec<GpuMetrics>,
     pub net_rx_bps: Option<u64>,
     pub net_tx_bps: Option<u64>,
     pub service_source: String,
@@ -421,6 +468,143 @@ fn parse_containers(lines: &[&str]) -> Vec<ContainerInfo> {
     containers
 }
 
+fn parse_opt_nonneg_f64(raw: &str) -> Option<f64> {
+    raw.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+fn round1_f32(val: f64) -> f32 {
+    ((val * 10.0).round() / 10.0) as f32
+}
+
+fn compute_mem_percent(used: Option<u64>, total: Option<u64>) -> Option<f32> {
+    match (used, total) {
+        (Some(u), Some(t)) if t > 0 => {
+            Some(round1_f32(((u as f64 / t as f64) * 100.0).clamp(0.0, 100.0)))
+        }
+        _ => None,
+    }
+}
+
+fn parse_gpus(lines: &[&str]) -> Vec<GpuMetrics> {
+    let mut source = "";
+    let mut body_start = 0usize;
+    if let Some(first) = lines.first() {
+        if let Some(src) = first.trim().strip_prefix("SOURCE:") {
+            source = src.trim();
+            body_start = 1;
+        }
+    }
+
+    let mut gpus = Vec::new();
+    match source {
+        "nvidia" => {
+            for line in &lines[body_start..] {
+                let clean = line.trim();
+                if clean.is_empty() {
+                    continue;
+                }
+                let cols: Vec<&str> = clean.split(',').collect();
+                if cols.len() < 8 {
+                    continue;
+                }
+                let Ok(index) = cols[0].trim().parse::<u32>() else {
+                    continue;
+                };
+                let tail = cols.len() - 6;
+                let name = cols[1..tail].join(",").trim().to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                let utilization_percent = parse_opt_nonneg_f64(cols[tail])
+                    .map(|v| round1_f32(v.clamp(0.0, 100.0)));
+                let mem_used_bytes = parse_opt_nonneg_f64(cols[tail + 1])
+                    .map(|mib| (mib * 1024.0 * 1024.0).round() as u64);
+                let mem_total_bytes = parse_opt_nonneg_f64(cols[tail + 2])
+                    .map(|mib| (mib * 1024.0 * 1024.0).round() as u64)
+                    .filter(|&b| b > 0);
+                let mem_percent = compute_mem_percent(mem_used_bytes, mem_total_bytes);
+                let temp_celsius = parse_opt_nonneg_f64(cols[tail + 3]).map(round1_f32);
+                let power_draw_watts = parse_opt_nonneg_f64(cols[tail + 4]).map(round1_f32);
+                let power_limit_watts = parse_opt_nonneg_f64(cols[tail + 5])
+                    .filter(|&w| w > 0.0)
+                    .map(round1_f32);
+
+                gpus.push(GpuMetrics {
+                    index,
+                    name,
+                    vendor: "nvidia".into(),
+                    utilization_percent,
+                    mem_used_bytes,
+                    mem_total_bytes,
+                    mem_percent,
+                    temp_celsius,
+                    power_draw_watts,
+                    power_limit_watts,
+                });
+            }
+        }
+        "amd" => {
+            for line in &lines[body_start..] {
+                let clean = line.trim_end_matches(['\r', '\n']);
+                if clean.trim().is_empty() {
+                    continue;
+                }
+                let cols: Vec<&str> = clean.split('\t').collect();
+                if cols.len() < 5 {
+                    continue;
+                }
+                let Ok(index) = cols[0].trim().parse::<u32>() else {
+                    continue;
+                };
+                let raw_name = cols[1].trim();
+                let name = if raw_name.is_empty() {
+                    "AMD GPU".to_string()
+                } else {
+                    raw_name.to_string()
+                };
+                let utilization_percent = parse_opt_nonneg_f64(cols[2])
+                    .map(|v| round1_f32(v.clamp(0.0, 100.0)));
+                let mem_used_bytes = cols[3].trim().parse::<u64>().ok();
+                let mem_total_bytes = cols[4].trim().parse::<u64>().ok().filter(|&b| b > 0);
+                let mem_percent = compute_mem_percent(mem_used_bytes, mem_total_bytes);
+                let temp_celsius = cols
+                    .get(5)
+                    .and_then(|s| parse_opt_nonneg_f64(s))
+                    .map(|mdeg| round1_f32(mdeg / 1000.0));
+                let power_draw_watts = cols
+                    .get(6)
+                    .and_then(|s| parse_opt_nonneg_f64(s))
+                    .map(|uw| round1_f32(uw / 1_000_000.0));
+                let power_limit_watts = cols
+                    .get(7)
+                    .and_then(|s| parse_opt_nonneg_f64(s))
+                    .filter(|&uw| uw > 0.0)
+                    .map(|uw| round1_f32(uw / 1_000_000.0));
+
+                gpus.push(GpuMetrics {
+                    index,
+                    name,
+                    vendor: "amd".into(),
+                    utilization_percent,
+                    mem_used_bytes,
+                    mem_total_bytes,
+                    mem_percent,
+                    temp_celsius,
+                    power_draw_watts,
+                    power_limit_watts,
+                });
+            }
+        }
+        _ => {}
+    }
+
+    gpus.sort_by_key(|g| g.index);
+    gpus
+}
+
 fn parse_disks(lines: &[&str]) -> Vec<DiskMetrics> {
     let mut disks = Vec::new();
     let mut seen_mounts = std::collections::HashSet::new();
@@ -602,6 +786,7 @@ fn parse_probe_output(
     let mut net_lines = Vec::new();
     let mut svc_lines = Vec::new();
     let mut docker_lines = Vec::new();
+    let mut gpu_lines = Vec::new();
 
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -621,6 +806,7 @@ fn parse_probe_output(
             "__NET__" => net_lines.push(line),
             "__SVC__" => svc_lines.push(line),
             "__DOCKER__" => docker_lines.push(line),
+            "__GPU__" => gpu_lines.push(line),
             _ => {}
         }
     }
@@ -741,6 +927,7 @@ fn parse_probe_output(
 
     let (service_source, services) = parse_services(&svc_lines);
     let containers = parse_containers(&docker_lines);
+    let gpus = parse_gpus(&gpu_lines);
     let sampled_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -763,6 +950,7 @@ fn parse_probe_output(
             swap_used_bytes,
             swap_percent,
             disks,
+            gpus,
             net_rx_bps,
             net_tx_bps,
             service_source,
@@ -924,5 +1112,70 @@ f6e5d4c3b2a1\tredis-cache\tredis:7-alpine\tUp 2 days\t6379/tcp
         let (second, _) = parse_probe_output(&raw2, prev, t0 + Duration::from_secs(2));
         assert_eq!(second.net_rx_bps, Some(50_000));
         assert_eq!(second.net_tx_bps, Some(25_000));
+    }
+
+    #[test]
+    fn parses_nvidia_gpu_telemetry_including_na_fields_and_errors() {
+        let raw = "\
+__GPU__
+SOURCE:nvidia
+0, NVIDIA GeForce RTX 4090, 84, 18432, 24564, 67, 312.45, 450.00
+1, NVIDIA A100-SXM4-80GB, [N/A], 40960, 81920, 52, [Not Supported], [N/A]
+NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.
+";
+        let (res, _) = parse_probe_output(raw, None, Instant::now());
+        assert_eq!(res.gpus.len(), 2);
+
+        let g0 = &res.gpus[0];
+        assert_eq!(g0.index, 0);
+        assert_eq!(g0.name, "NVIDIA GeForce RTX 4090");
+        assert_eq!(g0.vendor, "nvidia");
+        assert_eq!(g0.utilization_percent, Some(84.0));
+        assert_eq!(g0.mem_used_bytes, Some(18432 * 1024 * 1024));
+        assert_eq!(g0.mem_total_bytes, Some(24564 * 1024 * 1024));
+        assert_eq!(g0.mem_percent, Some(75.0));
+        assert_eq!(g0.temp_celsius, Some(67.0));
+        assert_eq!(g0.power_draw_watts, Some(312.5));
+        assert_eq!(g0.power_limit_watts, Some(450.0));
+
+        let g1 = &res.gpus[1];
+        assert_eq!(g1.index, 1);
+        assert_eq!(g1.name, "NVIDIA A100-SXM4-80GB");
+        assert_eq!(g1.utilization_percent, None);
+        assert_eq!(g1.mem_percent, Some(50.0));
+        assert_eq!(g1.temp_celsius, Some(52.0));
+        assert_eq!(g1.power_draw_watts, None);
+        assert_eq!(g1.power_limit_watts, None);
+    }
+
+    #[test]
+    fn parses_amd_sysfs_gpu_telemetry() {
+        let raw = "\
+__GPU__
+SOURCE:amd
+0\tAMD Instinct MI250X\t65\t34359738368\t68719476736\t58000\t220500000\t500000000
+1\t\t12\t1073741824\t8589934592\t\t\t
+";
+        let (res, _) = parse_probe_output(raw, None, Instant::now());
+        assert_eq!(res.gpus.len(), 2);
+
+        let g0 = &res.gpus[0];
+        assert_eq!(g0.index, 0);
+        assert_eq!(g0.name, "AMD Instinct MI250X");
+        assert_eq!(g0.vendor, "amd");
+        assert_eq!(g0.utilization_percent, Some(65.0));
+        assert_eq!(g0.mem_percent, Some(50.0));
+        assert_eq!(g0.temp_celsius, Some(58.0));
+        assert_eq!(g0.power_draw_watts, Some(220.5));
+        assert_eq!(g0.power_limit_watts, Some(500.0));
+
+        let g1 = &res.gpus[1];
+        assert_eq!(g1.index, 1);
+        assert_eq!(g1.name, "AMD GPU");
+        assert_eq!(g1.utilization_percent, Some(12.0));
+        assert_eq!(g1.mem_percent, Some(12.5));
+        assert_eq!(g1.temp_celsius, None);
+        assert_eq!(g1.power_draw_watts, None);
+        assert_eq!(g1.power_limit_watts, None);
     }
 }

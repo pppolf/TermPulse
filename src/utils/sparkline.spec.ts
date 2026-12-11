@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { ServerTelemetry } from "@/types/session";
-import { appendTelemetryHistory, buildSparklineGeometry } from "./sparkline";
+import type { GpuMetrics, ServerTelemetry } from "@/types/session";
+import {
+  appendTelemetryHistory,
+  averageGpuUtilization,
+  buildSparklineGeometry,
+} from "./sparkline";
 
-function makeTelemetry(cpuPercent: number, sampledAtMs: number): ServerTelemetry {
+function makeTelemetry(
+  cpuPercent: number,
+  sampledAtMs: number,
+  gpus: GpuMetrics[] = [],
+): ServerTelemetry {
   return {
     hostname: "srv-1",
     osName: "Ubuntu 24.04",
@@ -19,6 +27,7 @@ function makeTelemetry(cpuPercent: number, sampledAtMs: number): ServerTelemetry
     swapUsedBytes: 0,
     swapPercent: 0,
     disks: [],
+    gpus,
     netRxBps: 1024,
     netTxBps: 512,
     serviceSource: "systemd",
@@ -51,5 +60,50 @@ describe("sparkline utilities", () => {
     expect(geo!.areaPath).toBe("M 0,24 L 0,22 L 50,12 L 100,2 L 100,24 Z");
     expect(geo!.lastX).toBe(100);
     expect(geo!.lastY).toBe(2);
+  });
+
+  it("computes average GPU utilization and stores it in telemetry history", () => {
+    expect(averageGpuUtilization([])).toBeNull();
+    const gpus: GpuMetrics[] = [
+      {
+        index: 0,
+        name: "NVIDIA GeForce RTX 4090",
+        vendor: "nvidia",
+        utilizationPercent: 80,
+        memUsedBytes: 12_000_000_000,
+        memTotalBytes: 24_000_000_000,
+        memPercent: 50,
+        tempCelsius: 65,
+        powerDrawWatts: 300,
+        powerLimitWatts: 450,
+      },
+      {
+        index: 1,
+        name: "NVIDIA GeForce RTX 4090",
+        vendor: "nvidia",
+        utilizationPercent: 55,
+        memUsedBytes: 6_000_000_000,
+        memTotalBytes: 24_000_000_000,
+        memPercent: 25,
+        tempCelsius: 58,
+        powerDrawWatts: 210,
+        powerLimitWatts: 450,
+      },
+      {
+        index: 2,
+        name: "NVIDIA A100",
+        vendor: "nvidia",
+        utilizationPercent: null,
+        memUsedBytes: null,
+        memTotalBytes: null,
+        memPercent: null,
+        tempCelsius: null,
+        powerDrawWatts: null,
+        powerLimitWatts: null,
+      },
+    ];
+    expect(averageGpuUtilization(gpus)).toBe(67.5);
+    const history = appendTelemetryHistory([], makeTelemetry(40, 100, gpus));
+    expect(history[0].gpuPercent).toBe(67.5);
   });
 });

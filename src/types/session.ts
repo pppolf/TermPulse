@@ -87,9 +87,23 @@ export interface ContainerInfo {
   ports: string;
 }
 
+export interface GpuMetrics {
+  index: number;
+  name: string;
+  vendor: "nvidia" | "amd" | string;
+  utilizationPercent: number | null;
+  memUsedBytes: number | null;
+  memTotalBytes: number | null;
+  memPercent: number | null;
+  tempCelsius: number | null;
+  powerDrawWatts: number | null;
+  powerLimitWatts: number | null;
+}
+
 export interface TelemetrySamplePoint {
   sampledAtMs: number;
   cpuPercent: number | null;
+  gpuPercent: number | null;
   memPercent: number;
   netRxBps: number | null;
   netTxBps: number | null;
@@ -124,6 +138,7 @@ export interface ServerTelemetry {
   swapUsedBytes: number;
   swapPercent: number;
   disks: DiskMetrics[];
+  gpus: GpuMetrics[];
   netRxBps: number | null;
   netTxBps: number | null;
   serviceSource: string;
