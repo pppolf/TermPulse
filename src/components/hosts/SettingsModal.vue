@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   CircleAlert,
   CircleCheck,
@@ -17,6 +17,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  TriangleAlert,
   X,
 } from "@lucide/vue";
 import {
@@ -89,6 +90,39 @@ function applyAiPreset(preset: AiProviderPreset) {
   aiBaseUrl.value = preset.baseUrl;
   aiModel.value = preset.model;
 }
+
+const aiUrlSecurityWarning = computed<{ kind: "lan" | "public"; text: string } | null>(() => {
+  const raw = aiBaseUrl.value.trim();
+  if (!raw.toLowerCase().startsWith("http://")) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".localhost")) {
+      return null;
+    }
+    const isPrivateLan =
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(host) ||
+      /^f[cd][0-9a-f]{2}:/i.test(host) ||
+      /^fe[89ab][0-9a-f]:/i.test(host) ||
+      host.endsWith(".local") ||
+      host.endsWith(".lan") ||
+      host.endsWith(".internal") ||
+      host.endsWith(".home.arpa") ||
+      (!host.includes(".") && !host.includes(":"));
+    if (isPrivateLan) {
+      return { kind: "lan", text: t("settings.aiHttpLanWarn") };
+    }
+    return { kind: "public", text: t("settings.aiHttpPublicWarn") };
+  } catch {
+    return null;
+  }
+});
 
 async function copyShellIntegration(shell: "bash" | "zsh") {
   const snippet =
@@ -423,13 +457,19 @@ async function handleSave() {
                 {{
                   hostsStore.vault?.osKeyringAvailable && !hostsStore.vault?.usingFallback
                     ? t("settings.backend.osKeyring")
-                    : hostsStore.vault?.usingFallback
+                    : hostsStore.vault?.osKeyringAvailable && hostsStore.vault?.usingFallback
                       ? hostsStore.vault.unlocked
-                        ? hostsStore.vault.legacyKeyDetected
-                          ? t("settings.backend.vaultLegacy")
-                          : t("settings.backend.vaultUnlocked")
-                        : t("settings.backend.vaultLocked")
-                      : t("settings.backend.systemDefault")
+                        ? t("settings.backend.hybridUnlocked", {
+                            count: hostsStore.vault.vaultEntryCount ?? 0,
+                          })
+                        : t("settings.backend.hybridLocked")
+                      : hostsStore.vault?.usingFallback
+                        ? hostsStore.vault.unlocked
+                          ? hostsStore.vault.legacyKeyDetected
+                            ? t("settings.backend.vaultLegacy")
+                            : t("settings.backend.vaultUnlocked")
+                          : t("settings.backend.vaultLocked")
+                        : t("settings.backend.systemDefault")
                 }}
               </strong>
             </span>
@@ -618,6 +658,14 @@ async function handleSave() {
               />
             </div>
           </div>
+          <p
+            v-if="aiUrlSecurityWarning"
+            :class="aiUrlSecurityWarning.kind === 'public' ? 'err-msg' : 'callout callout-warn'"
+            role="status"
+          >
+            <TriangleAlert :size="14" aria-hidden="true" />
+            <span>{{ aiUrlSecurityWarning.text }}</span>
+          </p>
 
           <div class="field">
             <label for="set-ai-key">

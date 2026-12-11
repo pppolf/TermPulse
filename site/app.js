@@ -221,6 +221,11 @@ const I18N = {
     "guide.checksumTitle": "安装包 SHA-256 校验值",
     "guide.thFile": "文件名",
     "guide.thSize": "大小",
+    "guide.verifyTitle": "安装包完整性与签名校验",
+    "guide.verifyDesc":
+      "所有桌面端更新包均使用离线 Minisign 私钥签名（Ed25519 + BLAKE2b-512），你也可以在安装前独立核对 SHA-256 哈希或 Minisign 签名。",
+    "guide.verifyPubkeyLabel": "官方 Minisign 公钥（ID: CA902DB7B4B54102）",
+    "guide.verifyCmdLabel": "本地 SHA-256 / Minisign 校验示例",
     "faq.title": "常见问题",
     "faq.sub": "关于安全存储、macOS 解锁、自动更新与跨平台支持的常见解答。",
     "faq.q1": "TermPulse 如何保障服务器密码、私钥与 API Key 的安全？",
@@ -481,6 +486,11 @@ const I18N = {
     "guide.checksumTitle": "Release SHA-256 Checksums",
     "guide.thFile": "Filename",
     "guide.thSize": "Size",
+    "guide.verifyTitle": "Verify Download Integrity & Signatures",
+    "guide.verifyDesc":
+      "Desktop updater artifacts are signed offline with Minisign (Ed25519 + BLAKE2b-512). You can independently verify SHA-256 hashes or .sig files before installing.",
+    "guide.verifyPubkeyLabel": "Official Minisign Public Key (ID: CA902DB7B4B54102)",
+    "guide.verifyCmdLabel": "Local SHA-256 / Minisign Verification Commands",
     "faq.title": "Frequently Asked Questions",
     "faq.sub": "Quick answers on security, macOS launch, auto-updates, and platform support.",
     "faq.q1": "How does TermPulse store passwords, private keys, and API keys?",

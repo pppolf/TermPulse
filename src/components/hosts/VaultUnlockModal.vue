@@ -46,6 +46,26 @@ const successText = ref<string | null>(null);
 
 const status = computed(() => hostsStore.vault);
 
+const passphraseStrength = computed(() => {
+  const val = newPassphrase.value;
+  if (!val) {
+    return null;
+  }
+  let classes = 0;
+  if (/[a-z]/.test(val)) classes += 1;
+  if (/[A-Z]/.test(val)) classes += 1;
+  if (/[0-9]/.test(val)) classes += 1;
+  if (/[^A-Za-z0-9]/.test(val)) classes += 1;
+
+  if (val.length < 10 || classes <= 1) {
+    return { level: "weak" as const, label: t("vault.strengthWeak") };
+  }
+  if (val.length >= 14 && classes >= 3) {
+    return { level: "strong" as const, label: t("vault.strengthStrong") };
+  }
+  return { level: "fair" as const, label: t("vault.strengthFair") };
+});
+
 type VaultMode = "keyring_ok" | "setup" | "unlock" | "migrate_legacy" | "change";
 
 const mode = computed<VaultMode>(() => {
@@ -141,7 +161,7 @@ async function handleSubmit() {
   }
 
   if (mode.value === "setup" || mode.value === "migrate_legacy" || mode.value === "change") {
-    if (newPassphrase.value.length < 6) {
+    if (newPassphrase.value.length < 10) {
       errorText.value = t("vault.errMinLen");
       return;
     }
@@ -315,6 +335,10 @@ async function handleLockNow() {
               <Eye v-else />
             </button>
           </div>
+          <div v-if="passphraseStrength" class="pass-strength" :class="`is-${passphraseStrength.level}`">
+            <span class="pass-strength-bar" aria-hidden="true" />
+            <span class="pass-strength-text">{{ passphraseStrength.label }}</span>
+          </div>
         </div>
 
         <div class="field">
@@ -365,5 +389,57 @@ async function handleLockNow() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.pass-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.pass-strength-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-subtle, rgba(128, 128, 128, 0.25));
+  position: relative;
+  overflow: hidden;
+}
+
+.pass-strength-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  transition: width 160ms ease;
+}
+
+.pass-strength.is-weak .pass-strength-bar::after {
+  width: 33%;
+  background: var(--danger, #e5484d);
+}
+
+.pass-strength.is-weak .pass-strength-text {
+  color: var(--danger, #e5484d);
+}
+
+.pass-strength.is-fair .pass-strength-bar::after {
+  width: 66%;
+  background: var(--warn, #e5a000);
+}
+
+.pass-strength.is-fair .pass-strength-text {
+  color: var(--warn, #e5a000);
+}
+
+.pass-strength.is-strong .pass-strength-bar::after {
+  width: 100%;
+  background: var(--success, #30a46c);
+}
+
+.pass-strength.is-strong .pass-strength-text {
+  color: var(--success, #30a46c);
 }
 </style>

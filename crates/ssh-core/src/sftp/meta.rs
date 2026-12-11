@@ -6,8 +6,9 @@ use russh_sftp::protocol::{FileAttributes, FileType};
 use crate::error::CoreError;
 
 use super::{
-    join_posix_path, map_sftp_error, normalize_posix_dir, normalize_posix_file, split_posix_parent,
-    CachedDir, DualSftpClient, ListDirResult, SftpEntry, SftpEntryKind, DEFAULT_META_TIMEOUT_SECS,
+    is_safe_remote_entry_name, join_posix_path, map_sftp_error, normalize_posix_dir,
+    normalize_posix_file, split_posix_parent, CachedDir, DualSftpClient, ListDirResult, SftpEntry,
+    SftpEntryKind, DEFAULT_META_TIMEOUT_SECS,
 };
 
 impl DualSftpClient {
@@ -53,6 +54,14 @@ impl DualSftpClient {
         for entry in read_dir {
             total_seen += 1;
             let name = entry.file_name().to_string();
+            if !is_safe_remote_entry_name(&name) {
+                tracing::warn!(
+                    dir = %normalized,
+                    raw_name = ?name,
+                    "skipping unsafe SFTP directory entry name"
+                );
+                continue;
+            }
             let full_path = join_posix_path(&normalized, &name);
             let attrs = entry.metadata();
             let ftype = entry.file_type();

@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use ssh_core::error::{CoreError, ErrorPayload};
 use ssh_core::sftp::{
-    cleanup_partial_download, ConflictPolicy, DownloadOutcome, ListDirResult, RemoteTextFile,
-    TransferProgress, TransferSignal, UploadOutcome, MAX_INLINE_EDIT_BYTES,
+    cleanup_partial_download, sanitize_local_filename, ConflictPolicy, DownloadOutcome,
+    ListDirResult, RemoteTextFile, TransferProgress, TransferSignal, UploadOutcome,
+    MAX_INLINE_EDIT_BYTES,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -347,18 +348,7 @@ pub fn sftp_default_download_path(
     app: AppHandle,
     file_name: String,
 ) -> Result<String, ErrorPayload> {
-    let safe_name: String = file_name
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => c,
-        })
-        .collect();
-    let final_name = if safe_name.trim().is_empty() {
-        "download.bin".to_string()
-    } else {
-        safe_name
-    };
+    let final_name = sanitize_local_filename(&file_name);
 
     let base_dir = app
         .path()

@@ -50,6 +50,10 @@ import {
   sftpStatLocalIsDir,
 } from "@/api/sftp";
 import { quoteShellPath } from "@/completion/quoting";
+import {
+  joinSafeLocalDownloadPath,
+  sanitizeSuggestedFileName,
+} from "@/utils/sftpPath";
 import ContextMenu, { type ContextMenuEntry } from "@/components/common/ContextMenu.vue";
 import ChmodModal from "@/components/sftp/ChmodModal.vue";
 import TransferQueuePanel from "@/components/sftp/TransferQueuePanel.vue";
@@ -680,14 +684,24 @@ async function handleBatchDownload(targets: SftpEntry[]) {
   }
   const cleanLocalDir = pickedDir.replace(/[\\/]+$/, "");
   transfersExpanded.value = true;
+  const skippedUnsafe: string[] = [];
   for (const entry of targets) {
-    const destPath = `${cleanLocalDir}/${entry.name}`;
+    const destPath = joinSafeLocalDownloadPath(cleanLocalDir, entry.name);
+    if (!destPath) {
+      skippedUnsafe.push(entry.name);
+      continue;
+    }
     void transfersStore.startDownload({
       tabId: props.tabId,
       sessionId: props.sessionId,
       remotePath: entry.fullPath,
       localPath: destPath,
       isDir: entry.isDir,
+    });
+  }
+  if (skippedUnsafe.length > 0) {
+    errorText.value = t("sftp.unsafeRemoteName", {
+      names: skippedUnsafe.join(", "),
     });
   }
 }
@@ -734,8 +748,12 @@ async function handleDownload(entry: SftpEntry) {
     if (!pickedDir || Array.isArray(pickedDir)) {
       return;
     }
+    const targetDir = joinSafeLocalDownloadPath(pickedDir, entry.name);
+    if (!targetDir) {
+      errorText.value = t("sftp.unsafeRemoteName", { names: entry.name });
+      return;
+    }
     transfersExpanded.value = true;
-    const targetDir = `${pickedDir.replace(/[\\/]+$/, "")}/${entry.name}`;
     void transfersStore.startDownload({
       tabId: props.tabId,
       sessionId: props.sessionId,
@@ -746,12 +764,13 @@ async function handleDownload(entry: SftpEntry) {
     return;
   }
   let localPath: string | null = null;
+  const safeDefaultName = sanitizeSuggestedFileName(entry.name);
   try {
-    localPath = await saveDialog({ defaultPath: entry.name });
+    localPath = await saveDialog({ defaultPath: safeDefaultName });
   } catch {
     // Mobile platforms (Android/iOS) without a native save-as dialog fall back to the app Downloads directory.
     try {
-      localPath = await sftpDefaultDownloadPath(entry.name);
+      localPath = await sftpDefaultDownloadPath(safeDefaultName);
     } catch (err) {
       errorText.value = formatIpcError(err);
       return;

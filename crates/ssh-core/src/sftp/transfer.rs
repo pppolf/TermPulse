@@ -14,10 +14,13 @@ use uuid::Uuid;
 use crate::error::CoreError;
 
 use super::{
-    join_posix_path, map_sftp_error, normalize_posix_dir, normalize_posix_file, split_posix_parent,
-    ConflictPolicy, DownloadOutcome, DualSftpClient, TransferProgress, TransferSignal,
-    UploadOutcome, DIR_TRANSFER_CONCURRENCY, STREAM_CHUNK_BYTES,
+    join_posix_path, map_sftp_error, normalize_posix_dir, normalize_posix_file, safe_local_child,
+    sanitize_local_filename, split_posix_parent, ConflictPolicy, DownloadOutcome, DualSftpClient,
+    TransferProgress, TransferSignal, UploadOutcome, DIR_TRANSFER_CONCURRENCY, STREAM_CHUNK_BYTES,
 };
+
+const MAX_RECURSIVE_DIR_DEPTH: usize = 64;
+const MAX_RECURSIVE_DIR_ENTRIES: usize = 100_000;
 
 /// Computes a deterministic sibling `.part` filename anchored to the source file's
 /// `(direction, local_path, remote_path, total_bytes, source_mtime_secs)` fingerprint.
@@ -61,16 +64,17 @@ pub async fn cleanup_partial_download(local_path: &Path) -> Result<usize, CoreEr
     let Some(parent) = local_path.parent() else {
         return Ok(0);
     };
-    let Some(fname) = local_path.file_name().and_then(|s| s.to_str()) else {
+    let Some(raw_fname) = local_path.file_name().and_then(|s| s.to_str()) else {
         return Ok(0);
     };
+    let fname = sanitize_local_filename(raw_fname);
     let mut removed = 0usize;
     let Ok(mut dir) = tokio::fs::read_dir(parent).await else {
         return Ok(0);
     };
     while let Ok(Some(entry)) = dir.next_entry().await {
         let name = entry.file_name().to_string_lossy().to_string();
-        if is_resumable_part_for(&name, fname) && tokio::fs::remove_file(entry.path()).await.is_ok()
+        if is_resumable_part_for(&name, &fname) && tokio::fs::remove_file(entry.path()).await.is_ok()
         {
             removed += 1;
         }
@@ -642,13 +646,14 @@ impl DualSftpClient {
 
         let parent = local_path.parent().unwrap_or_else(|| Path::new("."));
         tokio::fs::create_dir_all(parent).await?;
-        let fname = local_path
+        let raw_fname = local_path
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("download");
+        let fname = sanitize_local_filename(raw_fname);
         let tmp_local = if resume {
             parent.join(resumable_part_filename(
-                fname,
+                &fname,
                 "download",
                 local_path,
                 &normalized_remote,
@@ -814,16 +819,23 @@ impl DualSftpClient {
     ) -> Result<DownloadOutcome, CoreError> {
         let root_remote = normalize_posix_dir(remote_dir);
         tokio::fs::create_dir_all(local_dir).await?;
+        let root_canon = local_dir.canonicalize()?;
 
         let transfer = self.transfer().await?;
         let mut scan_queue = std::collections::VecDeque::new();
-        scan_queue.push_back((root_remote, local_dir.to_path_buf(), String::new()));
+        scan_queue.push_back((root_remote, root_canon.clone(), String::new(), 0usize));
         let mut files: Vec<(String, PathBuf, String, u64)> = Vec::new();
         let mut grand_total_bytes = 0u64;
+        let mut total_entries = 0usize;
 
-        while let Some((cur_remote, cur_local, rel_prefix)) = scan_queue.pop_front() {
+        while let Some((cur_remote, cur_local, rel_prefix, depth)) = scan_queue.pop_front() {
             if cancel_flag.load(Ordering::Acquire) {
                 return Err(CoreError::TransferCancelled);
+            }
+            if depth > MAX_RECURSIVE_DIR_DEPTH {
+                return Err(CoreError::InvalidArgument(format!(
+                    "recursive download exceeded maximum directory depth ({MAX_RECURSIVE_DIR_DEPTH})"
+                )));
             }
             let entries = transfer
                 .read_dir(cur_remote.clone())
@@ -834,9 +846,25 @@ impl DualSftpClient {
                 if cancel_flag.load(Ordering::Acquire) {
                     return Err(CoreError::TransferCancelled);
                 }
+                total_entries += 1;
+                if total_entries > MAX_RECURSIVE_DIR_ENTRIES {
+                    return Err(CoreError::InvalidArgument(format!(
+                        "recursive download exceeded maximum entry limit ({MAX_RECURSIVE_DIR_ENTRIES})"
+                    )));
+                }
                 let name = entry.file_name().to_string();
+                let child_local = match safe_local_child(&cur_local, &root_canon, &name) {
+                    Ok(path) => path,
+                    Err(err) => {
+                        tracing::warn!(
+                            remote_dir = %cur_remote,
+                            raw_name = ?name,
+                            "blocked unsafe SFTP recursive download path: {err}"
+                        );
+                        return Err(err);
+                    }
+                };
                 let child_remote = join_posix_path(&cur_remote, &name);
-                let child_local = cur_local.join(&name);
                 let display_name = if rel_prefix.is_empty() {
                     name.clone()
                 } else {
@@ -845,8 +873,19 @@ impl DualSftpClient {
 
                 match entry.file_type() {
                     FileType::Dir => {
+                        if depth + 1 > MAX_RECURSIVE_DIR_DEPTH {
+                            return Err(CoreError::InvalidArgument(format!(
+                                "recursive download exceeded maximum directory depth ({MAX_RECURSIVE_DIR_DEPTH})"
+                            )));
+                        }
                         tokio::fs::create_dir_all(&child_local).await?;
-                        scan_queue.push_back((child_remote, child_local, display_name));
+                        let canon_child = child_local.canonicalize()?;
+                        if !canon_child.starts_with(&root_canon) {
+                            return Err(CoreError::InvalidArgument(
+                                "local download path escape blocked".into(),
+                            ));
+                        }
+                        scan_queue.push_back((child_remote, canon_child, display_name, depth + 1));
                     }
                     FileType::File => {
                         let size = entry.metadata().size.unwrap_or(0);
@@ -1334,10 +1373,18 @@ async fn download_file_for_dir(
 
     let parent = local_path.parent().unwrap_or_else(|| Path::new("."));
     tokio::fs::create_dir_all(parent).await?;
-    let fname = local_path
+    if let Ok(meta) = tokio::fs::symlink_metadata(local_path).await {
+        if meta.file_type().is_symlink() {
+            return Err(CoreError::InvalidArgument(
+                "refusing to overwrite local symlink during recursive download".into(),
+            ));
+        }
+    }
+    let raw_fname = local_path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("download");
+    let fname = sanitize_local_filename(raw_fname);
     let tmp_local = parent.join(format!(".{fname}.termpulse.{}.part", Uuid::new_v4()));
     let mut local_tmp = tokio::fs::File::create(&tmp_local).await?;
 

@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -30,7 +32,84 @@ pub struct AiDraftResponse {
     pub model: String,
 }
 
+fn extract_http_authority_host(after_scheme: &str) -> Result<String, CoreError> {
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if authority.is_empty() {
+        return Err(CoreError::InvalidArgument(
+            "AI API Base URL is missing a hostname".into(),
+        ));
+    }
+    if authority.contains('@') {
+        return Err(CoreError::InvalidArgument(
+            "AI API Base URL must not embed credentials in the URL".into(),
+        ));
+    }
+    if let Some(rest) = authority.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return Err(CoreError::InvalidArgument(
+                "AI API Base URL has an invalid IPv6 host".into(),
+            ));
+        };
+        let host = &rest[..end];
+        if host.is_empty() {
+            return Err(CoreError::InvalidArgument(
+                "AI API Base URL has an empty IPv6 host".into(),
+            ));
+        }
+        return Ok(host.to_string());
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((h, port)) if !h.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => authority,
+    };
+    if host.is_empty() {
+        return Err(CoreError::InvalidArgument(
+            "AI API Base URL is missing a hostname".into(),
+        ));
+    }
+    Ok(host.to_string())
+}
+
+fn is_local_or_private_host(host: &str) -> bool {
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".lan")
+        || lower.ends_with(".internal")
+        || lower.ends_with(".home.arpa")
+    {
+        return true;
+    }
+    if let Ok(ip) = lower.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                let [a, b, _, _] = v4.octets();
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    // RFC 6598 Shared Address Space (commonly used by Tailscale/WireGuard meshes)
+                    || (a == 100 && (64..=127).contains(&b))
+            }
+            IpAddr::V6(v6) => {
+                let first = v6.segments()[0];
+                v6.is_loopback()
+                    || (first & 0xfe00) == 0xfc00 // fc00::/7 Unique Local
+                    || (first & 0xffc0) == 0xfe80 // fe80::/10 Link-Local
+            }
+        };
+    }
+    // Single-label intranet hostnames without dots (e.g. `http://ollama:11434/v1`)
+    !lower.contains('.') && !lower.contains(':')
+}
+
 /// Validates and normalizes an OpenAI-compatible base URL into a `/chat/completions` endpoint.
+/// Enforces `https://` for public internet hosts while permitting `http://` for loopback and
+/// private LAN/intranet deployments (e.g. local Ollama, vLLM, LM Studio).
 pub fn normalize_chat_completions_url(base_url: &str) -> Result<String, CoreError> {
     let trimmed = base_url.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -38,14 +117,23 @@ pub fn normalize_chat_completions_url(base_url: &str) -> Result<String, CoreErro
             "AI API Base URL cannot be empty".into(),
         ));
     }
-    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-        return Err(CoreError::InvalidArgument(
-            "AI API Base URL must start with https:// or http://".into(),
-        ));
-    }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err(CoreError::InvalidArgument(
             "AI API Base URL contains invalid whitespace or control characters".into(),
+        ));
+    }
+    if let Some(after_https) = trimmed.strip_prefix("https://") {
+        let _ = extract_http_authority_host(after_https)?;
+    } else if let Some(after_http) = trimmed.strip_prefix("http://") {
+        let host = extract_http_authority_host(after_http)?;
+        if !is_local_or_private_host(&host) {
+            return Err(CoreError::InvalidArgument(
+                "Public AI API endpoints must use https:// to protect your API key and prompts (http:// is allowed only for localhost or private LAN hosts)".into(),
+            ));
+        }
+    } else {
+        return Err(CoreError::InvalidArgument(
+            "AI API Base URL must start with https:// or http://".into(),
         ));
     }
     if trimmed.ends_with("/chat/completions") {
@@ -302,6 +390,30 @@ mod tests {
             normalize_chat_completions_url("http://127.0.0.1:11434/v1/chat/completions").unwrap(),
             "http://127.0.0.1:11434/v1/chat/completions"
         );
+        assert_eq!(
+            normalize_chat_completions_url("http://localhost:11434/v1").unwrap(),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_chat_completions_url("http://[::1]:11434/v1").unwrap(),
+            "http://[::1]:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_chat_completions_url("http://192.168.1.50:11434/v1").unwrap(),
+            "http://192.168.1.50:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_chat_completions_url("http://10.0.0.12:8000/v1").unwrap(),
+            "http://10.0.0.12:8000/v1/chat/completions"
+        );
+        assert_eq!(
+            normalize_chat_completions_url("http://ollama:11434/v1").unwrap(),
+            "http://ollama:11434/v1/chat/completions"
+        );
+        assert!(normalize_chat_completions_url("http://api.openai.com/v1").is_err());
+        assert!(normalize_chat_completions_url("http://8.8.8.8:8000/v1").is_err());
+        assert!(normalize_chat_completions_url("http://172.32.0.1:8000/v1").is_err());
+        assert!(normalize_chat_completions_url("https://user:pass@api.openai.com/v1").is_err());
         assert!(normalize_chat_completions_url("ftp://bad.host").is_err());
         assert!(normalize_chat_completions_url("https://host/v1 bad").is_err());
     }

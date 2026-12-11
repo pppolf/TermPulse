@@ -1377,6 +1377,49 @@
               </table>
             </div>
           </div>
+
+          <!-- Download Verification & Minisign Public Key -->
+          <article class="cell checksum-box" id="verify-box" style="margin-top: 16px" data-spotlight data-rise>
+            <div class="checksum-head">
+              <h3 data-i18n="guide.verifyTitle">安装包完整性与签名校验</h3>
+              <span class="rec-badge mono">Minisign · CA902DB7B4B54102</span>
+            </div>
+            <p class="cell-desc" data-i18n="guide.verifyDesc">
+              所有桌面端更新包均使用离线 Minisign 私钥签名（Ed25519 + BLAKE2b-512），你也可以在安装前独立核对 SHA-256 哈希或 Minisign 签名。
+            </p>
+            <div class="guide-grid" style="margin-top: 12px">
+              <div class="cmd-block span-6">
+                <div class="cmd-header">
+                  <span class="cmd-label" data-i18n="guide.verifyPubkeyLabel">官方 Minisign 公钥（ID: CA902DB7B4B54102）</span>
+                  <span class="copy-wrap">
+                    <button type="button" class="copy-button" data-copy-target="cmd-minisign-pubkey">
+                      <svg class="copy-ico-default" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                      <svg class="copy-ico-done" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                      <span data-i18n="common.copy">复制</span>
+                    </button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0"><code id="cmd-minisign-pubkey">RWQCQbW0ty2QyiejEp5f9Ks9MWpLCnnfKqX+CwCYWs8w+9xzNn1GxSgr</code></pre>
+              </div>
+              <div class="cmd-block span-6">
+                <div class="cmd-header">
+                  <span class="cmd-label" data-i18n="guide.verifyCmdLabel">本地 SHA-256 / Minisign 校验示例</span>
+                  <span class="copy-wrap">
+                    <button type="button" class="copy-button" data-copy-target="cmd-verify-hash">
+                      <svg class="copy-ico-default" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                      <svg class="copy-ico-done" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                      <span data-i18n="common.copy">复制</span>
+                    </button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0"><code id="cmd-verify-hash"># Windows (PowerShell): Get-FileHash .\TermPulse_*_x64-setup.exe -Algorithm SHA256
+# macOS / Linux:       shasum -a 256 TermPulse_*  # or sha256sum TermPulse_*
+# Minisign (.sig):     minisign -Vm TermPulse_* -P RWQCQbW0ty2QyiejEp5f9Ks9MWpLCnnfKqX+CwCYWs8w+9xzNn1GxSgr</code></pre>
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 

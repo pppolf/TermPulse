@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https://yanghyy.com https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
   "bundle": {
@@ -57,6 +57,8 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENBOTAyREI3QjRCNTQxMDIKUldRQ1FiVzB0eTJReWllakVwNWY5S3M5TVdwTENubmZLcVgrQ3dDWVdzOHcrOXh6Tm4xR3hTZ3IK",
+      "allowDowngrades": false,
+      "requireSignedVersion": true,
       "endpoints": [
         "https://yanghyy.com/termpulse/releases/latest.json",
         "https://github.com/pppolf/TermPulse/releases/latest/download/latest.json"

@@ -154,6 +154,7 @@ export interface VaultStatus {
   unlocked: boolean;
   legacyKeyDetected: boolean;
   idleTimeoutMinutes?: number;
+  vaultEntryCount?: number;
 }
 
 export interface BundleImportSummary {

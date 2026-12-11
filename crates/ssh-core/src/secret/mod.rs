@@ -15,7 +15,7 @@ use crate::error::CoreError;
 const KEYRING_SERVICE: &str = "com.pppolf.termpulse";
 #[cfg(not(target_os = "android"))]
 const KEYRING_PROBE_USER: &str = "__termpulse_keyring_probe__";
-const MIN_VAULT_PASSPHRASE_LEN: usize = 6;
+const MIN_VAULT_PASSPHRASE_LEN: usize = 10;
 /// Default idle auto-lock timeout for the fallback encrypted vault (15 minutes per DEVELOPMENT_PLAN §3.2).
 pub const DEFAULT_VAULT_IDLE_TIMEOUT_MINUTES: u32 = 15;
 const MAX_VAULT_IDLE_TIMEOUT_MINUTES: u32 = 1440;
@@ -30,6 +30,8 @@ pub struct VaultStatus {
     pub unlocked: bool,
     pub legacy_key_detected: bool,
     pub idle_timeout_minutes: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault_entry_count: Option<usize>,
 }
 
 /// Abstract secure credential store. Raw passwords, private keys, and passphrases
@@ -39,6 +41,9 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError>;
     fn delete(&self, secret_ref: &str) -> Result<(), CoreError>;
     fn backend_name(&self) -> &'static str;
+    fn is_available(&self) -> bool {
+        true
+    }
 }
 
 /// OS-native secure storage via `keyring` (Windows Credential Manager, macOS/iOS Keychain,
@@ -148,6 +153,10 @@ impl SecretStore for KeyringSecretStore {
         {
             "os-keyring"
         }
+    }
+
+    fn is_available(&self) -> bool {
+        KeyringSecretStore::is_available(self)
     }
 }
 
@@ -413,6 +422,14 @@ impl ManagedVaultSecretStore {
             .unwrap_or(false)
     }
 
+    pub fn entry_count(&self) -> Option<usize> {
+        self.expire_if_idle();
+        self.inner
+            .read()
+            .ok()
+            .and_then(|g| g.unlocked.as_ref().map(|u| u.entries.len()))
+    }
+
     /// Creates a brand-new encrypted vault protected by `passphrase` and unlocks it.
     pub fn setup_passphrase(&self, passphrase: &str) -> Result<(), CoreError> {
         if passphrase.chars().count() < MIN_VAULT_PASSPHRASE_LEN {
@@ -632,14 +649,15 @@ impl HybridSecretStore {
 
     pub fn status(&self) -> VaultStatus {
         let os_ok = self.os_keyring_available.load(Ordering::Acquire);
-        let fallback_active = self.using_fallback.load(Ordering::Acquire) || self.fallback.vault_exists();
+        let fallback_active =
+            self.using_fallback.load(Ordering::Acquire) || self.fallback.vault_exists();
         VaultStatus {
             backend: if fallback_active && !os_ok {
                 "encrypted-vault"
-            } else if os_ok {
-                self.primary.backend_name()
-            } else {
+            } else if fallback_active && os_ok {
                 "hybrid-keyring-vault"
+            } else {
+                self.primary.backend_name()
             },
             os_keyring_available: os_ok,
             using_fallback: fallback_active,
@@ -647,6 +665,11 @@ impl HybridSecretStore {
             unlocked: !fallback_active || self.fallback.is_unlocked(),
             legacy_key_detected: self.fallback.is_legacy_detected(),
             idle_timeout_minutes: self.fallback.idle_timeout_minutes(),
+            vault_entry_count: if fallback_active {
+                self.fallback.entry_count()
+            } else {
+                None
+            },
         }
     }
 
@@ -689,10 +712,23 @@ impl SecretStore for HybridSecretStore {
     fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
         if self.os_keyring_available.load(Ordering::Acquire) {
             if self.primary.set(secret_ref, secret).is_ok() {
+                // Remove any stale fallback copy so both stores never diverge for the same key.
+                if self.fallback.vault_exists() && self.fallback.is_unlocked() {
+                    let _ = self.fallback.delete(secret_ref);
+                }
                 return Ok(());
             }
-            self.os_keyring_available.store(false, Ordering::Release);
+            // Only mark OS keyring unavailable if the keyring service itself is unreachable;
+            // single-entry failures (e.g. Windows Credential Manager 2560-byte blob limit for
+            // RSA-4096 keys) should fall back for that entry without disabling keyring globally.
+            if !self.primary.is_available() {
+                self.os_keyring_available.store(false, Ordering::Release);
+            }
             self.using_fallback.store(true, Ordering::Release);
+            self.fallback.set(secret_ref, secret)?;
+            // Clean up any older entry in primary so subsequent `get()` reads the new fallback secret.
+            let _ = self.primary.delete(secret_ref);
+            return Ok(());
         }
         self.fallback.set(secret_ref, secret)
     }
@@ -704,7 +740,9 @@ impl SecretStore for HybridSecretStore {
                 Ok(None) if !self.fallback.vault_exists() => return Ok(None),
                 Ok(None) => {}
                 Err(_) => {
-                    self.os_keyring_available.store(false, Ordering::Release);
+                    if !self.primary.is_available() {
+                        self.os_keyring_available.store(false, Ordering::Release);
+                    }
                     self.using_fallback.store(true, Ordering::Release);
                 }
             }
@@ -724,10 +762,15 @@ impl SecretStore for HybridSecretStore {
     }
 
     fn backend_name(&self) -> &'static str {
-        if self.os_keyring_available.load(Ordering::Acquire) {
-            self.primary.backend_name()
-        } else {
+        let os_ok = self.os_keyring_available.load(Ordering::Acquire);
+        let fallback_active =
+            self.using_fallback.load(Ordering::Acquire) || self.fallback.vault_exists();
+        if fallback_active && !os_ok {
             "encrypted-vault"
+        } else if fallback_active && os_ok {
+            "hybrid-keyring-vault"
+        } else {
+            self.primary.backend_name()
         }
     }
 }
@@ -780,8 +823,9 @@ mod tests {
         assert!(!vault.is_unlocked());
         assert!(matches!(vault.set("k1", b"secret"), Err(CoreError::VaultLocked)));
 
-        // Rejects too-short passphrase
+        // Rejects too-short passphrase (< 10 characters)
         assert!(vault.setup_passphrase("123").is_err());
+        assert!(vault.setup_passphrase("123456789").is_err());
 
         // Setup creates encrypted vault and unlocks it
         vault.setup_passphrase("strong-pass-1").unwrap();
@@ -922,6 +966,77 @@ mod tests {
             vault.get("cred:k").unwrap().unwrap().as_slice(),
             b"secret-val"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hybrid_store_handles_single_entry_size_fallback_without_disabling_keyring_or_shadowing() {
+        struct SizeLimitedKeyring {
+            max_bytes: usize,
+            data: RwLock<HashMap<String, Zeroizing<Vec<u8>>>>,
+        }
+        impl SecretStore for SizeLimitedKeyring {
+            fn set(&self, secret_ref: &str, secret: &[u8]) -> Result<(), CoreError> {
+                if secret.len() > self.max_bytes {
+                    return Err(CoreError::SecretStore("credential blob too large".into()));
+                }
+                self.data
+                    .write()
+                    .unwrap()
+                    .insert(secret_ref.to_string(), Zeroizing::new(secret.to_vec()));
+                Ok(())
+            }
+            fn get(&self, secret_ref: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CoreError> {
+                Ok(self.data.read().unwrap().get(secret_ref).cloned())
+            }
+            fn delete(&self, secret_ref: &str) -> Result<(), CoreError> {
+                self.data.write().unwrap().remove(secret_ref);
+                Ok(())
+            }
+            fn backend_name(&self) -> &'static str {
+                "os-keyring"
+            }
+            fn is_available(&self) -> bool {
+                true
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "termpulse-hybrid-split-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let vault_path = dir.join("vault.enc");
+        let primary = Arc::new(SizeLimitedKeyring {
+            max_bytes: 32,
+            data: RwLock::new(HashMap::new()),
+        });
+        let store =
+            HybridSecretStore::open_with_primary(primary, true, &vault_path, "legacy").unwrap();
+
+        // Short secret stored in primary keyring
+        store.set("cred:1", b"short-pass").unwrap();
+        assert_eq!(store.status().backend, "os-keyring");
+
+        // Setup fallback vault, then overwrite cred:1 with an oversized key (> 32 bytes)
+        store.setup_fallback_passphrase("hybrid-master-pass-1").unwrap();
+        let big_key = vec![b'K'; 64];
+        store.set("cred:1", &big_key).unwrap();
+
+        // Status accurately reports hybrid mode while keeping OS keyring available
+        let st = store.status();
+        assert_eq!(st.backend, "hybrid-keyring-vault");
+        assert!(st.os_keyring_available);
+        assert!(st.using_fallback);
+        assert_eq!(st.vault_entry_count, Some(1));
+
+        // Reading cred:1 returns the NEW big key (stale short-pass in primary was cleared!)
+        assert_eq!(store.get("cred:1").unwrap().unwrap().as_slice(), big_key.as_slice());
+
+        // Another short secret still goes into primary keyring
+        store.set("cred:2", b"another-short").unwrap();
+        assert_eq!(store.get("cred:2").unwrap().unwrap().as_slice(), b"another-short");
+        assert_eq!(store.status().vault_entry_count, Some(1));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
