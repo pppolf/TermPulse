@@ -4,6 +4,14 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-11
+
+Live GPU monitoring for NVIDIA and AMD Linux servers/containers, plus safe Markdown rendering for in-app update release notes.
+
+### Live GPU Telemetry & Update Dialog Improvements
+- **Real-Time GPU Monitoring (`crates/ssh-core/src/telemetry/mod.rs`, `ServerMonitorPanel.vue`, `HostSidebar.vue`, `sparkline.ts`)**: Added rootless remote GPU telemetry probing via `nvidia-smi` (supporting CUDA Docker container `/usr/local/nvidia/bin/nvidia-smi`, 2-second timeout guard, and graceful `[N/A]` / `[Not Supported]` handling for MIG/vGPU) with automatic fallback to Linux `amdgpu` sysfs (`/sys/class/drm/card*/device/`). Renders adaptive single-GPU and multi-GPU cards with live utilization sparklines, VRAM progress bars, temperature/power status chips, one-click `nvidia-smi` / `rocm-smi` command fill, and a compact GPU indicator in the sidebar peek strip (hidden automatically on servers without GPUs).
+- **Safe Markdown Rendering for Update Release Notes (`src/utils/markdown.ts`, `UpdateModal.vue`)**: Replaced the plain `<pre>` release-notes block in `UpdateModal` with a zero-dependency, XSS-safe Markdown renderer supporting headings, nested ordered/unordered lists, inline code, fenced code blocks, blockquotes, and links. Escapes all raw HTML, allowlists only `http://` / `https://` URLs, and routes clicked links through `openExternalUrl()` so external release links open cleanly in the OS browser across desktop and Android.
+
 ## [1.3.1] - 2026-12-10
 
 New TermPulse terminal-pulse brand icon across desktop, mobile, download portal, and in-app UI, with upgrade icon-refresh fixes on Windows, Android, and web.

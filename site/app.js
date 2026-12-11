@@ -1313,7 +1313,7 @@ function classifyAssetKey(filename) {
 
 function applyReleaseData(data) {
   lastReleaseData = data;
-  const tag = data.tag || (data.version ? `v${String(data.version).replace(/^v/, "")}` : "v1.3.1");
+  const tag = data.tag || (data.version ? `v${String(data.version).replace(/^v/, "")}` : "v1.3.2");
   const pillVersion = document.getElementById("pill-version");
   if (pillVersion) pillVersion.textContent = tag;
 
@@ -1469,8 +1469,8 @@ async function loadReleaseManifest() {
         }
       }
       applyReleaseData({
-        tag: rel.tag_name || "v1.3.1",
-        version: (rel.tag_name || "1.3.1").replace(/^v/, ""),
+        tag: rel.tag_name || "v1.3.2",
+        version: (rel.tag_name || "1.3.2").replace(/^v/, ""),
         pub_date: rel.published_at,
         assets,
       });
@@ -1478,7 +1478,7 @@ async function loadReleaseManifest() {
     }
   } catch {}
 
-  applyReleaseData({ tag: "v1.3.1", version: "1.3.1", assets: {} });
+  applyReleaseData({ tag: "v1.3.2", version: "1.3.2", assets: {} });
 }
 
 async function loadGitHubStats() {
