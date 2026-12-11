@@ -90,6 +90,10 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm test
 
+      - name: Extract release notes from CHANGELOG.md
+        id: release_notes
+        run: node scripts/extract-release-notes.mjs --github-output body
+
       - name: Build Tauri desktop installers & updater artifacts
         uses: tauri-apps/tauri-action@v0
         env:
@@ -99,36 +103,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "TermPulse v__VERSION__"
-          releaseBody: |
-            ## TermPulse v__VERSION__
-
-            跨平台开源 SSH 终端、实时服务器监控、Agent-TUI 智能补全与高速 SFTP 工作台。
-
-            ### 安装包说明
-            - **Windows (x64)**: 下载 `*_x64-setup.exe`（推荐，支持自动更新）或 `*.msi`
-            - **macOS (Apple Silicon / Intel)**: 下载对应架构的 `.dmg`（M1–M4 选 `aarch64.dmg`，Intel 选 `x64.dmg`）
-            - **Linux (x64)**: 下载 `.AppImage`（支持自动更新）或 `.deb`
-            - **Android (ARM64)**: 下载 `*_android_arm64.apk`（Android 10+ 手机/平板直装）
-
-            ### Android 升级与签名切换说明（`v1.2.1` 及更早版本必看）
-            自 `v1.2.2` 起，Android APK 已启用**长期固定发布签名证书**，后续版本均支持应用内一键下载并直接覆盖升级。
-            - **若手机上已安装 `v1.2.1` 或更早版本**（因早期版本未使用固定证书，Android 系统会拒绝直接覆盖安装，仅需迁移一次）：
-              1. 在旧版 TermPulse 中打开「导入/导出」→ 导出**加密配置包**（牢记解密口令）；
-              2. 通过浏览器下载新版 `*_android_arm64.apk` 到手机本地（避免卸载旧版时清理应用缓存目录）；
-              3. 卸载旧版 TermPulse，安装新版 APK，随后导入加密配置包即可完整恢复主机、凭据与片段。
-            - **新安装或已是 `v1.2.2+` 的用户**：直接安装或在应用内一键升级即可。
-
-            ### macOS 首次启动教程
-            开源构建版暂未购买 Apple 付费公证证书，首次打开若提示 **“APP 已被修改 / 已损坏，无法打开”** 或 **“无法验证开发者”**（并非安装包异常），按以下 3 步操作一次即可：
-            1. 打开 `.dmg` 后将 `TermPulse.app` 拖入「应用程序（`/Applications`）」文件夹（请勿直接在 `.dmg` 内双击运行）；
-            2. 打开「终端（Terminal）」，复制运行以下命令解除下载隔离属性：
-               ```bash
-               xattr -cr /Applications/TermPulse.app
-               ```
-               > 若提示 `Permission denied` 请改用 `sudo xattr -cr /Applications/TermPulse.app`；若仍提示签名无效，补执行 `codesign --force --deep --sign - /Applications/TermPulse.app`。
-            3. 回到「应用程序」双击打开 `TermPulse` 即可。
-
-            > 已安装桌面端 TermPulse 的用户将在应用内自动收到更新提示并支持一键升级安装。完整变更记录请查看 [CHANGELOG.md](https://github.com/pppolf/TermPulse/blob/main/CHANGELOG.md)。
+          releaseBody: ${{ steps.release_notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
