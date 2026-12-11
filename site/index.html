@@ -3,538 +3,1646 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TermPulse — 跨平台开源 SSH 终端与实时服务器监控下载</title>
+    <title>TermPulse — 跨平台开源 SSH 终端、实时服务器监控与高速 SFTP 工作台</title>
     <meta
       name="description"
-      content="TermPulse 官方高速下载站：开源跨平台 SSH 终端、多窗格分屏与广播、SSH 端口转发、Agent-TUI 智能命令补全、侧边栏实时服务器监控与高速 SFTP 工作台，支持 Windows、macOS、Linux 与 Android。"
+      content="TermPulse 是一款开源跨平台 SSH 工作台，集多窗格分屏终端、Agent-TUI 智能补全、实时服务器监控、双通道 SFTP、远程代码编辑器与零明文安全模型于一体，支持 Windows、macOS、Linux 与 Android。"
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=1.3.1" />
     <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=1.3.1" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=1.3.1" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("tp-theme") || "system";
+          var dark =
+            saved === "dark" ||
+            (saved === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+          document.documentElement.dataset.themeMode = saved;
+        } catch (e) {}
+      })();
+    </script>
     <link rel="stylesheet" href="./styles.css?v=1.3.1" />
   </head>
   <body>
-    <header class="site-header" id="site-header">
-      <div class="header-inner" id="header-inner">
-        <a class="brand" href="#download">
-          <img class="brand-logo" src="./logo.png?v=1.3.1" alt="" width="34" height="34" />
-          <span class="brand-text">
-            <strong>TermPulse</strong>
-            <small>开源 SSH 终端与服务器工作台</small>
-          </span>
-        </a>
+    <!-- Floating Frosted Pill Masthead -->
+    <div class="mast-wrap">
+      <header class="mast" id="site-header">
+        <div class="mast-left">
+          <a class="brand" href="#top">
+            <img class="brand-logo" src="./logo.png?v=1.3.1" alt="" width="26" height="26" />
+            <span>TermPulse</span>
+          </a>
 
-        <nav class="site-nav" aria-label="主导航">
+          <nav class="mast-nav" aria-label="主导航">
+            <a href="#highlights" data-nav="highlights" data-i18n="nav.highlights">特性</a>
+            <a href="#features" data-nav="features" data-i18n="nav.features">对比</a>
+            <a href="#security" data-nav="security" data-i18n="nav.security">安全与 AI</a>
+            <a href="#download" data-nav="download" data-i18n="nav.download">下载</a>
+            <a href="#faq" data-nav="faq" data-i18n="nav.faq">常见问题</a>
+          </nav>
+        </div>
+
+        <div class="mast-tools">
           <button
-            class="menu-button"
             type="button"
-            popovertarget="site-menu"
-            popovertargetaction="toggle"
-            aria-controls="site-menu"
+            class="search-trigger"
+            id="palette-trigger"
+            aria-label="打开快速导航"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <span data-i18n="nav.search">快速跳转</span>
+            <kbd class="kbd-mini">Ctrl K</kbd>
+          </button>
+
+          <a
+            class="gh-pill"
+            href="https://github.com/pppolf/TermPulse"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub 仓库"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.85.09-.67.35-1.12.64-1.38-2.22-.26-4.55-1.14-4.55-5.08 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.31.1-2.73 0 0 .84-.28 2.75 1.05a9.3 9.3 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.63 1.03 2.75 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
+            </svg>
+            <svg class="gh-star-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+            </svg>
+            <span class="tabular" id="gh-star-count">12</span>
+          </a>
+
+          <!-- Theme Switcher Dropdown -->
+          <div class="dropdown">
+            <button
+              type="button"
+              class="tool-btn is-icon"
+              id="theme-btn"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-label="切换外观主题"
+            >
+              <svg id="theme-ico-system" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2" />
+                <line x1="8" y1="21" x2="16" y2="21" />
+                <line x1="12" y1="17" x2="12" y2="21" />
+              </svg>
+              <svg id="theme-ico-light" hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+              <svg id="theme-ico-dark" hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+            <div class="dropdown-menu" id="theme-menu" role="menu" hidden>
+              <button type="button" class="dropdown-item" role="menuitemradio" data-theme-opt="system" aria-checked="true">
+                <span class="dropdown-item-lead" data-i18n="theme.system">跟随系统</span>
+                <svg class="dropdown-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+              </button>
+              <button type="button" class="dropdown-item" role="menuitemradio" data-theme-opt="light" aria-checked="false">
+                <span class="dropdown-item-lead" data-i18n="theme.light">浅色模式</span>
+                <svg class="dropdown-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+              </button>
+              <button type="button" class="dropdown-item" role="menuitemradio" data-theme-opt="dark" aria-checked="false">
+                <span class="dropdown-item-lead" data-i18n="theme.dark">深色模式</span>
+                <svg class="dropdown-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Language Dropdown -->
+          <div class="dropdown">
+            <button
+              type="button"
+              class="tool-btn"
+              id="lang-btn"
+              aria-haspopup="menu"
+              aria-expanded="false"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
+              </svg>
+              <span id="lang-btn-label">简体中文</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <div class="dropdown-menu" id="lang-menu" role="menu" hidden>
+              <button type="button" class="dropdown-item" role="menuitemradio" data-lang-opt="zh-CN" aria-checked="true">
+                <span class="dropdown-item-lead">简体中文</span>
+                <svg class="dropdown-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+              </button>
+              <button type="button" class="dropdown-item" role="menuitemradio" data-lang-opt="en" aria-checked="false">
+                <span class="dropdown-item-lead">English</span>
+                <svg class="dropdown-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <a class="btn is-primary mast-cta" href="#download" aria-label="下载 TermPulse">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span data-i18n="nav.downloadCta">下载</span>
+          </a>
+
+          <button
+            type="button"
+            class="tool-btn is-icon mobile-menu-btn"
+            id="mobile-menu-btn"
+            aria-expanded="false"
+            aria-controls="mobile-drawer"
+            aria-label="展开导航菜单"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <line x1="4" y1="7" x2="20" y2="7" />
               <line x1="4" y1="12" x2="20" y2="12" />
               <line x1="4" y1="17" x2="20" y2="17" />
             </svg>
-            <span>菜单</span>
           </button>
-
-          <ul id="site-menu" class="site-menu" popover="auto">
-            <li><a href="#download" data-nav="download" aria-current="page">下载</a></li>
-            <li><a href="#features" data-nav="features">特性</a></li>
-            <li><a href="#guide" data-nav="guide">指南</a></li>
-          </ul>
-        </nav>
-
-        <div class="header-actions">
-          <a
-            class="repo-link"
-            href="https://github.com/pppolf/TermPulse"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>GitHub<span class="repo-extra"> 开源仓库</span></span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M7 17 17 7" />
-              <path d="M7 7h10v10" />
-            </svg>
-          </a>
         </div>
-      </div>
-    </header>
+      </header>
 
-    <main>
-      <section class="hero-stage" id="download" aria-labelledby="hero-title">
+      <nav class="mobile-drawer" id="mobile-drawer" hidden aria-label="移动端导航">
+        <a href="#highlights" data-i18n="nav.highlights">特性</a>
+        <a href="#features" data-i18n="nav.features">对比</a>
+        <a href="#security" data-i18n="nav.security">安全与 AI</a>
+        <a href="#download" data-i18n="nav.download">下载</a>
+        <a href="#guide" data-i18n="nav.guide">安装指南</a>
+        <a href="#faq" data-i18n="nav.faq">常见问题</a>
+      </nav>
+    </div>
+
+    <main id="top">
+      <!-- ================================================================
+           1. HERO SECTION & INTERACTIVE WORKBENCH STAGE
+           ================================================================ -->
+      <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="hero-pill">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span>TermPulse · 官方云端直链下载 · <strong id="pill-version">v1.3.1</strong></span>
-          </p>
-
-          <h1 id="hero-title" class="hero-title">
-            连接每一台服务器，<br />
-            <span class="hero-accent">从此顺手又安心。</span>
+          <h1 id="hero-title" data-i18n-html="hero.title">
+            快速、现代、一体化的<br />跨平台 SSH 终端工作台
           </h1>
 
-          <p class="hero-sub">
-            <a class="hero-sublink" href="#guide">
-              <span>查看安装与自动更新说明</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14" />
-                <path d="m12 5 7 7-7 7" />
+          <div class="hero-replace">
+            <span class="hero-replace-item">
+              <svg class="hero-replace-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5" />
+                <line x1="12" y1="19" x2="20" y2="19" />
               </svg>
-            </a>
-            <span class="hero-dot" aria-hidden="true">·</span>
-            <span id="release-meta">免费开源（MIT）· Windows / macOS / Linux / Android 跨平台客户端</span>
+              <strong data-i18n="hero.badgeLeft">终端、监控与 SFTP 合一</strong>
+            </span>
+            <span class="hero-replace-div" aria-hidden="true"></span>
+            <span class="hero-replace-item">
+              <kbd class="keycap">Ctrl</kbd>
+              <kbd class="keycap">K</kbd>
+              <span data-i18n="hero.badgeRight">直达任意主机、会话与命令片段</span>
+            </span>
+          </div>
+
+          <p class="hero-lead" data-i18n="hero.lead">
+            基于 Rust 原生驱动的桌面与移动端 SSH 工作台。多窗格分屏、Agent-TUI 智能补全、实时服务器脉搏与双通道 SFTP，全部装进一个流畅克制的窗口里。
           </p>
+
+          <div class="hero-actions">
+            <div class="button-row">
+              <a class="btn is-primary" id="hero-primary-dl" href="#download">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="hero-primary-label" data-i18n="hero.ctaPrimary">下载 TermPulse</span>
+              </a>
+              <a class="btn" href="#download" data-i18n="hero.ctaSecondary">全部平台与校验值</a>
+            </div>
+
+            <div class="hero-meta">
+              <div class="hero-meta-top">
+                <span class="hero-ver-tag" id="pill-version">v1.3.1</span>
+                <span id="release-meta" data-i18n="hero.metaDate">官方云端直链 · 内置签名自动更新</span>
+                <a class="hero-meta-link" href="https://github.com/pppolf/TermPulse/releases" target="_blank" rel="noopener noreferrer" data-i18n="hero.metaReleases">
+                  查看发布记录 →
+                </a>
+              </div>
+              <span data-i18n="hero.metaSpecs">
+                Windows 10/11 · macOS (Apple Silicon &amp; Intel) · Linux · Android · 开源 MIT
+              </span>
+            </div>
+          </div>
 
           <p id="status-banner" class="status-banner" role="status" hidden></p>
         </div>
 
-        <div class="downloads-stack" id="downloads-stack">
-        <div class="cards-grid" aria-label="桌面端安装包下载">
-          <!-- Windows Card -->
-          <article class="download-card" data-platform="windows">
-            <div class="card-top">
-              <span class="os-tile" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M3 5.55 10.64 4.5v7.1H3V5.55Zm8.55-1.18L21 3v8.6h-9.45V4.37ZM3 12.45h7.64v7.1L3 18.5v-6.05Zm8.55 0H21V21l-9.45-1.35v-7.2Z" />
-                </svg>
-              </span>
-              <span class="rec-badge" data-rec="windows" hidden>推荐 · 当前系统</span>
+        <!-- Interactive 16:9 Workbench Stage -->
+        <div class="stage-wrap" id="demo-stage-anchor">
+          <div class="stage" id="hero-stage">
+            <div class="wallpaper" aria-hidden="true">
+              <span class="petal p1"></span>
+              <span class="petal p2"></span>
+              <span class="petal p3"></span>
+              <span class="petal p4"></span>
             </div>
 
-            <hgroup class="card-heading">
-              <h2>Windows 版</h2>
-              <p>适用于 Windows 10 / 11 (x64)</p>
-            </hgroup>
+            <button
+              type="button"
+              class="stage-mini-btn fullscreen-close"
+              id="fullscreen-close-btn"
+              data-i18n="stage.exitFs"
+            >
+              退出全屏 Esc
+            </button>
 
-            <footer class="card-actions">
-              <a class="dl-btn is-primary" data-asset="windows-nsis" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">下载 EXE 安装包</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>v1.3.1</span>
-              </a>
-              <a class="dl-btn is-secondary" data-asset="windows-msi" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">MSI 企业安装包</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>v1.3.1</span>
-              </a>
-            </footer>
-
-            <p class="card-note">
-              推荐标准 NSIS 安装包（<span data-size="windows-nsis">约 6 MB</span>），支持应用内云端自动更新。
-            </p>
-          </article>
-
-          <!-- macOS Card -->
-          <article class="download-card" data-platform="macos">
-            <div class="card-top">
-              <span class="os-tile" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M16.365 12.69c-.022-2.203 1.797-3.264 1.879-3.314-1.028-1.503-2.624-1.703-3.188-1.725-1.344-.137-2.642.801-3.326.801-.694 0-1.747-.783-2.88-.761-1.464.022-2.829.865-3.58 2.182-1.544 2.677-.393 6.622 1.092 8.786.736 1.057 1.602 2.24 2.737 2.198 1.106-.044 1.52-.706 2.854-.706 1.324 0 1.705.706 2.864.684 1.19-.021 1.937-1.07 2.656-2.132.852-1.236 1.197-2.444 1.215-2.507-.028-.011-2.304-.883-2.323-3.506ZM14.2 6.266c.604-.744 1.015-1.766.902-2.796-.872.036-1.954.593-2.578 1.32-.552.641-1.044 1.688-.916 2.69.974.075 1.976-.49 2.592-1.214Z" />
-                </svg>
-              </span>
-              <span class="rec-badge" data-rec="macos" hidden>推荐 · 当前系统</span>
-            </div>
-
-            <hgroup class="card-heading">
-              <h2>Mac 版</h2>
-              <p>适用于 macOS 13 及以上系统</p>
-            </hgroup>
-
-            <footer class="card-actions">
-              <a class="dl-btn is-primary" data-asset="macos-arm64" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">Apple 芯片版 (M1–M4)</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>v1.3.1</span>
-              </a>
-              <a class="dl-btn is-secondary" data-asset="macos-x64" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">Intel 芯片版 (x64)</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>v1.3.1</span>
-              </a>
-            </footer>
-
-            <p class="card-note">
-              M1–M4 选 Apple 版，老款选 Intel 版。首次打开提示“已损坏 / 已被修改”？<a class="card-note-link" href="#macos-guide">查看 3 步启动教程 ↓</a>
-            </p>
-          </article>
-
-          <!-- Linux Card -->
-          <article class="download-card" data-platform="linux">
-            <div class="card-top">
-              <span class="os-tile" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="16" rx="3" />
-                  <path d="m7 10 3 2.5L7 15" />
-                  <line x1="13" y1="15" x2="17" y2="15" />
-                </svg>
-              </span>
-              <span class="rec-badge" data-rec="linux" hidden>推荐 · 当前系统</span>
-            </div>
-
-            <hgroup class="card-heading">
-              <h2>Linux 版</h2>
-              <p>适用于 Ubuntu / Debian / 主流发行版</p>
-            </hgroup>
-
-            <footer class="card-actions">
-              <a class="dl-btn is-primary" data-asset="linux-appimage" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">AppImage 通用版</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>v1.3.1</span>
-              </a>
-              <a class="dl-btn is-secondary" data-asset="linux-deb" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">DEB 安装包</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>v1.3.1</span>
-              </a>
-            </footer>
-
-            <p class="card-note">
-              AppImage 赋权即可运行并支持自动更新；Debian / Ubuntu 亦可选 DEB 包。
-            </p>
-          </article>
-        </div>
-
-        <!-- Mobile Android Card (container-query adaptive horizontal card; moves first in DOM on Android devices) -->
-        <div class="mobile-card-wrap" id="mobile-card-wrap">
-          <article class="mobile-download-card" data-platform="android" aria-label="Android 移动端下载">
-            <div class="mobile-card-lead">
-              <span class="os-tile is-android" aria-hidden="true">
-                <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M17.53 8.95 19.3 5.9a.55.55 0 0 0-.2-.75.55.55 0 0 0-.75.2l-1.8 3.1A10.97 10.97 0 0 0 12 7.5c-1.63 0-3.17.34-4.55.95l-1.8-3.1a.55.55 0 0 0-.75-.2.55.55 0 0 0-.2.75l1.77 3.05C3.65 10.5 1.85 13.3 1.5 16.6h21c-.35-3.3-2.15-6.1-4.97-7.65ZM7.5 14a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm9 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
-                </svg>
-              </span>
-
-              <div class="mobile-card-copy">
-                <div class="mobile-card-title-row">
-                  <h2>Android 版</h2>
-                  <span class="mobile-chip">移动端</span>
-                  <span class="rec-badge" data-rec="android" hidden>推荐 · 当前系统</span>
+            <div class="app-window" id="mock-window" data-palette="slate">
+              <!-- Titlebar -->
+              <div class="win-titlebar">
+                <div class="win-tabs">
+                  <img class="win-brand-mini" src="./logo.png?v=1.3.1" alt="" width="20" height="20" />
+                  <span class="win-tab is-active">
+                    <span class="env-dot is-prod">PROD</span>
+                    <span>prod-api-01</span>
+                  </span>
+                  <span class="win-tab">
+                    <span class="env-dot is-staging">STAGING</span>
+                    <span>k8s-edge-02</span>
+                  </span>
+                  <span class="win-tab">
+                    <span class="env-dot is-dev">DEV</span>
+                    <span>db-replica</span>
+                  </span>
                 </div>
-                <p>
-                  适用于 Android 10 及以上（ARM64 手机 / 平板）· 独立触屏终端、粘滞 Ctrl/Esc 辅助键栏、SAF 文件传输与弱网断线保草稿。
-                </p>
+
+                <div class="win-center-pill">
+                  <span>⌘K / Ctrl+K</span>
+                  <span>·</span>
+                  <span>10.24.8.14:22</span>
+                </div>
+
+                <div class="win-controls" aria-hidden="true">
+                  <span class="win-ctrl-dot"></span>
+                  <span class="win-ctrl-dot"></span>
+                  <span class="win-ctrl-dot is-close"></span>
+                </div>
+              </div>
+
+              <!-- Body: Left Sidebar + Dynamic View -->
+              <div class="win-body">
+                <aside class="win-sidebar" aria-label="模拟侧边栏">
+                  <div class="side-group-title" data-i18n="mock.hosts">主机工作区</div>
+                  <div class="side-host is-active">
+                    <span>prod-api-01</span>
+                    <span class="env-dot is-prod">PROD</span>
+                  </div>
+                  <div class="side-host">
+                    <span>k8s-edge-02</span>
+                    <span class="env-dot is-staging">STG</span>
+                  </div>
+                  <div class="side-host">
+                    <span>db-replica</span>
+                    <span class="env-dot is-dev">DEV</span>
+                  </div>
+                  <div class="side-host">
+                    <span>jump-hk-01</span>
+                    <span class="t-muted">22</span>
+                  </div>
+
+                  <div class="pulse-mini-card">
+                    <div class="pulse-mini-row">
+                      <span>CPU</span>
+                      <strong id="mock-cpu-val">28.4%</strong>
+                    </div>
+                    <div class="pulse-mini-bar"><span id="mock-cpu-bar" style="width: 28%"></span></div>
+
+                    <div class="pulse-mini-row">
+                      <span>MEM</span>
+                      <strong>6.8 / 16G</strong>
+                    </div>
+                    <div class="pulse-mini-bar"><span style="width: 43%; background: var(--term-purple)"></span></div>
+
+                    <div class="pulse-mini-row">
+                      <span>NET</span>
+                      <strong class="t-green">↓14.2M ↑3.8M</strong>
+                    </div>
+                  </div>
+                </aside>
+
+                <div class="win-main">
+                  <!-- Chapter 1: Split Panes Terminal -->
+                  <div class="demo-pane is-active" data-demo-pane="terminal">
+                    <div class="tmux-banner">
+                      <span data-i18n="mock.tmuxText">检测到远端 tmux 会话：deploy-watch（2 窗口，已分离）</span>
+                      <span class="tmux-banner-btn" data-i18n="mock.tmuxBtn">一键安全 Attach</span>
+                    </div>
+                    <div class="split-grid">
+                      <div class="term-pane">
+                        <div class="pane-head">
+                          <span>Pane 1 · bash · /srv/api-gateway</span>
+                          <span class="pane-badge">WebGL · 24ms</span>
+                        </div>
+                        <div class="t-line"><span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ docker ps --format "table {{.Names}}\t{{.Status}}"</div>
+                        <div class="t-line t-muted">NAMES            STATUS</div>
+                        <div class="t-line"><span class="t-green">nginx-edge</span>       Up 18 days (healthy)</div>
+                        <div class="t-line"><span class="t-green">api-core</span>         Up 6 days (healthy)</div>
+                        <div class="t-line"><span class="t-green">redis-cache</span>      Up 42 days (healthy)</div>
+                        <div class="t-line">&nbsp;</div>
+                        <div class="t-line"><span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ systemctl status caddy --no-pager -n 2</div>
+                        <div class="t-line"><span class="t-green">●</span> caddy.service - Caddy HTTP/3 Reverse Proxy</div>
+                        <div class="t-line t-muted">   Active: active (running) since Mon 2026-10-12</div>
+                        <div class="t-line"><span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ <span class="t-cursor"></span></div>
+                      </div>
+
+                      <div class="term-pane">
+                        <div class="pane-head">
+                          <span>Pane 2 · journalctl</span>
+                          <span class="pane-badge" style="background: rgba(244, 180, 70, 0.16); color: var(--term-amber)">Broadcast Guard</span>
+                        </div>
+                        <div class="t-line t-muted">Dec 11 16:28:04 prod-api-01 api-core[1420]:</div>
+                        <div class="t-line"><span class="t-green">INFO</span>  POST /v2/webhooks 200 OK <span class="t-muted">11.4ms</span></div>
+                        <div class="t-line"><span class="t-green">INFO</span>  GET  /v2/health   200 OK <span class="t-muted">1.8ms</span></div>
+                        <div class="t-line"><span class="t-amber">WARN</span>  upstream retry #1 pool=eu-west <span class="t-muted">34ms</span></div>
+                        <div class="t-line"><span class="t-green">INFO</span>  POST /v2/events   202 OK <span class="t-muted">8.2ms</span></div>
+                        <div class="t-line"><span class="t-green">INFO</span>  TLS session cache hit rate: <span class="t-prompt">99.4%</span></div>
+                        <div class="t-line">&nbsp;</div>
+                        <div class="t-line t-muted" data-i18n="mock.backpressure"># Ctrl+C &lt; 1s 响应 · 16ms 输出合并背压保护</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Chapter 2: Agent-TUI Smart Completion -->
+                  <div class="demo-pane" data-demo-pane="completion">
+                    <div class="tui-stage">
+                      <div>
+                        <div class="t-line t-muted" data-i18n="mock.tuiComment"># 四源融合候选（规则 + 远端 SFTP 路径 + 历史 + 收藏），补全与执行严格解耦</div>
+                        <div class="t-line" style="margin-top: 8px">
+                          <span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ docker compose lo<span class="tui-ghost">gs -f --tail=100 api-core</span><span class="t-cursor"></span>
+                        </div>
+
+                        <div class="tui-popup">
+                          <div class="tui-popup-head">
+                            <span data-i18n="mock.tuiHead">Agent-TUI · 44+ 内置 CLI 规范</span>
+                            <span data-i18n="mock.tuiHint">↑↓ 选择 · Tab 补全 · → 接受灰字 · Esc 收起</span>
+                          </div>
+                          <div class="tui-row is-selected">
+                            <span class="tui-tag is-rule" data-i18n="mock.tagRule">规则</span>
+                            <span>logs -f --tail=100</span>
+                            <span class="t-muted" data-i18n="mock.tuiD1">实时跟踪服务日志</span>
+                          </div>
+                          <div class="tui-row">
+                            <span class="tui-tag is-path" data-i18n="mock.tagPath">路径</span>
+                            <span>-f ./docker-compose.prod.yml</span>
+                            <span class="t-muted" data-i18n="mock.tuiD2">SFTP-Meta 实时路径</span>
+                          </div>
+                          <div class="tui-row">
+                            <span class="tui-tag is-hist" data-i18n="mock.tagHist">历史</span>
+                            <span>docker compose up -d --build</span>
+                            <span class="t-muted" data-i18n="mock.tuiD3">2 小时前 · 14 次</span>
+                          </div>
+                          <div class="tui-row">
+                            <span class="tui-tag is-snip" data-i18n="mock.tagSnip">收藏</span>
+                            <span>docker compose restart {{service}}</span>
+                            <span class="t-muted" data-i18n="mock.tuiD4">Tab 占位符跳转</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="cmdbar-mock">
+                        <span><span class="exit-pill">OSC 133 · exit 0</span> &nbsp; <span class="t-muted" data-i18n="mock.cmdbarNote">底部命令栏：Enter 仅填入草稿，绝不误发回车</span></span>
+                        <span class="t-prompt">Ctrl + /</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Chapter 3: Live Server Telemetry -->
+                  <div class="demo-pane" data-demo-pane="telemetry">
+                    <div class="telemetry-view">
+                      <div class="tel-card">
+                        <div class="tel-head">
+                          <span>prod-api-01 · Ubuntu 24.04.1 LTS</span>
+                          <span class="t-green mono">up 42d 11h</span>
+                        </div>
+                        <div class="tel-metrics">
+                          <div class="tel-metric">
+                            <small>CPU (8 vCPU)</small>
+                            <strong style="color: var(--term-prompt)">28.4%</strong>
+                          </div>
+                          <div class="tel-metric">
+                            <small>Memory</small>
+                            <strong style="color: var(--term-purple)">42.5%</strong>
+                          </div>
+                          <div class="tel-metric">
+                            <small>Disk /</small>
+                            <strong style="color: var(--term-green)">41.0%</strong>
+                          </div>
+                        </div>
+                        <svg viewBox="0 0 360 92" width="100%" height="92" aria-hidden="true">
+                          <defs>
+                            <linearGradient id="stageCpuGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stop-color="#4cc2ff" stop-opacity="0.35" />
+                              <stop offset="100%" stop-color="#4cc2ff" stop-opacity="0" />
+                            </linearGradient>
+                          </defs>
+                          <path d="M0 68 L30 62 L60 66 L90 50 L120 55 L150 38 L180 46 L210 34 L240 42 L270 28 L300 40 L330 35 L360 32 L360 92 L0 92 Z" fill="url(#stageCpuGrad)" />
+                          <path d="M0 68 L30 62 L60 66 L90 50 L120 55 L150 38 L180 46 L210 34 L240 42 L270 28 L300 40 L330 35 L360 32" fill="none" stroke="#4cc2ff" stroke-width="2" />
+                          <path d="M0 54 L40 52 L80 53 L120 50 L160 49 L200 48 L240 49 L280 47 L320 46 L360 46" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4 3" />
+                        </svg>
+                        <div class="t-muted" style="font-size: 11px" data-i18n="mock.telFoot">独立 SSH exec 通道采集 · 零干扰交互 PTY · 支持 Linux / macOS / FreeBSD</div>
+                      </div>
+
+                      <div class="tel-card">
+                        <div class="tel-head">
+                          <span data-i18n="mock.telSvcTitle">Docker 容器与后台服务</span>
+                          <span class="t-muted" data-i18n="mock.telSvcHint">一键安全填入命令栏</span>
+                        </div>
+                        <div class="tel-list">
+                          <div class="tel-item">
+                            <span><span class="t-green">●</span> nginx-edge</span>
+                            <span class="tel-pill">docker logs -f</span>
+                          </div>
+                          <div class="tel-item">
+                            <span><span class="t-green">●</span> api-core</span>
+                            <span class="tel-pill">docker logs -f</span>
+                          </div>
+                          <div class="tel-item">
+                            <span><span class="t-green">●</span> redis-cache</span>
+                            <span class="tel-pill">docker logs -f</span>
+                          </div>
+                          <div class="tel-item">
+                            <span><span class="t-prompt">●</span> postgresql.service</span>
+                            <span class="tel-pill">systemctl status</span>
+                          </div>
+                          <div class="tel-item">
+                            <span><span class="t-prompt">●</span> caddy.service</span>
+                            <span class="tel-pill">journalctl -u</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Chapter 4: Dual-Channel SFTP + CodeMirror 6 Editor -->
+                  <div class="demo-pane" data-demo-pane="sftp">
+                    <div class="sftp-view">
+                      <div class="sftp-files">
+                        <div class="sftp-crumb">
+                          <span>📁 /etc/nginx/conf.d</span>
+                          <span class="t-green" data-i18n="mock.sftpSync">CWD 自动同步</span>
+                        </div>
+                        <table class="sftp-table">
+                          <thead>
+                            <tr>
+                              <th data-i18n="mock.sftpName">名称</th>
+                              <th data-i18n="mock.sftpSize">大小</th>
+                              <th data-i18n="mock.sftpPerm">权限</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr class="is-editing">
+                              <td><span class="t-prompt">api.conf</span></td>
+                              <td>2.4 KB</td>
+                              <td>0644</td>
+                            </tr>
+                            <tr>
+                              <td>default.conf <span class="t-muted">→ ../sites/api</span></td>
+                              <td>symlink</td>
+                              <td>0777</td>
+                            </tr>
+                            <tr>
+                              <td>ssl-params.conf</td>
+                              <td>1.1 KB</td>
+                              <td>0644</td>
+                            </tr>
+                            <tr>
+                              <td>upstreams.conf</td>
+                              <td>840 B</td>
+                              <td>0644</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                        <div class="xfer-strip">
+                          <div style="display: flex; justify-content: space-between">
+                            <span data-i18n="mock.sftpXfer">⬆ 上传 dist/assets（6 路并发 · 可暂停续传）</span>
+                            <strong class="t-green">48.2 MB/s · 78%</strong>
+                          </div>
+                          <div class="pulse-mini-bar"><span style="width: 78%; background: var(--term-green)"></span></div>
+                        </div>
+                      </div>
+
+                      <div class="editor-pane">
+                        <div class="sftp-crumb">
+                          <span>CodeMirror 6 · api.conf</span>
+                          <span class="t-amber" data-i18n="mock.sftpSave">Ctrl+S 原子保存</span>
+                        </div>
+                        <div class="editor-code">
+                          <div><span class="ln">1</span><span class="t-purple">server</span> {</div>
+                          <div><span class="ln">2</span>  <span class="t-prompt">listen</span> 443 ssl http2;</div>
+                          <div><span class="ln">3</span>  <span class="t-prompt">server_name</span> api.example.com;</div>
+                          <div><span class="ln">4</span>  <span class="t-purple">location</span> /v2/ {</div>
+                          <div><span class="ln">5</span>    <span class="t-prompt">proxy_pass</span> <span class="t-green">http://127.0.0.1:8080</span>;</div>
+                          <div><span class="ln">6</span>    <span class="t-prompt">proxy_read_timeout</span> <span class="t-amber">60s</span>;</div>
+                          <div><span class="ln">7</span>  }</div>
+                          <div><span class="ln">8</span>}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Chapter 5: Port Forwards & ProxyJump -->
+                  <div class="demo-pane" data-demo-pane="forwards">
+                    <div class="forwards-view">
+                      <div class="fwd-cards">
+                        <div class="fwd-card">
+                          <div class="fwd-type">
+                            <span data-i18n="mock.fwdL">-L 本地转发</span>
+                            <span class="t-green" data-i18n="mock.fwdActive">● 运行中</span>
+                          </div>
+                          <div class="mono">127.0.0.1:5432 → 10.0.4.12:5432</div>
+                          <div class="t-muted" data-i18n="mock.fwdLDesc">PostgreSQL 内网库 · 3 活跃连接 · 14.8 MB</div>
+                        </div>
+                        <div class="fwd-card">
+                          <div class="fwd-type">
+                            <span data-i18n="mock.fwdD">-D 动态 SOCKS5</span>
+                            <span class="t-green" data-i18n="mock.fwdActive">● 运行中</span>
+                          </div>
+                          <div class="mono">127.0.0.1:1080</div>
+                          <div class="t-muted" data-i18n="mock.fwdDDesc">内网服务代理 · 12 活跃连接 · 82.4 MB</div>
+                        </div>
+                        <div class="fwd-card">
+                          <div class="fwd-type">
+                            <span data-i18n="mock.fwdR">-R 远程转发</span>
+                            <span class="t-green" data-i18n="mock.fwdActive">● 运行中</span>
+                          </div>
+                          <div class="mono">0.0.0.0:8080 → 127.0.0.1:3000</div>
+                          <div class="t-muted" data-i18n="mock.fwdRDesc">Webhook 联调 · 自动随会话清理</div>
+                        </div>
+                      </div>
+
+                      <div class="hop-chain">
+                        <div class="hop-node" data-i18n="mock.hopLocal">💻 本机客户端</div>
+                        <span class="hop-arrow">── SOCKS5 / HTTP ──▶</span>
+                        <div class="hop-node">🛡 jump-hk-01 <span class="t-green">SHA256 ✓</span></div>
+                        <span class="hop-arrow">── ProxyJump ──▶</span>
+                        <div class="hop-node">🚀 prod-api-01 <span class="t-green">SHA256 ✓</span></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Chapter 6: Android Mobile Companion -->
+                  <div class="demo-pane" data-demo-pane="mobile">
+                    <div class="mobile-stage">
+                      <div class="phone-frame">
+                        <div class="phone-bar">
+                          <span><span class="env-dot is-prod">PROD</span> prod-api-01</span>
+                          <span class="t-green">24ms</span>
+                        </div>
+                        <div class="phone-term">
+                          <div><span class="t-prompt">$</span> kubectl get pods -n prod</div>
+                          <div><span class="t-green">api-7d9f8</span>   1/1  Running</div>
+                          <div><span class="t-green">worker-4c2</span>  1/1  Running</div>
+                          <div><span class="t-green">redis-0</span>     1/1  Running</div>
+                          <div style="margin-top: 6px"><span class="t-prompt">$</span> <span class="t-cursor"></span></div>
+                        </div>
+                        <div class="phone-aux">
+                          <span>Esc</span>
+                          <span class="is-sticky">Ctrl</span>
+                          <span>Tab</span>
+                          <span>|</span>
+                          <span>↑</span>
+                          <span>↓</span>
+                        </div>
+                      </div>
+
+                      <div class="mobile-highlights">
+                        <h3 data-i18n="mock.mobileTitle">专为触屏打造的 Android ARM64 原生客户端</h3>
+                        <p data-i18n="mock.mobileDesc">
+                          保留完整终端交互与 SFTP 能力，并针对手机和平板深度适配：Edge-to-Edge 安全区与软键盘联动、粘滞 Ctrl / Esc 辅助键栏、系统文件管理器流式传输、弱网重连草稿保护与后台保活。
+                        </p>
+                        <div class="mobile-feat-chips">
+                          <span>Android 10+ ARM64</span>
+                          <span>粘滞辅助键栏</span>
+                          <span>弱网重连保草稿</span>
+                          <span>SHA-256 应用内升级</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Status Bar -->
+              <div class="win-statusbar">
+                <span>SSH-2.0 · Ed25519 · SHA256 Verified · Single Multiplexed Connection</span>
+                <span>UTF-8 · TermPulse <span id="mock-palette-name">Slate</span></span>
               </div>
             </div>
+          </div>
 
-            <footer class="mobile-card-actions">
-              <a class="dl-btn is-primary mobile-dl-btn" data-asset="android-arm64" href="#download" aria-disabled="true">
-                <span class="dl-main">
-                  <svg class="dl-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span class="dl-label">下载 Android APK</span>
-                </span>
-                <span class="dl-ver" data-ver-tag>ARM64</span>
-              </a>
-              <span class="mobile-ios-note">iOS 端筹备中</span>
-            </footer>
-          </article>
+          <!-- Stage Control Bar (ArgusTask signature pill bar) -->
+          <div class="stage-controls">
+            <div class="stage-status-pill">
+              <span class="status-pulse-dot is-playing" id="tour-dot"></span>
+              <span id="tour-status-text" data-i18n="stage.playing">自动演示中，点击下方标签随时切换</span>
+              <button type="button" class="stage-mini-btn" id="tour-toggle-btn" data-i18n="stage.pause">暂停演示</button>
+            </div>
+
+            <div class="chapter-bar">
+              <div class="chapter-pill-group" role="tablist" aria-label="演示视图切换">
+                <button type="button" class="chapter-btn" role="tab" data-chapter="terminal" aria-selected="true" data-i18n="stage.chTerminal">分屏终端</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="completion" aria-selected="false" data-i18n="stage.chCompletion">智能补全</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="telemetry" aria-selected="false" data-i18n="stage.chTelemetry">实时监控</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="sftp" aria-selected="false" data-i18n="stage.chSftp">双通道 SFTP</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="forwards" aria-selected="false" data-i18n="stage.chForwards">端口转发</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="mobile" aria-selected="false" data-i18n="stage.chMobile">Android 移动版</button>
+              </div>
+
+              <button type="button" class="stage-mini-btn" id="fullscreen-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+                </svg>
+                <span data-i18n="stage.fullscreen">全屏预览</span>
+              </button>
+            </div>
+          </div>
         </div>
+      </section>
+
+      <!-- ================================================================
+           2. STATS BAND (4-Column Hairline Strip)
+           ================================================================ -->
+      <section class="stats-section site-wrap" aria-label="核心规格">
+        <div class="stat-band" data-rise>
+          <div class="stat-cell">
+            <span class="stat-label" data-i18n="stats.p1Label">跨平台覆盖</span>
+            <strong class="stat-value">4</strong>
+            <span class="stat-caption" data-i18n="stats.p1Cap">Windows · macOS · Linux · Android</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label" data-i18n="stats.p2Label">内置补全规则</span>
+            <strong class="stat-value">44+</strong>
+            <span class="stat-caption" data-i18n="stats.p2Cap">Docker · K8s · systemd · 数据库等</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label" data-i18n="stats.p3Label">在线语法高亮</span>
+            <strong class="stat-value">19</strong>
+            <span class="stat-caption" data-i18n="stats.p3Cap">CodeMirror 6 远程编辑器模式</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label" data-i18n="stats.p4Label">明文凭据落盘</span>
+            <strong class="stat-value">0</strong>
+            <span class="stat-caption" data-i18n="stats.p4Cap">系统密钥链 + Argon2id 加密保险库</span>
+          </div>
         </div>
+      </section>
 
-        <ol class="steps-strip" aria-label="快速上手步骤">
-          <li><span>01</span> 下载并安装客户端</li>
-          <li><span>02</span> 添加主机或导入 <code>~/.ssh/config</code></li>
-          <li><span>03</span> 终端分屏、端口转发与 SFTP 一站式管理</li>
-        </ol>
-
-        <p class="auto-update-tip">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-            <line x1="12" y1="17" x2="12" y2="21" />
-          </svg>
-          <span>内置 Minisign 签名验证与应用内自动更新，后续新版本无需回网页重下，打开客户端即可一键升级。</span>
+      <!-- ================================================================
+           3. TWO-TONE EDITORIAL INTRO STATEMENT
+           ================================================================ -->
+      <section class="intro-section site-wrap" data-rise>
+        <p class="intro-statement">
+          <span data-i18n="intro.lead">为高频服务器运维而生的 SSH 工作台。</span>
+          <span class="intro-muted" data-i18n="intro.body">
+            不必在终端、SFTP 客户端、服务器监控面板与本地编辑器之间反复切换；多窗格分屏、智能补全、实时脉搏与在线编辑，全部融进一条复用的 SSH 连接。
+          </span>
         </p>
       </section>
 
-      <section class="content-section" id="features" aria-labelledby="features-title">
-        <div class="section-head">
-          <p class="section-eyebrow">核心能力</p>
-          <h2 id="features-title">把终端、监控与文件管理放进同一个顺手的窗口</h2>
+      <!-- ================================================================
+           4. SECTION 1: MODERN & SMOOTH (12-COLUMN BENTO)
+           ================================================================ -->
+      <section class="section site-wrap" id="highlights" aria-labelledby="highlights-title">
+        <div class="section-head" data-rise>
+          <h2 id="highlights-title" data-i18n="highlights.title">现代、流畅、原生顺手</h2>
+          <p data-i18n="highlights.sub">
+            Rust 底层传输与按需 WebGL GPU 加速相结合，海量日志刷屏下依然保持毫秒级交互响应。
+          </p>
         </div>
 
         <div class="feature-grid">
-          <article class="feature-card">
-            <h3>多窗格分屏、广播与 Agent-TUI 智能补全</h3>
-            <p>
-              支持最多 8 窗格自由分屏与安全广播输入（自动跳过 <code>vim</code>/<code>top</code> 全屏窗格），终端光标与底部命令栏双入口统一 TUI 补全，补全与执行严格解耦。
+          <!-- Span 7: Live Streaming Telemetry Sparklines -->
+          <article class="cell span-7" data-spotlight data-rise>
+            <h3 data-i18n="highlights.c1Title">连续流动的实时服务器脉搏</h3>
+            <p class="cell-desc" data-i18n="highlights.c1Desc">
+              经由独立 SSH exec 通道轻量采样（4s 超时、面板隐藏自动暂停），CPU、内存与网络吞吐曲线在侧边栏平滑流动，绝不干扰交互 PTY。
             </p>
+            <div class="spark-board">
+              <div class="spark-lane">
+                <div class="spark-lane-top">
+                  <strong>CPU / Load</strong>
+                  <span id="live-cpu-readout">28.4% · 8 vCPU · Linux</span>
+                </div>
+                <svg class="spark-svg" id="spark-cpu-svg" viewBox="0 0 420 58" preserveAspectRatio="none" aria-hidden="true"></svg>
+              </div>
+              <div class="spark-lane">
+                <div class="spark-lane-top">
+                  <strong>Network I/O</strong>
+                  <span id="live-net-readout">↓ 14.2 MB/s · ↑ 3.8 MB/s</span>
+                </div>
+                <svg class="spark-svg" id="spark-net-svg" viewBox="0 0 420 58" preserveAspectRatio="none" aria-hidden="true"></svg>
+              </div>
+            </div>
           </article>
-          <article class="feature-card">
-            <h3>侧边栏实时服务器脉搏与端口转发</h3>
-            <p>
-              经独立 SSH <code>exec</code> 通道零干扰采集 CPU、内存、磁盘、网络与 <code>systemd</code>/容器服务；内置 <code>-L</code> / <code>-R</code> / <code>-D</code> 端口转发工作台与 SOCKS5 / HTTP 代理直连。
+
+          <!-- Span 5: Interactive Terminal Palette Switcher -->
+          <article class="cell span-5" data-spotlight data-rise>
+            <h3 data-i18n="highlights.c2Title">5 套终端配色，明暗即时同步</h3>
+            <p class="cell-desc" data-i18n="highlights.c2Desc">
+              支持深色 / 浅色 / 跟随系统外观与中英文无损切换。点击下方色盘，上方演示窗口将同步变换配色。
             </p>
+            <div class="swatch-row" role="group" aria-label="选择终端配色方案">
+              <button type="button" class="swatch-btn" data-palette-pick="slate" aria-pressed="true" title="Slate">
+                <span style="background: linear-gradient(135deg, #141822, #4cc2ff)"></span>
+              </button>
+              <button type="button" class="swatch-btn" data-palette-pick="dracula" aria-pressed="false" title="Dracula">
+                <span style="background: linear-gradient(135deg, #282a36, #bd93f9)"></span>
+              </button>
+              <button type="button" class="swatch-btn" data-palette-pick="nord" aria-pressed="false" title="Nord">
+                <span style="background: linear-gradient(135deg, #2e3440, #88c0d0)"></span>
+              </button>
+              <button type="button" class="swatch-btn" data-palette-pick="onedark" aria-pressed="false" title="One Dark">
+                <span style="background: linear-gradient(135deg, #282c34, #61afef)"></span>
+              </button>
+              <button type="button" class="swatch-btn" data-palette-pick="solarized" aria-pressed="false" title="Solarized Light">
+                <span style="background: linear-gradient(135deg, #fdf6e3, #268bd2)"></span>
+              </button>
+            </div>
+
+            <div class="mini-term-preview" id="mini-term-preview" data-palette="slate">
+              <div><span style="color: #4cc2ff">ops@prod</span>:<span style="color: #a78bfa">~</span>$ uptime</div>
+              <div>16:32:10 up 42 days, 11:04, load: 0.42</div>
+              <div><span style="color: #4fd18b">✓</span> Connected · <span id="mini-palette-label">Slate</span></div>
+            </div>
           </article>
-          <article class="feature-card">
-            <h3>高速 SFTP、断点续传与 CodeMirror 6 编辑器</h3>
-            <p>
-              6 路并发传输、单文件暂停/断点续传、多选批量下载/改权/删除与 <code>cd</code> 自动同步目录；内置 CodeMirror 6 语法高亮编辑器（19 种运维与编程语言，<code>Ctrl/Cmd + S</code> 原子保存）。
+
+          <!-- Span 5: Keyboard-first 3D Keycaps -->
+          <article class="cell span-5" data-spotlight data-rise>
+            <div class="keycap-showcase" aria-hidden="true">
+              <span class="big-key">Ctrl</span>
+              <span class="big-key k2">Shift</span>
+              <span class="big-key k3">D</span>
+              <span class="big-key is-logo">
+                <img src="./logo.png?v=1.3.1" alt="" width="24" height="24" />
+              </span>
+            </div>
+            <h3 data-i18n="highlights.c3Title">键盘优先，效率触手可及</h3>
+            <p class="cell-desc" data-i18n="highlights.c3Desc">
+              递归二叉树最多 8 窗格分屏、几何方向焦点切换、全局命令面板与安全广播输入，不抢占 Shell 原生 Ctrl+W。
             </p>
+            <div class="shortcut-mini-list">
+              <span class="shortcut-chip"><kbd class="kbd-mini">Ctrl+K</kbd> <span data-i18n="highlights.k1">命令面板</span></span>
+              <span class="shortcut-chip"><kbd class="kbd-mini">Alt+↑↓←→</kbd> <span data-i18n="highlights.k2">窗格焦点</span></span>
+              <span class="shortcut-chip"><kbd class="kbd-mini">Ctrl+S</kbd> <span data-i18n="highlights.k3">原子保存</span></span>
+            </div>
           </article>
-          <article class="feature-card">
-            <h3>零明文安全模型与多级跳板机</h3>
-            <p>
-              严格 TOFU、密钥变更硬阻断与 <code>known_hosts</code> 管理；支持多轮 2FA（OTP/PAM）、本机 SSH Agent、主密码加密保险库与最多 5 跳链式 ProxyJump。
+
+          <!-- Span 7: 4-Stage Multiplexed SSH Pipeline -->
+          <article class="cell span-7" data-spotlight data-rise>
+            <h3 data-i18n="highlights.c4Title">单条 SSH 连接，四通道隔离复用</h3>
+            <p class="cell-desc" data-i18n="highlights.c4Desc">
+              交互终端、SFTP 元数据浏览、6 路并发文件传输与实时监控共享同一条加密 TCP 连接，大文件传输绝不阻塞命令补全。
             </p>
+            <div class="pipeline" aria-label="单连接复用管线">
+              <div class="pipe-node">
+                <div class="pipe-box" data-i18n="highlights.p1">加密传输</div>
+                <span class="pipe-sub">Rust · russh</span>
+              </div>
+              <div class="pipe-node">
+                <div class="pipe-box" data-i18n="highlights.p2">交互 PTY</div>
+                <span class="pipe-sub" data-i18n="highlights.p2s">16ms 合并背压</span>
+              </div>
+              <div class="pipe-node">
+                <div class="pipe-box" data-i18n="highlights.p3">双通道 SFTP</div>
+                <span class="pipe-sub" data-i18n="highlights.p3s">Meta + 6路并发</span>
+              </div>
+              <div class="pipe-node">
+                <div class="pipe-box" data-i18n="highlights.p4">独立监控</div>
+                <span class="pipe-sub" data-i18n="highlights.p4s">Exec 零干扰</span>
+              </div>
+            </div>
           </article>
         </div>
       </section>
 
-      <section class="content-section" id="guide" aria-labelledby="guide-title">
-        <div class="section-head">
-          <p class="section-eyebrow">安装与校验指南</p>
-          <h2 id="guide-title">各平台首次运行说明与 SHA-256 校验值</h2>
+      <!-- ================================================================
+           5. SECTION 2: INFORMATION-RICH CAPABILITY TABLE + STICKY SANDBOX
+           ================================================================ -->
+      <section class="section site-wrap" id="features" aria-labelledby="features-title">
+        <div class="section-head" data-rise>
+          <h2 id="features-title" data-i18n="features.title">信息丰富，一站式顺手</h2>
+          <p data-i18n="features.sub">
+            日常需要另开 3–4 个工具拼凑的运维动作，在 TermPulse 里原生整合，开箱即用。
+          </p>
         </div>
 
-        <div class="guide-grid">
-          <article class="guide-card guide-card-macos" id="macos-guide">
-            <div class="guide-card-head">
-              <span class="guide-pill">macOS 首次启动必看</span>
-              <h3>提示“APP 已被修改 / 已损坏”或“无法验证开发者”怎么办？</h3>
-              <p>
-                TermPulse 为免费开源软件，暂未购买 Apple 付费公证证书。macOS 下载隔离机制（Gatekeeper）会将首次打开的未公证应用误报为“已损坏”或“已被修改”，<strong>并非安装包异常</strong>。按下面 3 步操作一次即可正常运行：
-              </p>
-            </div>
-
-            <div class="macos-guide-body">
-              <ol class="guide-steps" role="list">
-                <li>
-                  <span class="step-num" aria-hidden="true">1</span>
-                  <div>
-                    <strong>拖入「应用程序」文件夹</strong>
-                    <p>双击打开下载的 <code>.dmg</code>，把 <code>TermPulse</code> 拖进 <code>应用程序（Applications）</code>，请勿直接在 <code>.dmg</code> 窗口里双击运行。</p>
-                  </div>
-                </li>
-                <li>
-                  <span class="step-num" aria-hidden="true">2</span>
-                  <div>
-                    <strong>打开「终端」执行解锁命令</strong>
-                    <p>按 <kbd>⌘ Command</kbd> + <kbd>空格</kbd> 搜索打开「终端（Terminal）」，复制粘贴右侧命令并按回车（无报错输出即成功）。</p>
-                  </div>
-                </li>
-                <li>
-                  <span class="step-num" aria-hidden="true">3</span>
-                  <div>
-                    <strong>双击打开 TermPulse</strong>
-                    <p>回到「应用程序」或启动台双击图标即可正常启动，仅首次安装需要执行一次。</p>
-                  </div>
-                </li>
-              </ol>
-
-              <div class="macos-guide-cmd-panel">
-                <div class="cmd-block">
-                  <div class="cmd-header">
-                    <span class="cmd-label">macOS 终端解锁命令</span>
-                    <span class="copy">
-                      <button
-                        type="button"
-                        class="copy-button"
-                        command="--copy"
-                        commandfor="cmd-macos-xattr"
-                      >
-                        <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                        </svg>
-                        <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <span>复制命令</span>
-                        <span class="visually-hidden">：xattr -cr /Applications/TermPulse.app</span>
-                      </button>
-                      <span class="copy-tip" role="status"></span>
-                    </span>
-                  </div>
-                  <pre tabindex="0"><code id="cmd-macos-xattr">xattr -cr /Applications/TermPulse.app</code></pre>
-                </div>
-
-                <details class="guide-troubleshoot">
-                  <summary>执行后仍打不开？查看常见排查方案</summary>
-                  <div class="guide-troubleshoot-body">
-                    <ul>
-                      <li>
-                        <strong>提示 <code>Permission denied</code>：</strong>改用管理员权限执行（输入开机密码后回车，输入时不会显示字符）：
-                        <div class="cmd-inline">
-                          <pre tabindex="0"><code id="cmd-macos-sudo">sudo xattr -cr /Applications/TermPulse.app</code></pre>
-                          <span class="copy">
-                            <button
-                              type="button"
-                              class="copy-button is-compact"
-                              command="--copy"
-                              commandfor="cmd-macos-sudo"
-                              aria-label="复制 sudo 解锁命令"
-                            >
-                              <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                              </svg>
-                              <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </button>
-                            <span class="copy-tip" role="status"></span>
-                          </span>
-                        </div>
-                      </li>
-                      <li>
-                        <strong>仍提示“已被修改 / 签名无效”：</strong>在终端补执行一次本地临时重签后再打开：
-                        <div class="cmd-inline">
-                          <pre tabindex="0"><code id="cmd-macos-codesign">codesign --force --deep --sign - /Applications/TermPulse.app</code></pre>
-                          <span class="copy">
-                            <button
-                              type="button"
-                              class="copy-button is-compact"
-                              command="--copy"
-                              commandfor="cmd-macos-codesign"
-                              aria-label="复制本地重签命令"
-                            >
-                              <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                              </svg>
-                              <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </button>
-                            <span class="copy-tip" role="status"></span>
-                          </span>
-                        </div>
-                      </li>
-                      <li>
-                        <strong>提示“无法验证开发者”：</strong>打开「系统设置 → 隐私与安全性」，滑到底部「安全性」一栏点击「仍要打开」。
-                      </li>
-                      <li>
-                        <strong>双击闪退或提示架构不兼容：</strong>Apple 芯片（M1–M4）请确认下载 <code>aarch64.dmg</code>，Intel 老款机型请下载 <code>x64.dmg</code>。
-                      </li>
-                    </ul>
-                  </div>
-                </details>
-              </div>
-            </div>
-          </article>
-
-          <article class="guide-card">
-            <h3>Linux AppImage 运行方式</h3>
-            <p>下载完成后赋予可执行权限即可直接启动（也可用 <code>sudo dpkg -i *.deb</code> 安装 Debian/Ubuntu 包）：</p>
-            <div class="cmd-block cmd-block-compact">
-              <div class="cmd-header">
-                <span class="cmd-label">Linux 启动命令</span>
-                <span class="copy">
-                  <button
-                    type="button"
-                    class="copy-button"
-                    command="--copy"
-                    commandfor="cmd-linux-appimage"
-                  >
-                    <svg class="copy-ico copy-ico-default" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                    <svg class="copy-ico copy-ico-done" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    <span>复制命令</span>
-                    <span class="visually-hidden">：Linux AppImage 启动命令</span>
-                  </button>
-                  <span class="copy-tip" role="status"></span>
-                </span>
-              </div>
-              <pre tabindex="0"><code id="cmd-linux-appimage">chmod +x TermPulse_*.AppImage &amp;&amp; ./TermPulse_*.AppImage</code></pre>
-            </div>
-          </article>
-
-          <article class="guide-card" id="android-guide">
-            <h3>Android APK 安装与签名迁移</h3>
-            <p>
-              下载 <code>*_android_arm64.apk</code> 后直接点击安装；若系统提示「禁止安装未知来源应用」，允许浏览器或文件管理器安装即可。自 <code>v1.2.2</code> 起已启用长期固定发布签名，后续版本支持应用内一键覆盖升级。
-            </p>
-            <p>
-              <strong>已安装 <code>v1.2.1</code> 及更早版本的用户（仅需迁移一次）：</strong>因早期版本未固定签名证书，Android 系统无法直接覆盖安装。请先在旧版「导入/导出」中导出<strong>加密配置包</strong>，通过浏览器下载新版 APK，卸载旧版后安装新版再导入恢复。
-            </p>
-          </article>
-        </div>
-
-        <div class="checksum-box" id="checksum-box" hidden>
-          <div class="checksum-head">
-            <h3>当前版本安装包校验（SHA-256）</h3>
-            <span id="checksum-ver" class="mono-badge">v1.3.1</span>
-          </div>
-          <div class="checksum-table-wrap">
-            <table class="checksum-table">
+        <div class="rich-split">
+          <div data-rise>
+            <table class="diff-table">
               <thead>
                 <tr>
-                  <th>文件名</th>
-                  <th>大小</th>
-                  <th>SHA-256</th>
+                  <th data-i18n="features.thNeed">日常运维需求</th>
+                  <th>TermPulse</th>
+                  <th data-i18n="features.thOld">传统组合方案</th>
                 </tr>
               </thead>
-              <tbody id="checksum-tbody"></tbody>
+              <tbody>
+                <tr>
+                  <td class="diff-need" data-i18n="features.r1n">多主机分屏与批量输入</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r1t">最多 8 窗格自由分屏、单窗格缩放与安全广播输入（自动跳过 vim/top 全屏窗格）</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="terminal" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r1o">窗口散落或广播误输入到 vim 导致文件损坏</td>
+                </tr>
+
+                <tr>
+                  <td class="diff-need" data-i18n="features.r2n">命令补全与防误回车</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r2t">规则/路径/历史/收藏四源合一 TUI 弹窗与 Ghost Text，密码提示自动静默，绝不误发回车</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="completion" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r2o">依赖远端配置补全插件，跨服务器体验割裂</td>
+                </tr>
+
+                <tr>
+                  <td class="diff-need" data-i18n="features.r3n">实时负载与容器排查</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r3t">连接即显 CPU/内存/网络趋势图、运行中 Docker 容器与系统服务，一键安全填入日志命令</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="telemetry" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r3o">反复手敲 htop、df、docker ps 与 journalctl</td>
+                </tr>
+
+                <tr>
+                  <td class="diff-need" data-i18n="features.r4n">跟随 cd 传大目录与改配置</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r4t">终端 cd 自动同步 SFTP 目录；6 路并发传输 + 暂停断点续传 + CodeMirror 6 远程高亮原子保存</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="sftp" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r4o">另开独立 SFTP 工具手动寻路，下载修改后再覆盖</td>
+                </tr>
+
+                <tr>
+                  <td class="diff-need" data-i18n="features.r5n">端口转发与多级跳板机</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r5t">可视化管理 -L / -R / -D 隧道与实时流量诊断，支持最多 5 跳 ProxyJump 及 SOCKS5/HTTP 代理</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="forwards" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r5o">手记复杂命令行参数，报错原因难定位</td>
+                </tr>
+
+                <tr>
+                  <td class="diff-need" data-i18n="features.r6n">生产环境防误操作与恢复</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r6t">PROD 醒目环境色标、多行粘贴二次确认、断线指数退避自动重连与远端 tmux 一键恢复</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="terminal" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r6o">多个终端标签难以分辨生产/测试环境</td>
+                </tr>
+
+                <tr>
+                  <td class="diff-need" data-i18n="features.r7n">随时随地移动端应急</td>
+                  <td class="diff-tp">
+                    <div class="diff-tp-row">
+                      <svg class="diff-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      <div>
+                        <span data-i18n="features.r7t">原生 Android ARM64 客户端，粘滞辅助键栏、软键盘安全区适配、弱网草稿保护与后台保活</span><br />
+                        <button type="button" class="diff-jump" data-jump-chapter="mobile" data-i18n="features.viewDemo">在演示中查看 ↑</button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="diff-old" data-i18n="features.r7o">仅支持桌面端，或移动端体验简陋</td>
+                </tr>
+              </tbody>
             </table>
           </div>
+
+          <!-- Sticky Right Interactive Agent-TUI Sandbox -->
+          <aside class="cell sticky-sandbox" data-spotlight data-rise>
+            <h3 data-i18n="sandbox.title">试试 Agent-TUI 补全</h3>
+            <p class="cell-desc" data-i18n="sandbox.desc">
+              点击下方命令前缀，预览四源融合候选（规则 / 路径 / 历史 / 收藏）。
+            </p>
+
+            <div class="tui-sandbox-pills" role="group" aria-label="选择命令前缀">
+              <button type="button" class="sandbox-chip" data-tui-sample="docker" aria-pressed="true">docker </button>
+              <button type="button" class="sandbox-chip" data-tui-sample="kubectl" aria-pressed="false">kubectl </button>
+              <button type="button" class="sandbox-chip" data-tui-sample="systemctl" aria-pressed="false">systemctl </button>
+              <button type="button" class="sandbox-chip" data-tui-sample="path" aria-pressed="false">/etc/nginx/</button>
+            </div>
+
+            <div class="sandbox-box">
+              <div class="sandbox-input-line" id="sandbox-prompt">$ docker <span class="t-muted">compose logs -f</span></div>
+              <div class="sandbox-suggestions" id="sandbox-list"></div>
+            </div>
+
+            <span class="sandbox-foot" data-i18n="sandbox.foot">
+              遇到 password: / passphrase / OTP 提示时自动静默，Tab 仅补全草稿，绝不自动执行。
+            </span>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           6. SECTION 3: SECURITY & OPTIONAL AI DRAFTS (#security)
+           ================================================================ -->
+      <section class="section site-wrap" id="security" aria-labelledby="security-title">
+        <div class="section-head" data-rise>
+          <h2 id="security-title" data-i18n="security.title">零明文安全模型，与克制的 AI 草稿</h2>
+          <p data-i18n="security.sub">
+            凭据绝不明文落盘；可选 AI 能力默认关闭，支持本地 Ollama 与兼容接口，生成命令永远仅作草稿供人工审阅。
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <!-- Span 7: Interactive Optional AI Draft Window -->
+          <article class="cell span-7" data-spotlight data-rise>
+            <h3 data-i18n="security.aiTitle">用 # 描述需求，生成可审阅命令草稿</h3>
+            <p class="cell-desc" data-i18n="security.aiDesc">
+              兼容 OpenAI、DeepSeek、本地 Ollama 或任意 OpenAI 兼容端点，附带中文/英文解释与静态危险等级评估。
+            </p>
+
+            <div class="ask-window">
+              <div class="ask-head">
+                <span data-i18n="security.aiWinTitle">命令栏 · AI 草稿预览</span>
+                <span class="ask-status">OpenAI / DeepSeek / Ollama</span>
+              </div>
+
+              <div class="ask-body">
+                <div class="ask-user" id="ai-demo-prompt"># 查找占用 80 端口的进程并显示对应命令行</div>
+                <div class="ask-tool-card">
+                  <div class="ask-tool-top">
+                    <strong class="mono" id="ai-demo-title" data-i18n="security.aiRiskTitle">TermPulse · 静态风险检测</strong>
+                    <span class="risk-badge is-low" id="ai-demo-risk">低风险 · 只读查询</span>
+                  </div>
+                  <pre class="ask-cmd" id="ai-demo-cmd">ss -tlnp 'sport = :80' || lsof -nP -iTCP:80 -sTCP:LISTEN</pre>
+                  <p class="ask-explain" id="ai-demo-explain">
+                    仅查询当前监听 80 端口的 TCP 套接字与对应进程 PID，不修改任何系统状态。
+                  </p>
+                  <div class="ask-footer-note">
+                    <span data-i18n="security.aiNeverRun">✓ 仅填入命令栏草稿，人工确认后再按回车执行</span>
+                    <kbd class="kbd-mini">Enter</kbd>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ask-presets" role="group" aria-label="切换示例需求">
+                <button type="button" class="preset-btn" data-ai-preset="port" aria-pressed="true" data-i18n="security.p1">排查 80 端口占用</button>
+                <button type="button" class="preset-btn" data-ai-preset="docker" aria-pressed="false" data-i18n="security.p2">查看异常退出容器日志</button>
+                <button type="button" class="preset-btn" data-ai-preset="disk" aria-pressed="false" data-i18n="security.p3">找出 /var/log 体积前 10 文件</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Span 5: Security Guarantees -->
+          <article class="cell span-5" data-spotlight data-rise>
+            <h3 data-i18n="security.guardTitle">默认安全，零明文落盘</h3>
+            <ul class="guard-list">
+              <li>
+                <span class="guard-ico" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                </span>
+                <div>
+                  <strong data-i18n="security.g1t">系统原生密钥存储 + 加密保险库</strong>
+                  <p data-i18n="security.g1d">密码、私钥、代理凭据与 API Key 仅存于 Windows Credential Manager、macOS Keychain 或 Linux Secret Service；无密钥环环境自动启用 Argon2id + AES-256-GCM 主密码保险库并支持空闲自动锁定。</p>
+                </div>
+              </li>
+              <li>
+                <span class="guard-ico" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></svg>
+                </span>
+                <div>
+                  <strong data-i18n="security.g2t">TOFU 校验与密钥变更硬阻断</strong>
+                  <p data-i18n="security.g2d">发送凭据前先展示服务端 SHA-256 指纹；若主机密钥发生异常变更则立即阻断认证，内置可视化 known_hosts 管理。</p>
+                </div>
+              </li>
+              <li>
+                <span class="guard-ico" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5" /><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3" /></svg>
+                </span>
+                <div>
+                  <strong data-i18n="security.g3t">完整认证与交互式 2FA</strong>
+                  <p data-i18n="security.g3d">支持多轮 keyboard-interactive（OTP / PAM）、Ed25519 / ECDSA / RSA 私钥、本机 SSH Agent、~/.ssh/config 导入与加密备份包。</p>
+                </div>
+              </li>
+              <li>
+                <span class="guard-ico" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                </span>
+                <div>
+                  <strong data-i18n="security.g4t">签名校验自动更新</strong>
+                  <p data-i18n="security.g4d">桌面端使用 Minisign 公钥验签，Android 端校验 SHA-256 与签名证书一致性，安全完成一键升级。</p>
+                </div>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           7. SECTION 4: MULTI-PLATFORM DOWNLOAD CENTER (#download)
+           ================================================================ -->
+      <section class="section site-wrap" id="download" aria-labelledby="download-title">
+        <div class="section-head" data-rise>
+          <h2 id="download-title" data-i18n="download.title">全平台下载</h2>
+          <p data-i18n="download.sub">
+            官方云端高速直链下载（自动兜底 GitHub Releases），一次安装，后续可在客户端内一键签名更新。
+          </p>
+        </div>
+
+        <div class="downloads-stack" id="downloads-stack">
+          <div class="dl-grid">
+            <!-- Windows Card -->
+            <article class="cell download-card" data-platform="windows" data-spotlight data-rise>
+              <div class="dl-card-top">
+                <span class="os-tile" aria-hidden="true">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M3 5.55 10.64 4.5v7.1H3V5.55Zm8.55-1.18L21 3v8.6h-9.45V4.37ZM3 12.45h7.64v7.1L3 18.5v-6.05Zm8.55 0H21V21l-9.45-1.35v-7.2Z" />
+                  </svg>
+                </span>
+                <span class="rec-badge" data-rec="windows" hidden data-i18n="download.rec">推荐 · 当前系统</span>
+              </div>
+
+              <div class="dl-card-head">
+                <h3 data-i18n="download.winTitle">Windows 版</h3>
+                <p data-i18n="download.winSub">适用于 Windows 10 / 11 (x64)</p>
+              </div>
+
+              <div class="dl-actions">
+                <a class="dl-btn is-primary" data-asset="windows-nsis" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.winExe">下载 EXE 安装包</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>v1.3.1</span>
+                </a>
+                <a class="dl-btn is-secondary" data-asset="windows-msi" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.winMsi">MSI 企业安装包</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>v1.3.1</span>
+                </a>
+              </div>
+
+              <p class="dl-note" data-i18n-html="download.winNote">
+                推荐标准 NSIS 安装包（<span data-size="windows-nsis">约 6 MB</span>），支持应用内签名自动更新。
+              </p>
+            </article>
+
+            <!-- macOS Card -->
+            <article class="cell download-card" data-platform="macos" data-spotlight data-rise>
+              <div class="dl-card-top">
+                <span class="os-tile" aria-hidden="true">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M16.365 12.69c-.022-2.203 1.797-3.264 1.879-3.314-1.028-1.503-2.624-1.703-3.188-1.725-1.344-.137-2.642.801-3.326.801-.694 0-1.747-.783-2.88-.761-1.464.022-2.829.865-3.58 2.182-1.544 2.677-.393 6.622 1.092 8.786.736 1.057 1.602 2.24 2.737 2.198 1.106-.044 1.52-.706 2.854-.706 1.324 0 1.705.706 2.864.684 1.19-.021 1.937-1.07 2.656-2.132.852-1.236 1.197-2.444 1.215-2.507-.028-.011-2.304-.883-2.323-3.506ZM14.2 6.266c.604-.744 1.015-1.766.902-2.796-.872.036-1.954.593-2.578 1.32-.552.641-1.044 1.688-.916 2.69.974.075 1.976-.49 2.592-1.214Z" />
+                  </svg>
+                </span>
+                <span class="rec-badge" data-rec="macos" hidden data-i18n="download.rec">推荐 · 当前系统</span>
+              </div>
+
+              <div class="dl-card-head">
+                <h3 data-i18n="download.macTitle">macOS 版</h3>
+                <p data-i18n="download.macSub">适用于 macOS 13 及以上系统</p>
+              </div>
+
+              <div class="dl-actions">
+                <a class="dl-btn is-primary" data-asset="macos-arm64" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.macArm">Apple 芯片版 (M1–M4)</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>v1.3.1</span>
+                </a>
+                <a class="dl-btn is-secondary" data-asset="macos-x64" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.macX64">Intel 芯片版 (x64)</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>v1.3.1</span>
+                </a>
+              </div>
+
+              <p class="dl-note" data-i18n-html="download.macNote">
+                首次启动如遇 Gatekeeper 提示，<a href="#macos-guide">查看 3 步解锁教程 ↓</a>
+              </p>
+            </article>
+
+            <!-- Linux Card -->
+            <article class="cell download-card" data-platform="linux" data-spotlight data-rise>
+              <div class="dl-card-top">
+                <span class="os-tile" aria-hidden="true">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="3" />
+                    <path d="m7 10 3 2.5L7 15" />
+                    <line x1="13" y1="15" x2="17" y2="15" />
+                  </svg>
+                </span>
+                <span class="rec-badge" data-rec="linux" hidden data-i18n="download.rec">推荐 · 当前系统</span>
+              </div>
+
+              <div class="dl-card-head">
+                <h3 data-i18n="download.linuxTitle">Linux 版</h3>
+                <p data-i18n="download.linuxSub">适用于 Ubuntu / Debian / 主流发行版</p>
+              </div>
+
+              <div class="dl-actions">
+                <a class="dl-btn is-primary" data-asset="linux-appimage" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.linuxAppImage">AppImage 通用版</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>v1.3.1</span>
+                </a>
+                <a class="dl-btn is-secondary" data-asset="linux-deb" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.linuxDeb">DEB 安装包</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>v1.3.1</span>
+                </a>
+              </div>
+
+              <p class="dl-note" data-i18n="download.linuxNote">
+                AppImage 赋权即可运行并支持应用内自动更新，亦可选标准 DEB 安装包。
+              </p>
+            </article>
+          </div>
+
+          <!-- Android Mobile Horizontal Card -->
+          <div id="mobile-card-wrap">
+            <article class="cell mobile-download-card" data-platform="android" data-spotlight data-rise>
+              <div class="mobile-card-lead">
+                <span class="os-tile is-android" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M17.53 8.95 19.3 5.9a.55.55 0 0 0-.2-.75.55.55 0 0 0-.75.2l-1.8 3.1A10.97 10.97 0 0 0 12 7.5c-1.63 0-3.17.34-4.55.95l-1.8-3.1a.55.55 0 0 0-.75-.2.55.55 0 0 0-.2.75l1.77 3.05C3.65 10.5 1.85 13.3 1.5 16.6h21c-.35-3.3-2.15-6.1-4.97-7.65ZM7.5 14a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm9 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
+                  </svg>
+                </span>
+                <div class="dl-card-head">
+                  <div class="mobile-title-row">
+                    <h3 data-i18n="download.androidTitle">Android 移动版</h3>
+                    <span class="mobile-chip" data-i18n="download.mobileChip">ARM64 手机 / 平板</span>
+                    <span class="rec-badge" data-rec="android" hidden data-i18n="download.rec">推荐 · 当前系统</span>
+                  </div>
+                  <p data-i18n="download.androidDesc">
+                    适用于 Android 10+ · 独立触屏终端、粘滞 Ctrl/Esc 辅助键栏、SAF 文件传输、弱网断线保草稿与 SHA-256 应用内升级。
+                  </p>
+                </div>
+              </div>
+
+              <div class="mobile-card-actions">
+                <a class="dl-btn is-primary mobile-dl-btn" data-asset="android-arm64" href="#download" aria-disabled="true">
+                  <span class="dl-main">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    <span class="dl-label" data-i18n="download.androidBtn">下载 Android APK</span>
+                  </span>
+                  <span class="dl-ver" data-ver-tag>ARM64</span>
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- First-Launch Guides & SHA-256 Checksum Table -->
+        <div id="guide" style="margin-top: 28px; scroll-margin-top: 90px">
+          <div class="guide-grid">
+            <!-- macOS 3-Step Guide -->
+            <article class="cell span-12" id="macos-guide" data-spotlight data-rise>
+              <span class="guide-pill" data-i18n="guide.macPill">macOS 首次启动指南</span>
+              <h3 data-i18n="guide.macTitle">提示“已损坏 / 已被修改”或“无法验证开发者”？3 步解锁</h3>
+              <p class="cell-desc" data-i18n="guide.macIntro">
+                TermPulse 为免费开源社区软件，暂未购买 Apple 付费公证证书。首次安装后执行一次隔离属性清除命令即可正常运行（并非安装包异常）。
+              </p>
+
+              <div class="macos-guide-body">
+                <ol class="guide-steps">
+                  <li>
+                    <span class="step-num">1</span>
+                    <div>
+                      <strong data-i18n="guide.macS1t">拖入「应用程序」文件夹</strong>
+                      <p data-i18n="guide.macS1d">打开 .dmg 后将 TermPulse.app 拖入 /Applications，切勿在磁盘映像窗口内直接运行。</p>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="step-num">2</span>
+                    <div>
+                      <strong data-i18n="guide.macS2t">在「终端」执行解锁命令</strong>
+                      <p data-i18n="guide.macS2d">打开 Terminal，复制粘贴右侧命令并回车（无报错输出即表示成功）。</p>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="step-num">3</span>
+                    <div>
+                      <strong data-i18n="guide.macS3t">正常打开 TermPulse</strong>
+                      <p data-i18n="guide.macS3d">从应用程序或启动台打开即可，仅首次安装需要执行一次。</p>
+                    </div>
+                  </li>
+                </ol>
+
+                <div>
+                  <div class="cmd-block">
+                    <div class="cmd-header">
+                      <span class="cmd-label" data-i18n="guide.macCmdLabel">macOS 终端解锁命令</span>
+                      <span class="copy-wrap">
+                        <button type="button" class="copy-button" data-copy-target="cmd-macos-xattr">
+                          <svg class="copy-ico-default" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                          <svg class="copy-ico-done" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span data-i18n="common.copy">复制</span>
+                        </button>
+                        <span class="copy-tip" role="status"></span>
+                      </span>
+                    </div>
+                    <pre tabindex="0"><code id="cmd-macos-xattr">xattr -cr /Applications/TermPulse.app</code></pre>
+                  </div>
+
+                  <details class="troubleshoot-box">
+                    <summary data-i18n="guide.macTrouble">执行后仍无法打开？查看排查命令</summary>
+                    <div class="troubleshoot-body">
+                      <ul>
+                        <li>
+                          <strong data-i18n="guide.macT1">提示 Permission denied：</strong>
+                          <div class="cmd-inline">
+                            <pre><code id="cmd-macos-sudo">sudo xattr -cr /Applications/TermPulse.app</code></pre>
+                            <span class="copy-wrap">
+                              <button type="button" class="copy-button" data-copy-target="cmd-macos-sudo" aria-label="复制 sudo 命令">
+                                <svg class="copy-ico-default" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                <svg class="copy-ico-done" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                              </button>
+                              <span class="copy-tip" role="status"></span>
+                            </span>
+                          </div>
+                        </li>
+                        <li>
+                          <strong data-i18n="guide.macT2">仍提示签名无效时本地临时重签：</strong>
+                          <div class="cmd-inline">
+                            <pre><code id="cmd-macos-codesign">codesign --force --deep --sign - /Applications/TermPulse.app</code></pre>
+                            <span class="copy-wrap">
+                              <button type="button" class="copy-button" data-copy-target="cmd-macos-codesign" aria-label="复制重签命令">
+                                <svg class="copy-ico-default" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                <svg class="copy-ico-done" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                              </button>
+                              <span class="copy-tip" role="status"></span>
+                            </span>
+                          </div>
+                        </li>
+                      </ul>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </article>
+
+            <!-- Linux Quick Start -->
+            <article class="cell span-6" data-spotlight data-rise>
+              <h3 data-i18n="guide.linuxTitle">Linux AppImage 与 DEB 运行方式</h3>
+              <p class="cell-desc" data-i18n="guide.linuxDesc">
+                下载 AppImage 后赋权即可直接运行；Debian / Ubuntu 用户亦可使用 <code class="inline-code">sudo dpkg -i *.deb</code> 安装。
+              </p>
+              <div class="cmd-block" style="margin-top: auto">
+                <div class="cmd-header">
+                  <span class="cmd-label">Linux AppImage</span>
+                  <span class="copy-wrap">
+                    <button type="button" class="copy-button" data-copy-target="cmd-linux-appimage">
+                      <svg class="copy-ico-default" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                      <svg class="copy-ico-done" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                      <span data-i18n="common.copy">复制</span>
+                    </button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0"><code id="cmd-linux-appimage">chmod +x TermPulse_*.AppImage &amp;&amp; ./TermPulse_*.AppImage</code></pre>
+              </div>
+            </article>
+
+            <!-- Android Guide -->
+            <article class="cell span-6" data-spotlight data-rise>
+              <h3 data-i18n="guide.androidTitle">Android APK 安装与签名更新</h3>
+              <p class="cell-desc" data-i18n="guide.androidDesc">
+                下载 ARM64 APK 后点击安装即可；如系统提示来源限制，允许浏览器或文件管理器安装未知应用。内置应用内升级器会自动核对 SHA-256 校验值与签名证书一致性。
+              </p>
+              <p class="cell-desc" style="margin-top: auto; font-size: 13px; color: var(--ink-3)" data-i18n="guide.androidTip">
+                提示：所有主机配置均支持导出为加密备份包，换机迁移快速无忧。
+              </p>
+            </article>
+          </div>
+
+          <!-- Dynamic SHA-256 Checksums -->
+          <div class="cell checksum-box" id="checksum-box" hidden>
+            <div class="checksum-head">
+              <h3 data-i18n="guide.checksumTitle">安装包 SHA-256 校验值</h3>
+              <span class="rec-badge mono" id="checksum-ver">v1.3.1</span>
+            </div>
+            <div class="checksum-table-wrap">
+              <table class="checksum-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="guide.thFile">文件名</th>
+                    <th data-i18n="guide.thSize">大小</th>
+                    <th>SHA-256</th>
+                  </tr>
+                </thead>
+                <tbody id="checksum-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           8. SECTION 5: FAQ ACCORDION (#faq)
+           ================================================================ -->
+      <section class="section site-wrap" id="faq" aria-labelledby="faq-title">
+        <div class="section-head" data-rise>
+          <h2 id="faq-title" data-i18n="faq.title">常见问题</h2>
+          <p data-i18n="faq.sub">关于安全存储、macOS 解锁、自动更新与跨平台支持的常见解答。</p>
+        </div>
+
+        <div class="faq-list" data-rise>
+          <details class="faq-item" open>
+            <summary>
+              <span data-i18n="faq.q1">TermPulse 如何保障服务器密码、私钥与 API Key 的安全？</span>
+              <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </summary>
+            <div class="faq-answer">
+              <p data-i18n="faq.a1">
+                所有敏感凭据均零明文落盘：优先保存在系统原生安全存储（Windows Credential Manager、macOS Keychain、Linux Secret Service）中；在无桌面密钥环环境下自动切换为主密码保护的 Argon2id + AES-256-GCM 加密保险库，并支持空闲自动锁定与内存清零。
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q2">智能补全或可选 AI 草稿会自动执行命令吗？</span>
+              <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </summary>
+            <div class="faq-answer">
+              <p data-i18n="faq.a2">
+                不会。TermPulse 坚持“补全与执行严格解耦”原则：无论 TUI 候选补全还是可选的 # 自然语言 AI 草稿，都只会填充到命令草稿中，并展示静态风险等级与解释，永远等待你手动检查并按回车执行。
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q3">侧边栏实时服务器监控会干扰终端或给服务器增加负担吗？</span>
+              <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </summary>
+            <div class="faq-answer">
+              <p data-i18n="faq.a3">
+                不会。监控复用当前已建立的 SSH 连接并通过独立的 exec 通道采集，完全不触碰你的交互式 PTY 会话；当侧边栏隐藏或应用切入后台时自动暂停轮询，单次采集严格限时 4 秒。
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q4">可以直接导入已有的 ~/.ssh/config 与跳板机配置吗？</span>
+              <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </summary>
+            <div class="faq-answer">
+              <p data-i18n="faq.a4">
+                支持。你可以一键导入本机 ~/.ssh/config（包含递归 Include 与 ProxyJump 跳板机关联），也支持导出/导入加密配置包，在多台电脑与 Android 设备间安全迁移主机清单。
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q5">应用内自动更新是如何验证完整性的？</span>
+              <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </summary>
+            <div class="faq-answer">
+              <p data-i18n="faq.a5">
+                桌面端内置 Minisign 公钥验签，更新包必须通过签名校验才能安装；Android 端流式下载 APK 后会核验 SHA-256 哈希与发布证书一致性，支持官方云端镜像与 GitHub Releases 双源兜底。
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           9. SECTION 6: OPEN SOURCE BENTO (#open-source)
+           ================================================================ -->
+      <section class="section site-wrap" id="open-source" aria-labelledby="oss-title">
+        <div class="section-head" data-rise>
+          <h2 id="oss-title" data-i18n="oss.title">免费开源</h2>
+          <p data-i18n="oss.sub">TermPulse 以 MIT 协议在 GitHub 完全开源。代码透明可审计，欢迎反馈建议与参与贡献。</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="cell span-6" data-spotlight data-rise>
+            <div class="repo-head">
+              <span class="repo-icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.85.09-.67.35-1.12.64-1.38-2.22-.26-4.55-1.14-4.55-5.08 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.31.1-2.73 0 0 .84-.28 2.75 1.05a9.3 9.3 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.63 1.03 2.75 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
+                </svg>
+              </span>
+              <div>
+                <h3>pppolf / TermPulse</h3>
+                <p class="cell-desc" data-i18n="oss.repoDesc">跨平台开源 SSH 终端、实时服务器监控与高速 SFTP 工作台</p>
+              </div>
+            </div>
+
+            <div class="repo-stats-row">
+              <span>★ <strong class="tabular" id="oss-stars">12</strong> <span data-i18n="oss.stars">星标</span></span>
+              <span>⑂ <strong class="tabular" id="oss-forks">0</strong> <span data-i18n="oss.forks">复刻</span></span>
+              <span>⚖ MIT License</span>
+            </div>
+
+            <div class="tech-tags">
+              <span class="tech-tag">Tauri 2</span>
+              <span class="tech-tag">Rust</span>
+              <span class="tech-tag">Vue 3</span>
+              <span class="tech-tag">xterm.js</span>
+              <span class="tech-tag">CodeMirror 6</span>
+            </div>
+
+            <div class="repo-actions">
+              <a class="btn is-primary is-sm" href="https://github.com/pppolf/TermPulse" target="_blank" rel="noopener noreferrer" data-i18n="oss.starBtn">
+                在 GitHub 上加星标
+              </a>
+              <a class="btn is-sm" href="https://github.com/pppolf/TermPulse/releases" target="_blank" rel="noopener noreferrer" data-i18n="oss.releasesBtn">
+                全部历史版本
+              </a>
+            </div>
+          </article>
+
+          <article class="cell span-6" data-spotlight data-rise>
+            <h3 data-i18n="oss.linksTitle">社区与反馈</h3>
+            <div class="link-list">
+              <a class="link-row" href="https://github.com/pppolf/TermPulse/issues" target="_blank" rel="noopener noreferrer">
+                <div>
+                  <strong data-i18n="oss.l1t">GitHub Issues 问题反馈</strong>
+                  <span data-i18n="oss.l1d">报告使用缺陷、提交功能建议或平台适配需求</span>
+                </div>
+                <span class="link-arrow" aria-hidden="true">↗</span>
+              </a>
+              <a class="link-row" href="https://github.com/pppolf/TermPulse/releases" target="_blank" rel="noopener noreferrer">
+                <div>
+                  <strong data-i18n="oss.l2t">GitHub Releases 发布页</strong>
+                  <span data-i18n="oss.l2d">获取各版本更新说明与备用安装包下载</span>
+                </div>
+                <span class="link-arrow" aria-hidden="true">↗</span>
+              </a>
+              <a class="link-row" href="https://github.com/pppolf/TermPulse/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">
+                <div>
+                  <strong data-i18n="oss.l3t">完整更新日志（Changelog）</strong>
+                  <span data-i18n="oss.l3d">查看各个正式版本的新增特性与修复细节</span>
+                </div>
+                <span class="link-arrow" aria-hidden="true">↗</span>
+              </a>
+              <a class="link-row" href="https://github.com/pppolf/TermPulse/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">
+                <div>
+                  <strong data-i18n="oss.l4t">MIT 开源许可协议</strong>
+                  <span data-i18n="oss.l4d">个人与商业环境均可自由免费使用与二次分发</span>
+                </div>
+                <span class="link-arrow" aria-hidden="true">↗</span>
+              </a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           10. BOTTOM DOWNLOAD CTA CARD WITH PULSING RADAR HALO
+           ================================================================ -->
+      <section class="cta-section site-wrap" data-rise>
+        <div class="cta-inner" data-spotlight>
+          <div class="cta-mark">
+            <img src="./logo.png?v=1.3.1" alt="TermPulse" width="72" height="72" />
+          </div>
+          <h2 data-i18n="cta.title">下载 TermPulse</h2>
+          <p data-i18n="cta.sub">
+            免费开源，零明文凭据落盘。支持应用内签名自动更新，从此连接每一台服务器都顺手安心。
+          </p>
+          <div class="button-row cta-actions">
+            <a class="btn is-primary" id="cta-primary-dl" href="#download">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+              <span id="cta-primary-label" data-i18n="cta.btnPrimary">立即下载</span>
+            </a>
+            <a class="btn" href="#download" data-i18n="cta.btnSecondary">选择其他平台与校验值</a>
+          </div>
+          <p class="cta-fine" data-i18n="cta.fine">
+            支持 Windows 10/11 (x64) · macOS 13+ (Apple Silicon / Intel) · Linux (AppImage / DEB) · Android 10+ (ARM64)
+          </p>
         </div>
       </section>
     </main>
 
+    <!-- ================================================================
+         11. 4-COLUMN FOOTER
+         ================================================================ -->
     <footer class="site-footer">
-      <div class="footer-inner">
-        <span>TermPulse · MIT 开源协议 · by pppolf</span>
-        <span class="footer-links">
-          <a href="https://github.com/pppolf/TermPulse" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <span aria-hidden="true">·</span>
-          <a href="https://github.com/pppolf/TermPulse/releases" target="_blank" rel="noopener noreferrer">历史版本</a>
-          <span aria-hidden="true">·</span>
-          <a href="https://github.com/pppolf/TermPulse/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
-        </span>
+      <div class="site-wrap">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a class="brand" href="#top">
+              <img class="brand-logo" src="./logo.png?v=1.3.1" alt="" width="24" height="24" />
+              <span>TermPulse</span>
+            </a>
+            <p data-i18n="footer.tagline">
+              开源跨平台 SSH 终端、实时服务器监控与高速 SFTP 工作台。
+            </p>
+          </div>
+
+          <div class="footer-cols">
+            <div class="footer-col">
+              <h4 data-i18n="footer.c1">产品</h4>
+              <ul>
+                <li><a href="#highlights" data-i18n="nav.highlights">特性</a></li>
+                <li><a href="#features" data-i18n="nav.features">对比</a></li>
+                <li><a href="#security" data-i18n="nav.security">安全与 AI</a></li>
+                <li><a href="#faq" data-i18n="nav.faq">常见问题</a></li>
+              </ul>
+            </div>
+
+            <div class="footer-col">
+              <h4 data-i18n="footer.c2">平台</h4>
+              <ul>
+                <li><a href="#download">Windows (EXE / MSI)</a></li>
+                <li><a href="#download">macOS (M1–M4 / Intel)</a></li>
+                <li><a href="#download">Linux (AppImage / DEB)</a></li>
+                <li><a href="#download">Android (ARM64 APK)</a></li>
+              </ul>
+            </div>
+
+            <div class="footer-col">
+              <h4 data-i18n="footer.c3">指南</h4>
+              <ul>
+                <li><a href="#macos-guide" data-i18n="footer.gMac">macOS 首次启动</a></li>
+                <li><a href="#guide" data-i18n="footer.gLinux">Linux 运行说明</a></li>
+                <li><a href="#guide" data-i18n="footer.gSha">SHA-256 校验</a></li>
+              </ul>
+            </div>
+
+            <div class="footer-col">
+              <h4 data-i18n="footer.c4">开源</h4>
+              <ul>
+                <li><a href="https://github.com/pppolf/TermPulse" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+                <li><a href="https://github.com/pppolf/TermPulse/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+                <li><a href="https://github.com/pppolf/TermPulse/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+                <li><a href="https://github.com/pppolf/TermPulse/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>TermPulse · MIT License · by pppolf</span>
+          <span>https://termpulse.yanghyy.com</span>
+        </div>
       </div>
     </footer>
+
+    <!-- Quick-Jump Command Palette Dialog (Ctrl+K) -->
+    <dialog class="cmd-dialog" id="palette-dialog" role="dialog" aria-modal="true" aria-label="快速跳转命令面板">
+      <div class="cmd-search-bar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          type="search"
+          id="palette-input"
+          placeholder="搜索下载包、功能演示、macOS 解锁或切换主题..."
+          autocomplete="off"
+        />
+        <kbd class="kbd-mini">Esc</kbd>
+      </div>
+      <div class="cmd-results" id="palette-results"></div>
+    </dialog>
 
     <script type="module" src="./app.js?v=1.3.1"></script>
   </body>
