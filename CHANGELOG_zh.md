@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-11
+
+全面安全加固版本：修复 SFTP 下载路径穿越风险，升级 v2 加密信封与 AAD 元数据认证，优化混合凭据库一致性，强化更新器防降级与 WebView CSP 隔离，增加 AI 接口公网明文 HTTP 拦截，并启用应用内双语更新日志自动匹配。
+
+### 安全加固
+- **SFTP 下载路径穿越防护（`crates/ssh-core/src/sftp/`、`src-tauri/src/commands/sftp.rs`、`src/utils/sftpPath.ts`、`FilePanel.vue`）**：在远端目录列表、递归目录下载（根目录 `canonicalize()` 边界校验 + 深度与条目数上限 + 拒绝本地符号链接写入）、默认下载路径净化以及前端批量/目录下载入口全面拦截 `.`、`..`、`/`、`\`、控制字符、盘符前缀与 Windows 保留设备名等危险文件名。
+- **v2 加密信封 AAD 认证与主密码增强（`crates/ssh-core/src/crypto/mod.rs`、`crates/ssh-core/src/secret/mod.rs`、`VaultUnlockModal.vue`）**：新写入的加密保险库与导出备份包升级为 `version: 2`，显式记录 Argon2id 参数（`32 MiB`、`t=3`、`p=1`）并校验安全上下界，将信封全部元数据绑定至 AES-256-GCM AAD 防篡改，同时完整向下兼容旧版 `version: 1` 保险库与备份包解密；新建/修改保险库主密码最短长度由 6 位提升至 10 位并新增实时强度条提示（不影响老用户正常解锁）。
+- **混合凭据库状态与防遮蔽修复（`crates/ssh-core/src/secret/mod.rs`、`SettingsModal.vue`）**：修复 `HybridSecretStore::status()` 无法准确上报 `"hybrid-keyring-vault"` 混合模式的问题并展示保险库条目计数；区分单条写入超限（如 Windows Credential Manager 保存 RSA-4096 私钥超限）与系统 Keyring 服务不可用，回退写入时清理主库同名旧值防止读取遮蔽。
+- **更新器防降级与 WebView CSP 收紧（`src-tauri/tauri.conf.json`、`src-tauri/tauri.ios.conf.json`）**：显式开启 `requireSignedVersion: true` 与 `allowDowngrades: false`，确保更新版本号与 Minisign 签名受信任注释密码学绑定；从桌面端与 Android 默认 CSP `connect-src` 中移除外部更新域名（iOS 回退配置独立保留在 `tauri.ios.conf.json`）。
+- **AI 接口公网明文 HTTP 拦截（`crates/ssh-core/src/ai/mod.rs`、`SettingsModal.vue`）**：公网 AI 接口强制使用 `https://` 并禁止 URL 内嵌凭据，同时继续放行本机回环与私网/局域网 `http://` 自建模型（如内网 Ollama / vLLM），并在设置页展示明文风险提示。
+
+### 更新体验与下载门户
+- **按客户端语言匹配双语更新日志（`UpdateModal.vue`、`src/utils/markdown.ts`、`CHANGELOG_zh.md`）**：应用内更新弹窗根据当前界面语言自动展示对应的简体中文或英文更新说明。
+- **门户安全元数据与验签指引（`site/.well-known/security.txt`、`site/index.html`、`site/app.js`）**：新增 RFC 9116 `security.txt`，并在下载页公开官方 Minisign 公钥指纹（`CA902DB7B4B54102`）与可一键复制的 SHA-256 / Minisign 校验命令。
+
 ## [1.3.2] - 2026-12-11
 
 新增 NVIDIA 与 AMD Linux 服务器/容器的实时 GPU 显卡监控，并为应用内更新弹窗支持安全的 Markdown 渲染。

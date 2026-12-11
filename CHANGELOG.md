@@ -4,6 +4,21 @@ All notable changes to **TermPulse** are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-11
+
+Comprehensive security hardening release addressing SFTP download path traversal, authenticated v2 vault envelopes, hybrid credential storage consistency, updater downgrade protection, WebView CSP tightening, AI endpoint transport checks, and bilingual localized release notes.
+
+### Security Hardening
+- **SFTP Download Path Traversal Protection (`crates/ssh-core/src/sftp/`, `src-tauri/src/commands/sftp.rs`, `src/utils/sftpPath.ts`, `FilePanel.vue`)**: Blocked unsafe remote filenames (`.`, `..`, `/`, `\`, control characters, drive prefixes, Windows reserved device names, and local symlinks) across directory listings, recursive folder downloads (with canonical root containment plus depth/entry bounds), default download path sanitization, and frontend batch/folder downloads.
+- **Authenticated v2 Encrypted Envelopes & Stronger Vault Passphrases (`crates/ssh-core/src/crypto/mod.rs`, `crates/ssh-core/src/secret/mod.rs`, `VaultUnlockModal.vue`)**: Upgraded newly written encrypted vaults and exported backup bundles to `version: 2` with explicit Argon2id parameters (`32 MiB`, `t=3`, `p=1`), parameter safety bounds, and full envelope metadata bound via AES-256-GCM AAD, while preserving full backward-compatible decryption for existing `version: 1` vaults and bundles. Raised minimum master passphrase length for newly created/updated vaults from 6 to 10 characters and added an inline passphrase strength indicator.
+- **Hybrid Keyring & Vault Consistency (`crates/ssh-core/src/secret/mod.rs`, `SettingsModal.vue`)**: Fixed `HybridSecretStore::status()` reporting of `"hybrid-keyring-vault"` mode and exposed unlocked vault entry counts. Distinguished single-entry write failures (such as oversized RSA-4096 keys hitting OS credential limits) from full keyring unavailability, clearing stale duplicates across stores so updated secrets are never shadowed.
+- **Updater Downgrade Protection & Tightened WebView CSP (`src-tauri/tauri.conf.json`, `src-tauri/tauri.ios.conf.json`)**: Explicitly enabled `requireSignedVersion: true` and `allowDowngrades: false` so desktop update versions are cryptographically bound to the Minisign signature's trusted comment. Removed external update origins from the desktop/Android WebView `connect-src` CSP (isolating the iOS fallback override in `tauri.ios.conf.json`).
+- **AI Endpoint Plaintext HTTP Guard (`crates/ssh-core/src/ai/mod.rs`, `SettingsModal.vue`)**: Enforced `https://` for public AI API endpoints and rejected embedded URL credentials while continuing to allow `http://` for localhost and private LAN/mesh deployments (with an inline LAN plaintext warning in Settings).
+
+### Updates & Download Portal
+- **Locale-Aware Bilingual Release Notes (`UpdateModal.vue`, `src/utils/markdown.ts`, `CHANGELOG_zh.md`)**: In-app update dialogs now automatically display Simplified Chinese release notes for `zh-CN` clients and English release notes for `en` clients.
+- **Portal Verification Metadata (`site/.well-known/security.txt`, `site/index.html`, `site/app.js`)**: Added RFC 9116 `security.txt` and published the official Minisign public key (`CA902DB7B4B54102`) alongside copyable SHA-256 and Minisign verification commands on the download portal.
+
 ## [1.3.2] - 2026-12-11
 
 Live GPU monitoring for NVIDIA and AMD Linux servers/containers, plus safe Markdown rendering for in-app update release notes.
