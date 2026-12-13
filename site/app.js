@@ -8,6 +8,7 @@ const GITHUB_STATS_TTL_MS = 5 * 60 * 1000;
 const GITHUB_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
 const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
 const GITHUB_ACTIONS_PAGE = `https://github.com/${GITHUB_REPO}/actions`;
+const MEDIA_REV = "20261214v2";
 
 const CHAPTERS = ["terminal", "telemetry", "completion", "sftp", "forwards", "mobile"];
 const PROMO_CHAPTER_TIMES = {
@@ -56,15 +57,16 @@ const I18N = {
     "hero.lead":
       "基于 Rust 原生驱动的桌面与移动端 SSH 工作台。多窗格分屏、Agent-TUI 智能补全、实时服务器脉搏与双通道 SFTP，全部装进一个流畅克制的窗口里。",
     "hero.ctaPrimary": "下载 TermPulse",
-    "hero.ctaVideo": "观看 65 秒完整宣传片",
     "hero.ctaSecondary": "全部平台与校验值",
     "hero.metaDate": "官方云端直链 · 内置签名自动更新",
     "hero.metaReleases": "查看发布记录 →",
     "hero.metaSpecs": "Windows 10/11 · macOS (Apple Silicon & Intel) · Linux · Android · 开源 MIT",
-    "stage.playing": "自动演示中，点击下方标签随时切换",
-    "stage.paused": "演示已暂停，可直接点击切换各功能视图",
-    "stage.pause": "暂停演示",
-    "stage.play": "播放演示",
+    "stage.playing": "65 秒全功能实机巡礼播放中，点击下方标签随时跳转",
+    "stage.paused": "实机演示已暂停，点击播放或选择章节跳转",
+    "stage.pause": "暂停",
+    "stage.play": "播放",
+    "stage.unmute": "开启配乐",
+    "stage.mute": "静音",
     "stage.fullscreen": "全屏预览",
     "stage.exitFs": "退出全屏 Esc",
     "stage.chTerminal": "分屏终端",
@@ -332,15 +334,16 @@ const I18N = {
     "hero.lead":
       "A native desktop and mobile SSH workbench powered by Rust. Split panes, Agent-TUI completion, live server telemetry, and dual-channel SFTP — all inside one clean window.",
     "hero.ctaPrimary": "Download TermPulse",
-    "hero.ctaVideo": "Watch 65s Full Film",
     "hero.ctaSecondary": "All Platforms & Checksums",
     "hero.metaDate": "Direct cloud mirror · Signed in-app auto-updates",
     "hero.metaReleases": "Release notes →",
     "hero.metaSpecs": "Windows 10/11 · macOS (Apple Silicon & Intel) · Linux · Android · Open Source MIT",
-    "stage.playing": "Auto-preview running · click any tab to explore",
-    "stage.paused": "Preview paused · click tabs to switch views",
+    "stage.playing": "65s full-feature product film playing · click any chapter to jump",
+    "stage.paused": "Product film paused · click Play or pick a chapter",
     "stage.pause": "Pause",
     "stage.play": "Play",
+    "stage.unmute": "Unmute",
+    "stage.mute": "Mute",
     "stage.fullscreen": "Fullscreen",
     "stage.exitFs": "Exit Esc",
     "stage.chTerminal": "Split Terminal",
@@ -768,7 +771,7 @@ function applyLanguage(lang) {
   renderTuiSandbox(activeTuiSample);
   renderAiPreset(activeAiPreset);
   updateTourStatusText();
-  syncPromoVideoLocale();
+  syncHeroStageVideo();
   if (lastReleaseData) applyReleaseData(lastReleaseData);
 }
 
@@ -901,98 +904,157 @@ function setupMenusAndTheme() {
 }
 
 /* ==========================================================================
-   Interactive Hero Stage (6 Real-UI Autoplaying Chapter Videos + Fullscreen)
+   Interactive Hero Stage (65s Full-Feature Autoplaying Film + 6 Chapters)
    ========================================================================== */
 let activeChapter = "terminal";
-let activeHeroClipKey = null;
+let activeHeroLocale = null;
 let tourPlaying = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let tourManualPause = false;
+
+function getHeroChapterMap() {
+  const loc = currentLang === "en" ? "en" : "zh";
+  return PROMO_CHAPTER_TIMES[loc] || PROMO_CHAPTER_TIMES.zh;
+}
+
+function updateHeroChapterPills(chapter) {
+  activeChapter = chapter;
+  for (const btn of document.querySelectorAll("[data-chapter]")) {
+    btn.setAttribute("aria-selected", String(btn.dataset.chapter === chapter));
+  }
+}
 
 function updateTourStatusText() {
+  const video = document.getElementById("hero-stage-video");
   const dot = document.getElementById("tour-dot");
   const text = document.getElementById("tour-status-text");
   const toggleBtn = document.getElementById("tour-toggle-btn");
-  if (dot) dot.classList.toggle("is-playing", tourPlaying);
-  if (text) text.textContent = tourPlaying ? t("stage.playing") : t("stage.paused");
-  if (toggleBtn) toggleBtn.textContent = tourPlaying ? t("stage.pause") : t("stage.play");
+  const muteBtn = document.getElementById("tour-mute-btn");
+  const isPlaying = video ? !video.paused && !video.ended : tourPlaying;
+  if (dot) dot.classList.toggle("is-playing", isPlaying);
+  if (text) text.textContent = isPlaying ? t("stage.playing") : t("stage.paused");
+  if (toggleBtn) toggleBtn.textContent = isPlaying ? t("stage.pause") : t("stage.play");
+  if (muteBtn && video) muteBtn.textContent = video.muted ? t("stage.unmute") : t("stage.mute");
 }
 
-function syncHeroStageVideo(forceReload = false) {
+function syncHeroStageVideo() {
   const video = document.getElementById("hero-stage-video");
   const source = document.getElementById("hero-stage-video-src");
   if (!video || !source) return;
 
   const loc = currentLang === "en" ? "en" : "zh";
-  const clipUrl = `./media/clips/${loc}/${activeChapter}.mp4`;
-  const posterUrl = `./media/promo-poster-${loc}.jpg`;
-  const key = `${loc}:${activeChapter}`;
+  const mp4Url = `./media/promo-${loc}.mp4?v=${MEDIA_REV}`;
+  const posterUrl = `./media/promo-poster-${loc}.jpg?v=${MEDIA_REV}`;
 
-  video.loop = !tourPlaying;
+  if (activeHeroLocale === loc) {
+    updateTourStatusText();
+    return;
+  }
+
+  const wasPlaying = !video.paused && !video.ended;
+  const resumeTime = activeHeroLocale ? video.currentTime : 0;
+  activeHeroLocale = loc;
+
   video.poster = posterUrl;
+  source.setAttribute("src", mp4Url);
+  video.load();
 
-  if (forceReload || activeHeroClipKey !== key) {
-    activeHeroClipKey = key;
-    source.setAttribute("src", clipUrl);
-    video.load();
-  }
+  const shouldAutoPlay =
+    resumeTime > 0
+      ? wasPlaying
+      : tourPlaying && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  if (!tourManualPause && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (resumeTime > 0) {
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        try {
+          video.currentTime = Math.min(resumeTime, video.duration || resumeTime);
+        } catch {}
+        if (shouldAutoPlay) void video.play().catch(() => {});
+      },
+      { once: true },
+    );
+  } else if (shouldAutoPlay) {
     void video.play().catch(() => {});
-  } else {
-    video.pause();
   }
+  updateTourStatusText();
 }
 
-function setActiveChapter(chapter, opts = {}) {
+function setActiveChapter(chapter) {
   if (!CHAPTERS.includes(chapter)) return;
-  activeChapter = chapter;
-  for (const btn of document.querySelectorAll("[data-chapter]")) {
-    btn.setAttribute("aria-selected", String(btn.dataset.chapter === chapter));
+  updateHeroChapterPills(chapter);
+  const video = document.getElementById("hero-stage-video");
+  if (!video) return;
+
+  const map = getHeroChapterMap();
+  const sec = map[chapter]?.sec ?? 0;
+  const jumpAndPlay = () => {
+    try {
+      video.currentTime = sec;
+    } catch {}
+    tourPlaying = true;
+    void video.play().catch(() => {});
+  };
+  if (video.readyState >= 1) {
+    jumpAndPlay();
+  } else {
+    video.addEventListener("loadedmetadata", jumpAndPlay, { once: true });
+    video.load();
   }
-  if (opts.playSingleLoop) {
-    tourPlaying = false;
-    tourManualPause = false;
-    updateTourStatusText();
-  }
-  syncHeroStageVideo();
 }
 
 function pauseTour() {
   tourPlaying = false;
-  tourManualPause = false;
+  const video = document.getElementById("hero-stage-video");
+  if (video) video.pause();
   updateTourStatusText();
-  syncHeroStageVideo();
 }
 
 function setupHeroStage() {
   const video = document.getElementById("hero-stage-video");
 
   if (video) {
-    video.addEventListener("ended", () => {
-      if (!tourPlaying || tourManualPause) return;
-      const idx = CHAPTERS.indexOf(activeChapter);
-      setActiveChapter(CHAPTERS[(idx + 1) % CHAPTERS.length]);
+    video.addEventListener("play", updateTourStatusText);
+    video.addEventListener("pause", updateTourStatusText);
+    video.addEventListener("volumechange", updateTourStatusText);
+    video.addEventListener("timeupdate", () => {
+      const now = video.currentTime;
+      const map = getHeroChapterMap();
+      let current = CHAPTERS[0];
+      for (const ch of CHAPTERS) {
+        if (now + 0.25 >= (map[ch]?.sec ?? 0)) current = ch;
+      }
+      if (current !== activeChapter) updateHeroChapterPills(current);
     });
   }
 
   for (const btn of document.querySelectorAll("[data-chapter]")) {
     btn.addEventListener("click", () => {
-      setActiveChapter(btn.dataset.chapter, { playSingleLoop: true });
+      setActiveChapter(btn.dataset.chapter);
     });
   }
 
   const toggleBtn = document.getElementById("tour-toggle-btn");
-  if (toggleBtn) {
+  if (toggleBtn && video) {
     toggleBtn.addEventListener("click", () => {
-      if (tourPlaying) {
-        tourPlaying = false;
-        tourManualPause = true;
-      } else {
+      if (video.paused || video.ended) {
         tourPlaying = true;
-        tourManualPause = false;
+        void video.play().catch(() => {});
+      } else {
+        tourPlaying = false;
+        video.pause();
       }
       updateTourStatusText();
-      syncHeroStageVideo();
+    });
+  }
+
+  const muteBtn = document.getElementById("tour-mute-btn");
+  if (muteBtn && video) {
+    muteBtn.addEventListener("click", () => {
+      video.muted = !video.muted;
+      if (!video.muted && video.paused) {
+        void video.play().catch(() => {});
+      }
+      updateTourStatusText();
     });
   }
 
@@ -1000,7 +1062,7 @@ function setupHeroStage() {
   for (const jumpBtn of document.querySelectorAll("[data-jump-chapter]")) {
     jumpBtn.addEventListener("click", () => {
       const targetChapter = jumpBtn.dataset.jumpChapter;
-      if (targetChapter) setActiveChapter(targetChapter, { playSingleLoop: true });
+      if (targetChapter) setActiveChapter(targetChapter);
       document.getElementById("demo-stage-anchor")?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   }
@@ -1024,8 +1086,7 @@ function setupHeroStage() {
     }
   });
 
-  updateTourStatusText();
-  syncHeroStageVideo(true);
+  syncHeroStageVideo();
 }
 
 /* ==========================================================================
@@ -1240,7 +1301,6 @@ function setupCommandPalette() {
   function getCommands() {
     const isZh = currentLang === "zh-CN";
     return [
-      { label: isZh ? "观看 65 秒全功能配乐宣传片（6 大模块）" : "Watch 65s Full Product Film (All 6 Modules)", cat: isZh ? "视频" : "Video", action: () => scrollToId("video-tour") },
       { label: isZh ? "下载 Windows / macOS / Linux / Android 安装包" : "Download for Windows / macOS / Linux / Android", cat: isZh ? "下载" : "Download", action: () => scrollToId("download") },
       { label: isZh ? "macOS 首次启动 3 步解锁（xattr -cr）" : "macOS First-Launch Unlock (xattr -cr)", cat: isZh ? "指南" : "Guide", action: () => scrollToId("macos-guide") },
       { label: isZh ? "查看演示：分屏终端与 tmux 恢复" : "Preview: Split Terminal & tmux", cat: isZh ? "演示" : "Preview", action: () => jumpDemo("terminal") },
@@ -1720,117 +1780,9 @@ function setupCopyButtons() {
 }
 
 /* ==========================================================================
-   30-Second Promo Video Showcase (Locale Sync + Chapter Jump Controls)
-   ========================================================================== */
-let currentPromoLocale = null;
-
-function syncPromoVideoLocale() {
-  const video = document.getElementById("promo-video");
-  const source = document.getElementById("promo-video-src");
-  const playBtn = document.getElementById("promo-video-play");
-  const directLink = document.getElementById("promo-video-direct");
-
-  const targetLocale = currentLang === "en" ? "en" : "zh";
-  const mp4Url = `./media/promo-${targetLocale}.mp4`;
-  const posterUrl = `./media/promo-poster-${targetLocale}.jpg`;
-  const chapterMap = PROMO_CHAPTER_TIMES[targetLocale] || PROMO_CHAPTER_TIMES.zh;
-
-  // Keep Hero Stage chapter video matched to current locale
-  syncHeroStageVideo();
-
-  // Keep Full Film chapter seek timestamps matched to ZH/EN exact cuts
-  for (const btn of document.querySelectorAll("[data-video-chapter]")) {
-    const ch = btn.dataset.videoChapter;
-    const info = ch && chapterMap[ch];
-    if (!info) continue;
-    btn.dataset.videoSeek = String(info.sec);
-    const timeEl = btn.querySelector(".video-ch-time");
-    if (timeEl) timeEl.textContent = info.label;
-  }
-
-  if (!video || !source) return;
-  if (playBtn) playBtn.setAttribute("aria-label", t("video.playAria"));
-  if (directLink) directLink.setAttribute("href", mp4Url);
-
-  if (currentPromoLocale === targetLocale) return;
-
-  const wasPlaying = !video.paused && !video.ended;
-  const resumeTime = currentPromoLocale ? video.currentTime : 0;
-  currentPromoLocale = targetLocale;
-
-  video.poster = posterUrl;
-  source.setAttribute("src", mp4Url);
-  video.load();
-
-  if (resumeTime > 0) {
-    const restore = () => {
-      try {
-        video.currentTime = Math.min(resumeTime, video.duration || resumeTime);
-      } catch {}
-      if (wasPlaying) void video.play().catch(() => {});
-    };
-    video.addEventListener("loadedmetadata", restore, { once: true });
-  }
-}
-
-function setupPromoVideo() {
-  const shell = document.getElementById("promo-video-shell");
-  const video = document.getElementById("promo-video");
-  const playBtn = document.getElementById("promo-video-play");
-  const chapterBtns = Array.from(document.querySelectorAll("[data-video-seek]"));
-  if (!shell || !video) return;
-
-  const setActiveChapterBtn = (activeBtn) => {
-    for (const btn of chapterBtns) {
-      btn.classList.toggle("is-active", btn === activeBtn);
-    }
-  };
-
-  if (playBtn) {
-    playBtn.addEventListener("click", () => {
-      void video.play().catch(() => {});
-    });
-  }
-
-  video.addEventListener("play", () => shell.classList.add("is-playing"));
-  video.addEventListener("pause", () => shell.classList.remove("is-playing"));
-  video.addEventListener("ended", () => shell.classList.remove("is-playing"));
-
-  video.addEventListener("timeupdate", () => {
-    if (!chapterBtns.length) return;
-    const now = video.currentTime;
-    let current = chapterBtns[0];
-    for (const btn of chapterBtns) {
-      if (now + 0.25 >= Number(btn.dataset.videoSeek || 0)) current = btn;
-    }
-    setActiveChapterBtn(current);
-  });
-
-  for (const btn of chapterBtns) {
-    btn.addEventListener("click", () => {
-      const sec = Number(btn.dataset.videoSeek || 0);
-      setActiveChapterBtn(btn);
-      const jumpAndPlay = () => {
-        try {
-          video.currentTime = sec;
-        } catch {}
-        void video.play().catch(() => {});
-      };
-      if (video.readyState >= 1) {
-        jumpAndPlay();
-      } else {
-        video.addEventListener("loadedmetadata", jumpAndPlay, { once: true });
-        video.load();
-      }
-    });
-  }
-}
-
-/* ==========================================================================
    Bootstrap
    ========================================================================== */
 setupMenusAndTheme();
-setupPromoVideo();
 applyLanguage(currentLang);
 setupHeroStage();
 setupLiveSparklines();

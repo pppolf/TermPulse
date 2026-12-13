@@ -219,12 +219,6 @@
                 </svg>
                 <span id="hero-primary-label" data-i18n="hero.ctaPrimary">下载 TermPulse</span>
               </a>
-              <a class="btn" href="#video-tour">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <polygon points="6 4 20 12 6 20 6 4" />
-                </svg>
-                <span data-i18n="hero.ctaVideo">观看 65 秒完整宣传片</span>
-              </a>
               <a class="btn" href="#download" data-i18n="hero.ctaSecondary">全部平台与校验值</a>
             </div>
 
@@ -269,11 +263,13 @@
                 id="hero-stage-video"
                 autoplay
                 muted
+                loop
+                controls
                 playsinline
                 preload="auto"
-                poster="./media/promo-poster-zh.jpg"
+                poster="./media/promo-poster-zh.jpg?v=20261214v2"
               >
-                <source id="hero-stage-video-src" src="./media/clips/zh/terminal.mp4" type="video/mp4" />
+                <source id="hero-stage-video-src" src="./media/promo-zh.mp4?v=20261214v2" type="video/mp4" />
               </video>
             </div>
           </div>
@@ -282,8 +278,9 @@
           <div class="stage-controls">
             <div class="stage-status-pill">
               <span class="status-pulse-dot is-playing" id="tour-dot"></span>
-              <span id="tour-status-text" data-i18n="stage.playing">自动演示中，点击下方标签随时切换</span>
-              <button type="button" class="stage-mini-btn" id="tour-toggle-btn" data-i18n="stage.pause">暂停演示</button>
+              <span id="tour-status-text" data-i18n="stage.playing">65 秒全功能实机巡礼播放中，点击下方标签随时跳转</span>
+              <button type="button" class="stage-mini-btn" id="tour-toggle-btn" data-i18n="stage.pause">暂停</button>
+              <button type="button" class="stage-mini-btn" id="tour-mute-btn" data-i18n="stage.unmute">开启配乐</button>
             </div>
 
             <div class="chapter-bar">
@@ -331,87 +328,6 @@
             <span class="stat-label" data-i18n="stats.p4Label">明文凭据落盘</span>
             <strong class="stat-value">0</strong>
             <span class="stat-caption" data-i18n="stats.p4Cap">系统密钥链 + Argon2id 加密保险库</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- ================================================================
-           2.5. 65-SECOND FULL PRODUCT FILM SHOWCASE (WITH AMBIENT AUDIO)
-           ================================================================ -->
-      <section class="section site-wrap video-section" id="video-tour" aria-labelledby="video-title">
-        <div class="section-head" data-rise>
-          <h2 id="video-title" data-i18n="video.title">65 秒全功能实机巡礼：鼠标跟随、聚焦与配乐演示</h2>
-          <p data-i18n="video.sub">
-            完整串联 TermPulse 六大核心模块——分屏终端与 tmux 恢复、NVIDIA RTX GPU 与 Docker 监控、四源补全与 AI 护栏、双通道 SFTP 与 CodeMirror 6、-L/-R/-D 端口转发与零明文密钥库、以及原生 Android ARM64 客户端。
-          </p>
-        </div>
-
-        <div class="video-showcase-card" data-rise>
-          <div class="video-frame-shell" id="promo-video-shell">
-            <video
-              id="promo-video"
-              controls
-              playsinline
-              preload="metadata"
-              poster="./media/promo-poster-zh.jpg"
-            >
-              <source id="promo-video-src" src="./media/promo-zh.mp4" type="video/mp4" />
-            </video>
-
-            <button
-              type="button"
-              class="video-play-overlay"
-              id="promo-video-play"
-              aria-label="播放 65 秒全功能宣传片"
-            >
-              <span class="video-play-ring" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-                  <polygon points="7 4 20 12 7 20 7 4" />
-                </svg>
-              </span>
-              <span class="video-play-badge" data-i18n="video.playLabel">播放 65s 全功能配乐宣传片</span>
-            </button>
-          </div>
-
-          <div class="video-chapters" role="group" aria-label="宣传片章节跳转">
-            <button type="button" class="video-chapter-btn is-active" data-video-chapter="terminal" data-video-seek="1.9">
-              <span class="video-ch-time">0:02</span>
-              <span data-i18n="video.ch1">分屏 · tmux · Ctrl+K</span>
-            </button>
-            <button type="button" class="video-chapter-btn" data-video-chapter="telemetry" data-video-seek="11.2">
-              <span class="video-ch-time">0:11</span>
-              <span data-i18n="video.ch2">GPU 与 Docker 监控</span>
-            </button>
-            <button type="button" class="video-chapter-btn" data-video-chapter="completion" data-video-seek="19.8">
-              <span class="video-ch-time">0:20</span>
-              <span data-i18n="video.ch3">四源补全与 AI 护栏</span>
-            </button>
-            <button type="button" class="video-chapter-btn" data-video-chapter="sftp" data-video-seek="33.6">
-              <span class="video-ch-time">0:34</span>
-              <span data-i18n="video.ch4">SFTP 与 CodeMirror 6</span>
-            </button>
-            <button type="button" class="video-chapter-btn" data-video-chapter="forwards" data-video-seek="44.7">
-              <span class="video-ch-time">0:45</span>
-              <span data-i18n="video.ch5">端口转发与零明文安全</span>
-            </button>
-            <button type="button" class="video-chapter-btn" data-video-chapter="mobile" data-video-seek="54.6">
-              <span class="video-ch-time">0:55</span>
-              <span data-i18n="video.ch6">Android ARM64 客户端</span>
-            </button>
-          </div>
-
-          <div class="video-footer-note">
-            <span data-i18n="video.specNote">1280×720 · 30fps H.264 + AAC 配乐音效 · 自动随页面语言切换中英文实机版本</span>
-            <a
-              id="promo-video-direct"
-              class="video-direct-link"
-              href="./media/promo-zh.mp4"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-i18n="video.directLink"
-            >
-              下载 / 独立窗口打开 MP4 →
-            </a>
           </div>
         </div>
       </section>

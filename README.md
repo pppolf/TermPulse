@@ -17,11 +17,11 @@
 
 <br />
 
-<a href="https://termpulse.yanghyy.com/#video-tour">
+<a href="https://termpulse.yanghyy.com/#demo-stage-anchor">
   <img src="docs/media/en/hero-promo.webp" alt="TermPulse — Autoplaying 6-Module Product Film: Split-Pane SSH, Live RTX GPU & Docker Telemetry, Agent-TUI & AI Guard, Dual-Channel SFTP, Port Forwards & Android Mobile" width="100%" />
 </a>
 
-<sub>▶ Autoplaying highlight reel · <a href="https://termpulse.yanghyy.com/#video-tour">Watch full 65s HD film with sound & interactive chapters</a> · <a href="https://termpulse.yanghyy.com/media/promo-en.mp4">Direct MP4 (1280×720)</a></sub>
+<sub>▶ Autoplaying highlight reel · <a href="https://termpulse.yanghyy.com/#demo-stage-anchor">Watch full 65s HD film with sound & interactive chapters</a> · <a href="https://termpulse.yanghyy.com/media/promo-en.mp4">Direct MP4 (1280×720)</a></sub>
 
 </div>
 
@@ -45,7 +45,7 @@ Managing remote servers daily often means juggling heavy Electron terminals, pay
 
 ## Interactive Demos & Full Feature Walkthrough
 
-> All previews below are captured directly from the real TermPulse desktop & mobile UI in 24-bit Animated WebP and **autoplay automatically** on GitHub. For the complete **65-second HD film with soundtrack & interactive chapters**, watch on **[termpulse.yanghyy.com/#video-tour](https://termpulse.yanghyy.com/#video-tour)** ([Direct MP4](https://termpulse.yanghyy.com/media/promo-en.mp4)).
+> All previews below are captured directly from the real TermPulse desktop & mobile UI in 24-bit Animated WebP and **autoplay automatically** on GitHub. For the complete **65-second HD film with soundtrack & interactive chapters**, watch on **[termpulse.yanghyy.com/#video-tour](https://termpulse.yanghyy.com/#demo-stage-anchor)** ([Direct MP4](https://termpulse.yanghyy.com/media/promo-en.mp4)).
 
 ### 1. Split-Pane Terminal, `tmux` Recovery, `Ctrl+K` Palette & Live GPU / Docker Telemetry
 Up to 8 panes multiplexed over a single SSH connection with automatic remote `tmux` detection, vim-safe Broadcast Input, global `Ctrl+K` fuzzy jump, and agentless live CPU / NVIDIA RTX GPU / Memory / Network sparklines plus 1-click Docker container & `systemd` service log inspection:

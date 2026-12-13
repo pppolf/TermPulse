@@ -74,21 +74,29 @@ jobs:
           PY
 
           # Stamp static asset query revisions so Cloudflare/browser caches update immediately
-          python3 - "${STAGE_DIR}/index.html" "${SHORT_REV}" <<'PY'
+          python3 - "${STAGE_DIR}/index.html" "${STAGE_DIR}/app.js" "${SHORT_REV}" <<'PY'
           import re, sys
 
-          path, rev = sys.argv[1], sys.argv[2]
-          with open(path, "r", encoding="utf-8") as f:
+          html_path, js_path, rev = sys.argv[1], sys.argv[2], sys.argv[3]
+          with open(html_path, "r", encoding="utf-8") as f:
               html = f.read()
 
           html = re.sub(
-              r'(\./(?:styles\.css|app\.js|favicon\.svg|favicon\.png|apple-touch-icon\.png|logo\.png))(?:\?v=[^"\']*)?',
+              r'(\./(?:styles\.css|app\.js|favicon\.svg|favicon\.png|apple-touch-icon\.png|logo\.png|media/promo-(?:zh|en)\.mp4|media/promo-poster-(?:zh|en)\.jpg))(?:\?v=[^"\']*)?',
               rf'\1?v={rev}',
               html,
           )
 
-          with open(path, "w", encoding="utf-8") as f:
+          with open(html_path, "w", encoding="utf-8") as f:
               f.write(html)
+
+          with open(js_path, "r", encoding="utf-8") as f:
+              js = f.read()
+
+          js = re.sub(r'const MEDIA_REV = "[^"]*";', f'const MEDIA_REV = "{rev}";', js)
+
+          with open(js_path, "w", encoding="utf-8") as f:
+              f.write(js)
           PY
 
           mkdir -p ~/.ssh

@@ -17,11 +17,11 @@
 
 <br />
 
-<a href="https://termpulse.yanghyy.com/#video-tour">
+<a href="https://termpulse.yanghyy.com/#demo-stage-anchor">
   <img src="docs/media/zh/hero-promo.webp" alt="TermPulse — 自动播放六大核心模块实机宣传片：分屏终端、RTX GPU 与 Docker 监控、Agent-TUI 与 AI 护栏、双通道 SFTP、端口转发与 Android 移动端" width="100%" />
 </a>
 
-<sub>▶ 首页自动循环播放 · <a href="https://termpulse.yanghyy.com/#video-tour">前往官网观看 65 秒完整配乐高清版（支持 6 章节跳转）</a> · <a href="https://termpulse.yanghyy.com/media/promo-zh.mp4">直接打开 MP4（1280×720）</a></sub>
+<sub>▶ 首页自动循环播放 · <a href="https://termpulse.yanghyy.com/#demo-stage-anchor">前往官网观看 65 秒完整配乐高清版（支持 6 章节跳转）</a> · <a href="https://termpulse.yanghyy.com/media/promo-zh.mp4">直接打开 MP4（1280×720）</a></sub>
 
 </div>
 
@@ -45,7 +45,7 @@
 
 ## 实机演示与全功能巡礼
 
-> 以下演示均直接由 TermPulse 真实桌面端与移动端 UI 录制，采用 24-bit 真彩动态 WebP 在 GitHub 页内**自动循环播放**。完整 **65 秒配乐高清版与 6 章节交互跳转**请前往 **[termpulse.yanghyy.com/#video-tour](https://termpulse.yanghyy.com/#video-tour)**（[直链 MP4](https://termpulse.yanghyy.com/media/promo-zh.mp4)）。
+> 以下演示均直接由 TermPulse 真实桌面端与移动端 UI 录制，采用 24-bit 真彩动态 WebP 在 GitHub 页内**自动循环播放**。完整 **65 秒配乐高清版与 6 章节交互跳转**请前往 **[termpulse.yanghyy.com/#video-tour](https://termpulse.yanghyy.com/#demo-stage-anchor)**（[直链 MP4](https://termpulse.yanghyy.com/media/promo-zh.mp4)）。
 
 ### 1. 多窗格分屏、`tmux` 恢复、`Ctrl+K` 全局跳转与 GPU / Docker 实时监控
 单条 SSH 连接最高 8 窗格复用，连接自动检测远端 `tmux` 会话、支持安全广播输入与 `Ctrl+K` 模糊直达；免装远端 Agent 实时流动展示 CPU / NVIDIA RTX 4090 GPU / 内存 / 网络趋势图，并支持一键将 Docker 容器与 `systemd` 服务日志安全填入命令栏：
