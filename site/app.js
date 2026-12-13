@@ -9,7 +9,25 @@ const GITHUB_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
 const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
 const GITHUB_ACTIONS_PAGE = `https://github.com/${GITHUB_REPO}/actions`;
 
-const CHAPTERS = ["terminal", "completion", "telemetry", "sftp", "forwards", "mobile"];
+const CHAPTERS = ["terminal", "telemetry", "completion", "sftp", "forwards", "mobile"];
+const PROMO_CHAPTER_TIMES = {
+  zh: {
+    terminal: { sec: 1.9, label: "0:02" },
+    telemetry: { sec: 11.2, label: "0:11" },
+    completion: { sec: 19.8, label: "0:20" },
+    sftp: { sec: 33.6, label: "0:34" },
+    forwards: { sec: 44.7, label: "0:45" },
+    mobile: { sec: 54.6, label: "0:55" },
+  },
+  en: {
+    terminal: { sec: 1.9, label: "0:02" },
+    telemetry: { sec: 11.2, label: "0:11" },
+    completion: { sec: 19.8, label: "0:20" },
+    sftp: { sec: 35.0, label: "0:35" },
+    forwards: { sec: 46.1, label: "0:46" },
+    mobile: { sec: 56.0, label: "0:56" },
+  },
+};
 const PALETTE_LABELS = {
   slate: "Slate",
   dracula: "Dracula",
@@ -38,7 +56,7 @@ const I18N = {
     "hero.lead":
       "基于 Rust 原生驱动的桌面与移动端 SSH 工作台。多窗格分屏、Agent-TUI 智能补全、实时服务器脉搏与双通道 SFTP，全部装进一个流畅克制的窗口里。",
     "hero.ctaPrimary": "下载 TermPulse",
-    "hero.ctaVideo": "观看 30 秒宣传片",
+    "hero.ctaVideo": "观看 65 秒完整宣传片",
     "hero.ctaSecondary": "全部平台与校验值",
     "hero.metaDate": "官方云端直链 · 内置签名自动更新",
     "hero.metaReleases": "查看发布记录 →",
@@ -50,10 +68,10 @@ const I18N = {
     "stage.fullscreen": "全屏预览",
     "stage.exitFs": "退出全屏 Esc",
     "stage.chTerminal": "分屏终端",
-    "stage.chCompletion": "智能补全",
+    "stage.chCompletion": "补全与 AI",
     "stage.chTelemetry": "实时监控",
     "stage.chSftp": "双通道 SFTP",
-    "stage.chForwards": "端口转发",
+    "stage.chForwards": "转发与安全",
     "stage.chMobile": "Android 移动版",
     "mock.hosts": "主机工作区",
     "mock.tmuxText": "检测到远端 tmux 会话：deploy-watch（2 窗口，已分离）",
@@ -99,17 +117,18 @@ const I18N = {
     "stats.p3Cap": "CodeMirror 6 远程编辑器模式",
     "stats.p4Label": "明文凭据落盘",
     "stats.p4Cap": "系统密钥链 + Argon2id 加密保险库",
-    "video.title": "30 秒实机巡礼：鼠标跟随、聚焦与核心工作流",
+    "video.title": "65 秒全功能实机巡礼：鼠标跟随、聚焦与配乐演示",
     "video.sub":
-      "直接由真实桌面端渲染录制——完整展示分屏终端、NVIDIA GPU 实时脉搏、Agent-TUI 补全、AI 安全草稿、SFTP 远程编辑与明暗主题瞬切。",
-    "video.playLabel": "播放 30s 实机宣传片",
-    "video.playAria": "播放 30 秒实机宣传片",
-    "video.ch1": "分屏终端与会话连接",
-    "video.ch2": "CPU / GPU 实时监控",
-    "video.ch3": "Agent-TUI 与 AI 护栏",
+      "完整串联 TermPulse 六大核心模块——分屏终端与 tmux 恢复、NVIDIA RTX GPU 与 Docker 监控、四源补全与 AI 护栏、双通道 SFTP 与 CodeMirror 6、-L/-R/-D 端口转发与零明文密钥库、以及原生 Android ARM64 客户端。",
+    "video.playLabel": "播放 65s 全功能配乐宣传片",
+    "video.playAria": "播放 65 秒全功能宣传片",
+    "video.ch1": "分屏 · tmux · Ctrl+K",
+    "video.ch2": "GPU 与 Docker 监控",
+    "video.ch3": "四源补全与 AI 护栏",
     "video.ch4": "SFTP 与 CodeMirror 6",
-    "video.ch5": "明暗主题实时瞬切",
-    "video.specNote": "1280×720 · 30fps H.264 · 自动随页面语言切换中英文实机版本",
+    "video.ch5": "端口转发与零明文安全",
+    "video.ch6": "Android ARM64 客户端",
+    "video.specNote": "1280×720 · 30fps H.264 + AAC 配乐音效 · 自动随页面语言切换中英文实机版本",
     "video.directLink": "下载 / 独立窗口打开 MP4 →",
     "intro.lead": "为高频服务器运维而生的 SSH 工作台。",
     "intro.body":
@@ -121,7 +140,7 @@ const I18N = {
       "经由独立 SSH exec 通道轻量采样（4s 超时、面板隐藏自动暂停），CPU、内存与网络吞吐曲线在侧边栏平滑流动，绝不干扰交互 PTY。",
     "highlights.c2Title": "5 套终端配色，明暗即时同步",
     "highlights.c2Desc":
-      "支持深色 / 浅色 / 跟随系统外观与中英文无损切换。点击下方色盘，上方演示窗口将同步变换配色。",
+      "支持深色 / 浅色 / 跟随系统外观与中英文无损切换。点击下方色盘即可实时预览每套终端配色效果。",
     "highlights.c3Title": "键盘优先，效率触手可及",
     "highlights.c3Desc":
       "递归二叉树最多 8 窗格分屏、几何方向焦点切换、全局命令面板与安全广播输入，不抢占 Shell 原生 Ctrl+W。",
@@ -313,7 +332,7 @@ const I18N = {
     "hero.lead":
       "A native desktop and mobile SSH workbench powered by Rust. Split panes, Agent-TUI completion, live server telemetry, and dual-channel SFTP — all inside one clean window.",
     "hero.ctaPrimary": "Download TermPulse",
-    "hero.ctaVideo": "Watch 30s Film",
+    "hero.ctaVideo": "Watch 65s Full Film",
     "hero.ctaSecondary": "All Platforms & Checksums",
     "hero.metaDate": "Direct cloud mirror · Signed in-app auto-updates",
     "hero.metaReleases": "Release notes →",
@@ -325,10 +344,10 @@ const I18N = {
     "stage.fullscreen": "Fullscreen",
     "stage.exitFs": "Exit Esc",
     "stage.chTerminal": "Split Terminal",
-    "stage.chCompletion": "Agent-TUI",
-    "stage.chTelemetry": "Live Telemetry",
+    "stage.chCompletion": "TUI & AI",
+    "stage.chTelemetry": "GPU & Docker",
     "stage.chSftp": "SFTP & Editor",
-    "stage.chForwards": "Port Forwards",
+    "stage.chForwards": "Forwards & Vault",
     "stage.chMobile": "Android App",
     "mock.hosts": "Workspaces",
     "mock.tmuxText": "Remote tmux session detected: deploy-watch (2 windows, detached)",
@@ -374,17 +393,18 @@ const I18N = {
     "stats.p3Cap": "Lazy-loaded CodeMirror 6 modes",
     "stats.p4Label": "Plaintext Secrets",
     "stats.p4Cap": "OS Keyring + Argon2id Encrypted Vault",
-    "video.title": "30-Second Product Film: Cursor-Guided Walkthrough",
+    "video.title": "65-Second Complete Product Film: Cursor-Guided Walkthrough",
     "video.sub":
-      "Captured directly from the real desktop UI—featuring split-pane SSH, live NVIDIA GPU telemetry, Agent-TUI completion, guarded AI drafts, inline CodeMirror 6 SFTP editing, and instant Dark/Light switching.",
-    "video.playLabel": "Play 30s Product Film",
-    "video.playAria": "Play 30-second product film",
-    "video.ch1": "Split Terminal & Connect",
-    "video.ch2": "Live CPU & GPU Telemetry",
-    "video.ch3": "Agent-TUI & AI Guardrail",
+      "Captured directly from TermPulse's real desktop and mobile UI — split-pane SSH & tmux, live NVIDIA RTX GPU & Docker telemetry, 4-source Agent-TUI & guarded AI drafts, dual-channel SFTP & CodeMirror 6, -L/-R/-D port forwards & zero-plaintext keyring, and native Android ARM64.",
+    "video.playLabel": "Play 65s Full Film (with Sound)",
+    "video.playAria": "Play 65-second full product film",
+    "video.ch1": "Split · tmux · Ctrl+K",
+    "video.ch2": "GPU & Docker Monitor",
+    "video.ch3": "Agent-TUI & AI Guard",
     "video.ch4": "SFTP & CodeMirror 6",
-    "video.ch5": "Instant Theme Switch",
-    "video.specNote": "1280×720 · 30fps H.264 · Automatically switches between English and Chinese cuts",
+    "video.ch5": "Forwards & Keyring",
+    "video.ch6": "Android ARM64 App",
+    "video.specNote": "1280×720 · 30fps H.264 + AAC Soundtrack · Automatically switches between English and Chinese cuts",
     "video.directLink": "Download / Open MP4 directly →",
     "intro.lead": "An SSH workbench built for daily operations.",
     "intro.body":
@@ -397,7 +417,7 @@ const I18N = {
       "Lightweight polling over an isolated SSH exec channel (4s timeout, auto-paused when hidden) streams smooth CPU, memory, and network sparklines right in the sidebar.",
     "highlights.c2Title": "5 Terminal Palettes & Instant Dark/Light Sync",
     "highlights.c2Desc":
-      "Instant Dark/Light/System themes and live English/Chinese switching without dropping sessions. Pick a palette below to restyle the preview above.",
+      "Instant Dark/Light/System themes and live English/Chinese switching without dropping sessions. Pick a palette below to preview each terminal palette live.",
     "highlights.c3Title": "Keyboard-First Productivity",
     "highlights.c3Desc":
       "Recursive binary-tree splits up to 8 panes, geometric Alt+Arrow focus switching, global Command Palette, and safe broadcast input.",
@@ -881,11 +901,12 @@ function setupMenusAndTheme() {
 }
 
 /* ==========================================================================
-   Interactive Hero Stage (Chapters, Auto-Tour, Fullscreen, Demo Jumps)
+   Interactive Hero Stage (6 Real-UI Autoplaying Chapter Videos + Fullscreen)
    ========================================================================== */
 let activeChapter = "terminal";
+let activeHeroClipKey = null;
 let tourPlaying = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let tourTimer = null;
+let tourManualPause = false;
 
 function updateTourStatusText() {
   const dot = document.getElementById("tour-dot");
@@ -896,47 +917,82 @@ function updateTourStatusText() {
   if (toggleBtn) toggleBtn.textContent = tourPlaying ? t("stage.pause") : t("stage.play");
 }
 
-function setActiveChapter(chapter) {
-  if (!CHAPTERS.includes(chapter)) return;
-  activeChapter = chapter;
-  for (const pane of document.querySelectorAll("[data-demo-pane]")) {
-    pane.classList.toggle("is-active", pane.dataset.demoPane === chapter);
+function syncHeroStageVideo(forceReload = false) {
+  const video = document.getElementById("hero-stage-video");
+  const source = document.getElementById("hero-stage-video-src");
+  if (!video || !source) return;
+
+  const loc = currentLang === "en" ? "en" : "zh";
+  const clipUrl = `./media/clips/${loc}/${activeChapter}.mp4`;
+  const posterUrl = `./media/promo-poster-${loc}.jpg`;
+  const key = `${loc}:${activeChapter}`;
+
+  video.loop = !tourPlaying;
+  video.poster = posterUrl;
+
+  if (forceReload || activeHeroClipKey !== key) {
+    activeHeroClipKey = key;
+    source.setAttribute("src", clipUrl);
+    video.load();
   }
-  for (const btn of document.querySelectorAll("[data-chapter]")) {
-    btn.setAttribute("aria-selected", String(btn.dataset.chapter === chapter));
+
+  if (!tourManualPause && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    void video.play().catch(() => {});
+  } else {
+    video.pause();
   }
 }
 
-function startTourTimer() {
-  clearInterval(tourTimer);
-  if (!tourPlaying) return;
-  tourTimer = setInterval(() => {
-    if (document.hidden) return;
-    const idx = CHAPTERS.indexOf(activeChapter);
-    setActiveChapter(CHAPTERS[(idx + 1) % CHAPTERS.length]);
-  }, 5500);
+function setActiveChapter(chapter, opts = {}) {
+  if (!CHAPTERS.includes(chapter)) return;
+  activeChapter = chapter;
+  for (const btn of document.querySelectorAll("[data-chapter]")) {
+    btn.setAttribute("aria-selected", String(btn.dataset.chapter === chapter));
+  }
+  if (opts.playSingleLoop) {
+    tourPlaying = false;
+    tourManualPause = false;
+    updateTourStatusText();
+  }
+  syncHeroStageVideo();
 }
 
 function pauseTour() {
   tourPlaying = false;
-  clearInterval(tourTimer);
+  tourManualPause = false;
   updateTourStatusText();
+  syncHeroStageVideo();
 }
 
 function setupHeroStage() {
+  const video = document.getElementById("hero-stage-video");
+
+  if (video) {
+    video.addEventListener("ended", () => {
+      if (!tourPlaying || tourManualPause) return;
+      const idx = CHAPTERS.indexOf(activeChapter);
+      setActiveChapter(CHAPTERS[(idx + 1) % CHAPTERS.length]);
+    });
+  }
+
   for (const btn of document.querySelectorAll("[data-chapter]")) {
     btn.addEventListener("click", () => {
-      pauseTour();
-      setActiveChapter(btn.dataset.chapter);
+      setActiveChapter(btn.dataset.chapter, { playSingleLoop: true });
     });
   }
 
   const toggleBtn = document.getElementById("tour-toggle-btn");
   if (toggleBtn) {
     toggleBtn.addEventListener("click", () => {
-      tourPlaying = !tourPlaying;
+      if (tourPlaying) {
+        tourPlaying = false;
+        tourManualPause = true;
+      } else {
+        tourPlaying = true;
+        tourManualPause = false;
+      }
       updateTourStatusText();
-      startTourTimer();
+      syncHeroStageVideo();
     });
   }
 
@@ -944,8 +1000,7 @@ function setupHeroStage() {
   for (const jumpBtn of document.querySelectorAll("[data-jump-chapter]")) {
     jumpBtn.addEventListener("click", () => {
       const targetChapter = jumpBtn.dataset.jumpChapter;
-      pauseTour();
-      if (targetChapter) setActiveChapter(targetChapter);
+      if (targetChapter) setActiveChapter(targetChapter, { playSingleLoop: true });
       document.getElementById("demo-stage-anchor")?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   }
@@ -970,7 +1025,7 @@ function setupHeroStage() {
   });
 
   updateTourStatusText();
-  startTourTimer();
+  syncHeroStageVideo(true);
 }
 
 /* ==========================================================================
@@ -1185,7 +1240,7 @@ function setupCommandPalette() {
   function getCommands() {
     const isZh = currentLang === "zh-CN";
     return [
-      { label: isZh ? "观看 30 秒实机宣传片（鼠标跟随与特写聚焦）" : "Watch 30s Product Film (Cursor-Guided Showcase)", cat: isZh ? "视频" : "Video", action: () => scrollToId("video-tour") },
+      { label: isZh ? "观看 65 秒全功能配乐宣传片（6 大模块）" : "Watch 65s Full Product Film (All 6 Modules)", cat: isZh ? "视频" : "Video", action: () => scrollToId("video-tour") },
       { label: isZh ? "下载 Windows / macOS / Linux / Android 安装包" : "Download for Windows / macOS / Linux / Android", cat: isZh ? "下载" : "Download", action: () => scrollToId("download") },
       { label: isZh ? "macOS 首次启动 3 步解锁（xattr -cr）" : "macOS First-Launch Unlock (xattr -cr)", cat: isZh ? "指南" : "Guide", action: () => scrollToId("macos-guide") },
       { label: isZh ? "查看演示：分屏终端与 tmux 恢复" : "Preview: Split Terminal & tmux", cat: isZh ? "演示" : "Preview", action: () => jumpDemo("terminal") },
@@ -1674,12 +1729,26 @@ function syncPromoVideoLocale() {
   const source = document.getElementById("promo-video-src");
   const playBtn = document.getElementById("promo-video-play");
   const directLink = document.getElementById("promo-video-direct");
-  if (!video || !source) return;
 
   const targetLocale = currentLang === "en" ? "en" : "zh";
   const mp4Url = `./media/promo-${targetLocale}.mp4`;
   const posterUrl = `./media/promo-poster-${targetLocale}.jpg`;
+  const chapterMap = PROMO_CHAPTER_TIMES[targetLocale] || PROMO_CHAPTER_TIMES.zh;
 
+  // Keep Hero Stage chapter video matched to current locale
+  syncHeroStageVideo();
+
+  // Keep Full Film chapter seek timestamps matched to ZH/EN exact cuts
+  for (const btn of document.querySelectorAll("[data-video-chapter]")) {
+    const ch = btn.dataset.videoChapter;
+    const info = ch && chapterMap[ch];
+    if (!info) continue;
+    btn.dataset.videoSeek = String(info.sec);
+    const timeEl = btn.querySelector(".video-ch-time");
+    if (timeEl) timeEl.textContent = info.label;
+  }
+
+  if (!video || !source) return;
   if (playBtn) playBtn.setAttribute("aria-label", t("video.playAria"));
   if (directLink) directLink.setAttribute("href", mp4Url);
 
@@ -1727,23 +1796,19 @@ function setupPromoVideo() {
   video.addEventListener("pause", () => shell.classList.remove("is-playing"));
   video.addEventListener("ended", () => shell.classList.remove("is-playing"));
 
-  const chapterTimes = chapterBtns.map((btn) => ({
-    btn,
-    sec: Number(btn.dataset.videoSeek || 0),
-  }));
-
   video.addEventListener("timeupdate", () => {
-    if (!chapterTimes.length) return;
+    if (!chapterBtns.length) return;
     const now = video.currentTime;
-    let current = chapterTimes[0];
-    for (const item of chapterTimes) {
-      if (now + 0.25 >= item.sec) current = item;
+    let current = chapterBtns[0];
+    for (const btn of chapterBtns) {
+      if (now + 0.25 >= Number(btn.dataset.videoSeek || 0)) current = btn;
     }
-    setActiveChapterBtn(current.btn);
+    setActiveChapterBtn(current);
   });
 
-  for (const { btn, sec } of chapterTimes) {
+  for (const btn of chapterBtns) {
     btn.addEventListener("click", () => {
+      const sec = Number(btn.dataset.videoSeek || 0);
       setActiveChapterBtn(btn);
       const jumpAndPlay = () => {
         try {

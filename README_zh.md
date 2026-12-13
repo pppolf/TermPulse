@@ -17,7 +17,11 @@
 
 <br />
 
-<img src="docs/media/zh/hero-dark.png" alt="TermPulse — 多窗格分屏 SSH 终端、NVIDIA GPU 与服务器实时监控及双通道 SFTP 工作台" width="100%" />
+<a href="https://termpulse.yanghyy.com/#video-tour">
+  <img src="docs/media/zh/hero-promo.webp" alt="TermPulse — 自动播放六大核心模块实机宣传片：分屏终端、RTX GPU 与 Docker 监控、Agent-TUI 与 AI 护栏、双通道 SFTP、端口转发与 Android 移动端" width="100%" />
+</a>
+
+<sub>▶ 首页自动循环播放 · <a href="https://termpulse.yanghyy.com/#video-tour">前往官网观看 65 秒完整配乐高清版（支持 6 章节跳转）</a> · <a href="https://termpulse.yanghyy.com/media/promo-zh.mp4">直接打开 MP4（1280×720）</a></sub>
 
 </div>
 
@@ -39,29 +43,24 @@
 
 ---
 
-## 实机演示与界面预览
+## 实机演示与全功能巡礼
 
-### 30 秒实机宣传片（鼠标跟随、特写聚焦与完整工作流）
-由真实桌面端渲染录制的 30 秒产品巡礼——依次演示点击连接分屏终端、NVIDIA GPU 与服务器实时脉搏聚焦、Agent-TUI 四源补全与 `#` AI 静态高危拦截、双通道 SFTP 在线编辑与明暗主题无感瞬切：
+> 以下演示均直接由 TermPulse 真实桌面端与移动端 UI 录制，采用 24-bit 真彩动态 WebP 在 GitHub 页内**自动循环播放**。完整 **65 秒配乐高清版与 6 章节交互跳转**请前往 **[termpulse.yanghyy.com/#video-tour](https://termpulse.yanghyy.com/#video-tour)**（[直链 MP4](https://termpulse.yanghyy.com/media/promo-zh.mp4)）。
 
-[![观看 TermPulse 30 秒实机宣传片](site/media/promo-poster-zh.jpg)](https://termpulse.yanghyy.com/#video-tour)
+### 1. 多窗格分屏、`tmux` 恢复、`Ctrl+K` 全局跳转与 GPU / Docker 实时监控
+单条 SSH 连接最高 8 窗格复用，连接自动检测远端 `tmux` 会话、支持安全广播输入与 `Ctrl+K` 模糊直达；免装远端 Agent 实时流动展示 CPU / NVIDIA RTX 4090 GPU / 内存 / 网络趋势图，并支持一键将 Docker 容器与 `systemd` 服务日志安全填入命令栏：
 
-> ▶ **[前往官网观看（支持章节跳转）](https://termpulse.yanghyy.com/#video-tour)** · **[直接打开 MP4（1280×720, 30fps）](https://termpulse.yanghyy.com/media/promo-zh.mp4)**
+![TermPulse 多窗格分屏、tmux 恢复、Ctrl+K 全局面板与 NVIDIA GPU / Docker 实时监控演示](docs/media/zh/demo-terminal-telemetry.webp)
 
-### Agent-TUI 四源智能补全 & 可选 `#` AI 安全草稿
-融合内置运维规则、远端 SFTP 路径、历史命令与片段的四源补全，搭配可选的 `#` 自然语言草稿生成与确定性静态风险评级（高危命令红色警示）——结果永远停留在命令栏草稿箱待人工审阅，绝不自动按回车。
+### 2. Agent-TUI 四源智能补全 & 可选 `#` AI 静态高危护栏
+融合 **44+ 套内置 CLI 规则**、远端 SFTP 实时路径、智能历史与 `{{var}}` 收藏片段（密码/OTP 提示自动静默），搭配可选 `#` 自然语言 AI 命令草稿与确定性静态风险分级（高危 `rm -rf` 红色警示）——结果永远停留在草稿待人工确认，绝不自动按回车：
 
-![TermPulse Agent-TUI 智能补全与 AI 自然语言命令草稿静态高危拦截演示](docs/media/zh/demo-completion-ai.gif)
+![TermPulse Agent-TUI 四源智能补全与 AI 自然语言命令草稿静态高危拦截演示](docs/media/zh/demo-completion-ai.webp)
 
-### 实时 GPU / 服务器监控、在线编辑器与暗/亮主题无缝切换
-独立 SSH `exec` 通道驱动的实时折线图与 GPU 指标、SFTP 面板一键打开 CodeMirror 6 远程编辑器，以及暗/亮色主题实时无感切换（不断开任何活跃会话）。
+### 3. 双通道 SFTP 与 CodeMirror 6、`-L/-R/-D` 端口转发、零明文安全与 Android ARM64 客户端
+终端 `cd` 自动跟随目录 + **6 路并发传输队列**（支持暂停续传）+ 内置 **CodeMirror 6**（19 种语法高亮、`Ctrl+S` `.part` 原子保存保留 `0644` 权限）；可视化 `-L / -R / -D` 端口转发实时流量统计、系统原生密钥链 / Argon2id 零明文凭据库、深浅主题无感瞬切，以及真机响应式 **Android ARM64** 移动工作台：
 
-![TermPulse 实时监控、CodeMirror 6 远程编辑与暗亮主题切换演示](docs/media/zh/demo-workbench.gif)
-
-### 浅色主题 & 内置远程代码编辑器（CodeMirror 6）
-支持 19 种常见服务器与配置语法高亮（Nginx、Dockerfile、YAML、Shell、TOML、SQL、Python、Rust、Go 等），按 `Ctrl/Cmd + S` 通过 `.part` 临时文件原子替换保存并保留原文件权限。
-
-<img src="docs/media/zh/editor-light.png" alt="TermPulse 浅色主题与内置 CodeMirror 6 远程 Nginx 配置文件编辑器" width="100%" />
+![TermPulse 双通道 SFTP 传输队列、CodeMirror 6 在线编辑、SSH 端口转发、零明文密钥库、明暗主题瞬切与 Android ARM64 移动客户端演示](docs/media/zh/demo-sftp-forwards-mobile.webp)
 
 ---
 

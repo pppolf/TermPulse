@@ -223,7 +223,7 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <polygon points="6 4 20 12 6 20 6 4" />
                 </svg>
-                <span data-i18n="hero.ctaVideo">观看 30 秒宣传片</span>
+                <span data-i18n="hero.ctaVideo">观看 65 秒完整宣传片</span>
               </a>
               <a class="btn" href="#download" data-i18n="hero.ctaSecondary">全部平台与校验值</a>
             </div>
@@ -264,386 +264,17 @@
               退出全屏 Esc
             </button>
 
-            <div class="app-window" id="mock-window" data-palette="slate">
-              <!-- Titlebar -->
-              <div class="win-titlebar">
-                <div class="win-tabs">
-                  <img class="win-brand-mini" src="./logo.png?v=1.3.3" alt="" width="20" height="20" />
-                  <span class="win-tab is-active">
-                    <span class="env-dot is-prod">PROD</span>
-                    <span>prod-api-01</span>
-                  </span>
-                  <span class="win-tab">
-                    <span class="env-dot is-staging">STAGING</span>
-                    <span>k8s-edge-02</span>
-                  </span>
-                  <span class="win-tab">
-                    <span class="env-dot is-dev">DEV</span>
-                    <span>db-replica</span>
-                  </span>
-                </div>
-
-                <div class="win-center-pill">
-                  <span>⌘K / Ctrl+K</span>
-                  <span>·</span>
-                  <span>10.24.8.14:22</span>
-                </div>
-
-                <div class="win-controls" aria-hidden="true">
-                  <span class="win-ctrl-dot"></span>
-                  <span class="win-ctrl-dot"></span>
-                  <span class="win-ctrl-dot is-close"></span>
-                </div>
-              </div>
-
-              <!-- Body: Left Sidebar + Dynamic View -->
-              <div class="win-body">
-                <aside class="win-sidebar" aria-label="模拟侧边栏">
-                  <div class="side-group-title" data-i18n="mock.hosts">主机工作区</div>
-                  <div class="side-host is-active">
-                    <span>prod-api-01</span>
-                    <span class="env-dot is-prod">PROD</span>
-                  </div>
-                  <div class="side-host">
-                    <span>k8s-edge-02</span>
-                    <span class="env-dot is-staging">STG</span>
-                  </div>
-                  <div class="side-host">
-                    <span>db-replica</span>
-                    <span class="env-dot is-dev">DEV</span>
-                  </div>
-                  <div class="side-host">
-                    <span>jump-hk-01</span>
-                    <span class="t-muted">22</span>
-                  </div>
-
-                  <div class="pulse-mini-card">
-                    <div class="pulse-mini-row">
-                      <span>CPU</span>
-                      <strong id="mock-cpu-val">28.4%</strong>
-                    </div>
-                    <div class="pulse-mini-bar"><span id="mock-cpu-bar" style="width: 28%"></span></div>
-
-                    <div class="pulse-mini-row">
-                      <span>MEM</span>
-                      <strong>6.8 / 16G</strong>
-                    </div>
-                    <div class="pulse-mini-bar"><span style="width: 43%; background: var(--term-purple)"></span></div>
-
-                    <div class="pulse-mini-row">
-                      <span>NET</span>
-                      <strong class="t-green">↓14.2M ↑3.8M</strong>
-                    </div>
-                  </div>
-                </aside>
-
-                <div class="win-main">
-                  <!-- Chapter 1: Split Panes Terminal -->
-                  <div class="demo-pane is-active" data-demo-pane="terminal">
-                    <div class="tmux-banner">
-                      <span data-i18n="mock.tmuxText">检测到远端 tmux 会话：deploy-watch（2 窗口，已分离）</span>
-                      <span class="tmux-banner-btn" data-i18n="mock.tmuxBtn">一键安全 Attach</span>
-                    </div>
-                    <div class="split-grid">
-                      <div class="term-pane">
-                        <div class="pane-head">
-                          <span>Pane 1 · bash · /srv/api-gateway</span>
-                          <span class="pane-badge">WebGL · 24ms</span>
-                        </div>
-                        <div class="t-line"><span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ docker ps --format "table {{.Names}}\t{{.Status}}"</div>
-                        <div class="t-line t-muted">NAMES            STATUS</div>
-                        <div class="t-line"><span class="t-green">nginx-edge</span>       Up 18 days (healthy)</div>
-                        <div class="t-line"><span class="t-green">api-core</span>         Up 6 days (healthy)</div>
-                        <div class="t-line"><span class="t-green">redis-cache</span>      Up 42 days (healthy)</div>
-                        <div class="t-line">&nbsp;</div>
-                        <div class="t-line"><span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ systemctl status caddy --no-pager -n 2</div>
-                        <div class="t-line"><span class="t-green">●</span> caddy.service - Caddy HTTP/3 Reverse Proxy</div>
-                        <div class="t-line t-muted">   Active: active (running) since Mon 2026-10-12</div>
-                        <div class="t-line"><span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ <span class="t-cursor"></span></div>
-                      </div>
-
-                      <div class="term-pane">
-                        <div class="pane-head">
-                          <span>Pane 2 · journalctl</span>
-                          <span class="pane-badge" style="background: rgba(244, 180, 70, 0.16); color: var(--term-amber)">Broadcast Guard</span>
-                        </div>
-                        <div class="t-line t-muted">Dec 11 16:28:04 prod-api-01 api-core[1420]:</div>
-                        <div class="t-line"><span class="t-green">INFO</span>  POST /v2/webhooks 200 OK <span class="t-muted">11.4ms</span></div>
-                        <div class="t-line"><span class="t-green">INFO</span>  GET  /v2/health   200 OK <span class="t-muted">1.8ms</span></div>
-                        <div class="t-line"><span class="t-amber">WARN</span>  upstream retry #1 pool=eu-west <span class="t-muted">34ms</span></div>
-                        <div class="t-line"><span class="t-green">INFO</span>  POST /v2/events   202 OK <span class="t-muted">8.2ms</span></div>
-                        <div class="t-line"><span class="t-green">INFO</span>  TLS session cache hit rate: <span class="t-prompt">99.4%</span></div>
-                        <div class="t-line">&nbsp;</div>
-                        <div class="t-line t-muted" data-i18n="mock.backpressure"># Ctrl+C &lt; 1s 响应 · 16ms 输出合并背压保护</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Chapter 2: Agent-TUI Smart Completion -->
-                  <div class="demo-pane" data-demo-pane="completion">
-                    <div class="tui-stage">
-                      <div>
-                        <div class="t-line t-muted" data-i18n="mock.tuiComment"># 四源融合候选（规则 + 远端 SFTP 路径 + 历史 + 收藏），补全与执行严格解耦</div>
-                        <div class="t-line" style="margin-top: 8px">
-                          <span class="t-prompt">ops@prod-api-01</span>:<span class="t-purple">/srv/api-gateway</span>$ docker compose lo<span class="tui-ghost">gs -f --tail=100 api-core</span><span class="t-cursor"></span>
-                        </div>
-
-                        <div class="tui-popup">
-                          <div class="tui-popup-head">
-                            <span data-i18n="mock.tuiHead">Agent-TUI · 44+ 内置 CLI 规范</span>
-                            <span data-i18n="mock.tuiHint">↑↓ 选择 · Tab 补全 · → 接受灰字 · Esc 收起</span>
-                          </div>
-                          <div class="tui-row is-selected">
-                            <span class="tui-tag is-rule" data-i18n="mock.tagRule">规则</span>
-                            <span>logs -f --tail=100</span>
-                            <span class="t-muted" data-i18n="mock.tuiD1">实时跟踪服务日志</span>
-                          </div>
-                          <div class="tui-row">
-                            <span class="tui-tag is-path" data-i18n="mock.tagPath">路径</span>
-                            <span>-f ./docker-compose.prod.yml</span>
-                            <span class="t-muted" data-i18n="mock.tuiD2">SFTP-Meta 实时路径</span>
-                          </div>
-                          <div class="tui-row">
-                            <span class="tui-tag is-hist" data-i18n="mock.tagHist">历史</span>
-                            <span>docker compose up -d --build</span>
-                            <span class="t-muted" data-i18n="mock.tuiD3">2 小时前 · 14 次</span>
-                          </div>
-                          <div class="tui-row">
-                            <span class="tui-tag is-snip" data-i18n="mock.tagSnip">收藏</span>
-                            <span>docker compose restart {{service}}</span>
-                            <span class="t-muted" data-i18n="mock.tuiD4">Tab 占位符跳转</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div class="cmdbar-mock">
-                        <span><span class="exit-pill">OSC 133 · exit 0</span> &nbsp; <span class="t-muted" data-i18n="mock.cmdbarNote">底部命令栏：Enter 仅填入草稿，绝不误发回车</span></span>
-                        <span class="t-prompt">Ctrl + /</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Chapter 3: Live Server Telemetry -->
-                  <div class="demo-pane" data-demo-pane="telemetry">
-                    <div class="telemetry-view">
-                      <div class="tel-card">
-                        <div class="tel-head">
-                          <span>prod-api-01 · Ubuntu 24.04.1 LTS</span>
-                          <span class="t-green mono">up 42d 11h</span>
-                        </div>
-                        <div class="tel-metrics">
-                          <div class="tel-metric">
-                            <small>CPU (8 vCPU)</small>
-                            <strong style="color: var(--term-prompt)">28.4%</strong>
-                          </div>
-                          <div class="tel-metric">
-                            <small>Memory</small>
-                            <strong style="color: var(--term-purple)">42.5%</strong>
-                          </div>
-                          <div class="tel-metric">
-                            <small>Disk /</small>
-                            <strong style="color: var(--term-green)">41.0%</strong>
-                          </div>
-                        </div>
-                        <svg viewBox="0 0 360 92" width="100%" height="92" aria-hidden="true">
-                          <defs>
-                            <linearGradient id="stageCpuGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stop-color="#4cc2ff" stop-opacity="0.35" />
-                              <stop offset="100%" stop-color="#4cc2ff" stop-opacity="0" />
-                            </linearGradient>
-                          </defs>
-                          <path d="M0 68 L30 62 L60 66 L90 50 L120 55 L150 38 L180 46 L210 34 L240 42 L270 28 L300 40 L330 35 L360 32 L360 92 L0 92 Z" fill="url(#stageCpuGrad)" />
-                          <path d="M0 68 L30 62 L60 66 L90 50 L120 55 L150 38 L180 46 L210 34 L240 42 L270 28 L300 40 L330 35 L360 32" fill="none" stroke="#4cc2ff" stroke-width="2" />
-                          <path d="M0 54 L40 52 L80 53 L120 50 L160 49 L200 48 L240 49 L280 47 L320 46 L360 46" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4 3" />
-                        </svg>
-                        <div class="t-muted" style="font-size: 11px" data-i18n="mock.telFoot">独立 SSH exec 通道采集 · 零干扰交互 PTY · 支持 Linux / macOS / FreeBSD</div>
-                      </div>
-
-                      <div class="tel-card">
-                        <div class="tel-head">
-                          <span data-i18n="mock.telSvcTitle">Docker 容器与后台服务</span>
-                          <span class="t-muted" data-i18n="mock.telSvcHint">一键安全填入命令栏</span>
-                        </div>
-                        <div class="tel-list">
-                          <div class="tel-item">
-                            <span><span class="t-green">●</span> nginx-edge</span>
-                            <span class="tel-pill">docker logs -f</span>
-                          </div>
-                          <div class="tel-item">
-                            <span><span class="t-green">●</span> api-core</span>
-                            <span class="tel-pill">docker logs -f</span>
-                          </div>
-                          <div class="tel-item">
-                            <span><span class="t-green">●</span> redis-cache</span>
-                            <span class="tel-pill">docker logs -f</span>
-                          </div>
-                          <div class="tel-item">
-                            <span><span class="t-prompt">●</span> postgresql.service</span>
-                            <span class="tel-pill">systemctl status</span>
-                          </div>
-                          <div class="tel-item">
-                            <span><span class="t-prompt">●</span> caddy.service</span>
-                            <span class="tel-pill">journalctl -u</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Chapter 4: Dual-Channel SFTP + CodeMirror 6 Editor -->
-                  <div class="demo-pane" data-demo-pane="sftp">
-                    <div class="sftp-view">
-                      <div class="sftp-files">
-                        <div class="sftp-crumb">
-                          <span>📁 /etc/nginx/conf.d</span>
-                          <span class="t-green" data-i18n="mock.sftpSync">CWD 自动同步</span>
-                        </div>
-                        <table class="sftp-table">
-                          <thead>
-                            <tr>
-                              <th data-i18n="mock.sftpName">名称</th>
-                              <th data-i18n="mock.sftpSize">大小</th>
-                              <th data-i18n="mock.sftpPerm">权限</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr class="is-editing">
-                              <td><span class="t-prompt">api.conf</span></td>
-                              <td>2.4 KB</td>
-                              <td>0644</td>
-                            </tr>
-                            <tr>
-                              <td>default.conf <span class="t-muted">→ ../sites/api</span></td>
-                              <td>symlink</td>
-                              <td>0777</td>
-                            </tr>
-                            <tr>
-                              <td>ssl-params.conf</td>
-                              <td>1.1 KB</td>
-                              <td>0644</td>
-                            </tr>
-                            <tr>
-                              <td>upstreams.conf</td>
-                              <td>840 B</td>
-                              <td>0644</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                        <div class="xfer-strip">
-                          <div style="display: flex; justify-content: space-between">
-                            <span data-i18n="mock.sftpXfer">⬆ 上传 dist/assets（6 路并发 · 可暂停续传）</span>
-                            <strong class="t-green">48.2 MB/s · 78%</strong>
-                          </div>
-                          <div class="pulse-mini-bar"><span style="width: 78%; background: var(--term-green)"></span></div>
-                        </div>
-                      </div>
-
-                      <div class="editor-pane">
-                        <div class="sftp-crumb">
-                          <span>CodeMirror 6 · api.conf</span>
-                          <span class="t-amber" data-i18n="mock.sftpSave">Ctrl+S 原子保存</span>
-                        </div>
-                        <div class="editor-code">
-                          <div><span class="ln">1</span><span class="t-purple">server</span> {</div>
-                          <div><span class="ln">2</span>  <span class="t-prompt">listen</span> 443 ssl http2;</div>
-                          <div><span class="ln">3</span>  <span class="t-prompt">server_name</span> api.example.com;</div>
-                          <div><span class="ln">4</span>  <span class="t-purple">location</span> /v2/ {</div>
-                          <div><span class="ln">5</span>    <span class="t-prompt">proxy_pass</span> <span class="t-green">http://127.0.0.1:8080</span>;</div>
-                          <div><span class="ln">6</span>    <span class="t-prompt">proxy_read_timeout</span> <span class="t-amber">60s</span>;</div>
-                          <div><span class="ln">7</span>  }</div>
-                          <div><span class="ln">8</span>}</div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Chapter 5: Port Forwards & ProxyJump -->
-                  <div class="demo-pane" data-demo-pane="forwards">
-                    <div class="forwards-view">
-                      <div class="fwd-cards">
-                        <div class="fwd-card">
-                          <div class="fwd-type">
-                            <span data-i18n="mock.fwdL">-L 本地转发</span>
-                            <span class="t-green" data-i18n="mock.fwdActive">● 运行中</span>
-                          </div>
-                          <div class="mono">127.0.0.1:5432 → 10.0.4.12:5432</div>
-                          <div class="t-muted" data-i18n="mock.fwdLDesc">PostgreSQL 内网库 · 3 活跃连接 · 14.8 MB</div>
-                        </div>
-                        <div class="fwd-card">
-                          <div class="fwd-type">
-                            <span data-i18n="mock.fwdD">-D 动态 SOCKS5</span>
-                            <span class="t-green" data-i18n="mock.fwdActive">● 运行中</span>
-                          </div>
-                          <div class="mono">127.0.0.1:1080</div>
-                          <div class="t-muted" data-i18n="mock.fwdDDesc">内网服务代理 · 12 活跃连接 · 82.4 MB</div>
-                        </div>
-                        <div class="fwd-card">
-                          <div class="fwd-type">
-                            <span data-i18n="mock.fwdR">-R 远程转发</span>
-                            <span class="t-green" data-i18n="mock.fwdActive">● 运行中</span>
-                          </div>
-                          <div class="mono">0.0.0.0:8080 → 127.0.0.1:3000</div>
-                          <div class="t-muted" data-i18n="mock.fwdRDesc">Webhook 联调 · 自动随会话清理</div>
-                        </div>
-                      </div>
-
-                      <div class="hop-chain">
-                        <div class="hop-node" data-i18n="mock.hopLocal">💻 本机客户端</div>
-                        <span class="hop-arrow">── SOCKS5 / HTTP ──▶</span>
-                        <div class="hop-node">🛡 jump-hk-01 <span class="t-green">SHA256 ✓</span></div>
-                        <span class="hop-arrow">── ProxyJump ──▶</span>
-                        <div class="hop-node">🚀 prod-api-01 <span class="t-green">SHA256 ✓</span></div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Chapter 6: Android Mobile Companion -->
-                  <div class="demo-pane" data-demo-pane="mobile">
-                    <div class="mobile-stage">
-                      <div class="phone-frame">
-                        <div class="phone-bar">
-                          <span><span class="env-dot is-prod">PROD</span> prod-api-01</span>
-                          <span class="t-green">24ms</span>
-                        </div>
-                        <div class="phone-term">
-                          <div><span class="t-prompt">$</span> kubectl get pods -n prod</div>
-                          <div><span class="t-green">api-7d9f8</span>   1/1  Running</div>
-                          <div><span class="t-green">worker-4c2</span>  1/1  Running</div>
-                          <div><span class="t-green">redis-0</span>     1/1  Running</div>
-                          <div style="margin-top: 6px"><span class="t-prompt">$</span> <span class="t-cursor"></span></div>
-                        </div>
-                        <div class="phone-aux">
-                          <span>Esc</span>
-                          <span class="is-sticky">Ctrl</span>
-                          <span>Tab</span>
-                          <span>|</span>
-                          <span>↑</span>
-                          <span>↓</span>
-                        </div>
-                      </div>
-
-                      <div class="mobile-highlights">
-                        <h3 data-i18n="mock.mobileTitle">专为触屏打造的 Android ARM64 原生客户端</h3>
-                        <p data-i18n="mock.mobileDesc">
-                          保留完整终端交互与 SFTP 能力，并针对手机和平板深度适配：Edge-to-Edge 安全区与软键盘联动、粘滞 Ctrl / Esc 辅助键栏、系统文件管理器流式传输、弱网重连草稿保护与后台保活。
-                        </p>
-                        <div class="mobile-feat-chips">
-                          <span>Android 10+ ARM64</span>
-                          <span>粘滞辅助键栏</span>
-                          <span>弱网重连保草稿</span>
-                          <span>SHA-256 应用内升级</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Status Bar -->
-              <div class="win-statusbar">
-                <span>SSH-2.0 · Ed25519 · SHA256 Verified · Single Multiplexed Connection</span>
-                <span>UTF-8 · TermPulse <span id="mock-palette-name">Slate</span></span>
-              </div>
+            <div class="stage-video-window" id="hero-stage-window">
+              <video
+                id="hero-stage-video"
+                autoplay
+                muted
+                playsinline
+                preload="auto"
+                poster="./media/promo-poster-zh.jpg"
+              >
+                <source id="hero-stage-video-src" src="./media/clips/zh/terminal.mp4" type="video/mp4" />
+              </video>
             </div>
           </div>
 
@@ -658,10 +289,10 @@
             <div class="chapter-bar">
               <div class="chapter-pill-group" role="tablist" aria-label="演示视图切换">
                 <button type="button" class="chapter-btn" role="tab" data-chapter="terminal" aria-selected="true" data-i18n="stage.chTerminal">分屏终端</button>
-                <button type="button" class="chapter-btn" role="tab" data-chapter="completion" aria-selected="false" data-i18n="stage.chCompletion">智能补全</button>
                 <button type="button" class="chapter-btn" role="tab" data-chapter="telemetry" aria-selected="false" data-i18n="stage.chTelemetry">实时监控</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="completion" aria-selected="false" data-i18n="stage.chCompletion">补全与 AI</button>
                 <button type="button" class="chapter-btn" role="tab" data-chapter="sftp" aria-selected="false" data-i18n="stage.chSftp">双通道 SFTP</button>
-                <button type="button" class="chapter-btn" role="tab" data-chapter="forwards" aria-selected="false" data-i18n="stage.chForwards">端口转发</button>
+                <button type="button" class="chapter-btn" role="tab" data-chapter="forwards" aria-selected="false" data-i18n="stage.chForwards">转发与安全</button>
                 <button type="button" class="chapter-btn" role="tab" data-chapter="mobile" aria-selected="false" data-i18n="stage.chMobile">Android 移动版</button>
               </div>
 
@@ -705,13 +336,13 @@
       </section>
 
       <!-- ================================================================
-           2.5. 30-SECOND CURSOR-GUIDED PROMO VIDEO SHOWCASE
+           2.5. 65-SECOND FULL PRODUCT FILM SHOWCASE (WITH AMBIENT AUDIO)
            ================================================================ -->
       <section class="section site-wrap video-section" id="video-tour" aria-labelledby="video-title">
         <div class="section-head" data-rise>
-          <h2 id="video-title" data-i18n="video.title">30 秒实机巡礼：鼠标跟随、聚焦与核心工作流</h2>
+          <h2 id="video-title" data-i18n="video.title">65 秒全功能实机巡礼：鼠标跟随、聚焦与配乐演示</h2>
           <p data-i18n="video.sub">
-            直接由真实桌面端渲染录制——完整展示分屏终端、NVIDIA GPU 实时脉搏、Agent-TUI 补全、AI 安全草稿、SFTP 远程编辑与明暗主题瞬切。
+            完整串联 TermPulse 六大核心模块——分屏终端与 tmux 恢复、NVIDIA RTX GPU 与 Docker 监控、四源补全与 AI 护栏、双通道 SFTP 与 CodeMirror 6、-L/-R/-D 端口转发与零明文密钥库、以及原生 Android ARM64 客户端。
           </p>
         </div>
 
@@ -731,42 +362,46 @@
               type="button"
               class="video-play-overlay"
               id="promo-video-play"
-              aria-label="播放 30 秒实机宣传片"
+              aria-label="播放 65 秒全功能宣传片"
             >
               <span class="video-play-ring" aria-hidden="true">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
                   <polygon points="7 4 20 12 7 20 7 4" />
                 </svg>
               </span>
-              <span class="video-play-badge" data-i18n="video.playLabel">播放 30s 实机宣传片</span>
+              <span class="video-play-badge" data-i18n="video.playLabel">播放 65s 全功能配乐宣传片</span>
             </button>
           </div>
 
           <div class="video-chapters" role="group" aria-label="宣传片章节跳转">
-            <button type="button" class="video-chapter-btn is-active" data-video-seek="1.8">
+            <button type="button" class="video-chapter-btn is-active" data-video-chapter="terminal" data-video-seek="1.9">
               <span class="video-ch-time">0:02</span>
-              <span data-i18n="video.ch1">分屏终端与会话连接</span>
+              <span data-i18n="video.ch1">分屏 · tmux · Ctrl+K</span>
             </button>
-            <button type="button" class="video-chapter-btn" data-video-seek="6.5">
-              <span class="video-ch-time">0:07</span>
-              <span data-i18n="video.ch2">CPU / GPU 实时监控</span>
-            </button>
-            <button type="button" class="video-chapter-btn" data-video-seek="10.5">
+            <button type="button" class="video-chapter-btn" data-video-chapter="telemetry" data-video-seek="11.2">
               <span class="video-ch-time">0:11</span>
-              <span data-i18n="video.ch3">Agent-TUI 与 AI 护栏</span>
+              <span data-i18n="video.ch2">GPU 与 Docker 监控</span>
             </button>
-            <button type="button" class="video-chapter-btn" data-video-seek="18.5">
-              <span class="video-ch-time">0:19</span>
+            <button type="button" class="video-chapter-btn" data-video-chapter="completion" data-video-seek="19.8">
+              <span class="video-ch-time">0:20</span>
+              <span data-i18n="video.ch3">四源补全与 AI 护栏</span>
+            </button>
+            <button type="button" class="video-chapter-btn" data-video-chapter="sftp" data-video-seek="33.6">
+              <span class="video-ch-time">0:34</span>
               <span data-i18n="video.ch4">SFTP 与 CodeMirror 6</span>
             </button>
-            <button type="button" class="video-chapter-btn" data-video-seek="23.5">
-              <span class="video-ch-time">0:24</span>
-              <span data-i18n="video.ch5">明暗主题实时瞬切</span>
+            <button type="button" class="video-chapter-btn" data-video-chapter="forwards" data-video-seek="44.7">
+              <span class="video-ch-time">0:45</span>
+              <span data-i18n="video.ch5">端口转发与零明文安全</span>
+            </button>
+            <button type="button" class="video-chapter-btn" data-video-chapter="mobile" data-video-seek="54.6">
+              <span class="video-ch-time">0:55</span>
+              <span data-i18n="video.ch6">Android ARM64 客户端</span>
             </button>
           </div>
 
           <div class="video-footer-note">
-            <span data-i18n="video.specNote">1280×720 · 30fps H.264 · 自动随页面语言切换中英文实机版本</span>
+            <span data-i18n="video.specNote">1280×720 · 30fps H.264 + AAC 配乐音效 · 自动随页面语言切换中英文实机版本</span>
             <a
               id="promo-video-direct"
               class="video-direct-link"

@@ -17,7 +17,11 @@
 
 <br />
 
-<img src="docs/media/en/hero-dark.png" alt="TermPulse — Split-pane SSH terminal, live NVIDIA GPU & server monitor, and dual-channel SFTP workspace" width="100%" />
+<a href="https://termpulse.yanghyy.com/#video-tour">
+  <img src="docs/media/en/hero-promo.webp" alt="TermPulse — Autoplaying 6-Module Product Film: Split-Pane SSH, Live RTX GPU & Docker Telemetry, Agent-TUI & AI Guard, Dual-Channel SFTP, Port Forwards & Android Mobile" width="100%" />
+</a>
+
+<sub>▶ Autoplaying highlight reel · <a href="https://termpulse.yanghyy.com/#video-tour">Watch full 65s HD film with sound & interactive chapters</a> · <a href="https://termpulse.yanghyy.com/media/promo-en.mp4">Direct MP4 (1280×720)</a></sub>
 
 </div>
 
@@ -39,29 +43,24 @@ Managing remote servers daily often means juggling heavy Electron terminals, pay
 
 ---
 
-## Interactive Demos & Screenshots
+## Interactive Demos & Full Feature Walkthrough
 
-### 30-Second Product Film (Cursor-Guided Zoom Showcase)
-Watch a 30-second cursor-guided walkthrough of TermPulse's real desktop UI — split-pane SSH, live NVIDIA GPU & server telemetry, Agent-TUI completion, guarded `#` AI command drafts, inline CodeMirror 6 SFTP editing, and instant Dark/Light theme switching:
+> All previews below are captured directly from the real TermPulse desktop & mobile UI in 24-bit Animated WebP and **autoplay automatically** on GitHub. For the complete **65-second HD film with soundtrack & interactive chapters**, watch on **[termpulse.yanghyy.com/#video-tour](https://termpulse.yanghyy.com/#video-tour)** ([Direct MP4](https://termpulse.yanghyy.com/media/promo-en.mp4)).
 
-[![Watch the 30-second TermPulse product film](site/media/promo-poster-en.jpg)](https://termpulse.yanghyy.com/#video-tour)
+### 1. Split-Pane Terminal, `tmux` Recovery, `Ctrl+K` Palette & Live GPU / Docker Telemetry
+Up to 8 panes multiplexed over a single SSH connection with automatic remote `tmux` detection, vim-safe Broadcast Input, global `Ctrl+K` fuzzy jump, and agentless live CPU / NVIDIA RTX GPU / Memory / Network sparklines plus 1-click Docker container & `systemd` service log inspection:
 
-> ▶ **[Watch with interactive chapters on termpulse.yanghyy.com](https://termpulse.yanghyy.com/#video-tour)** · **[Direct MP4 (1280×720, 30fps)](https://termpulse.yanghyy.com/media/promo-en.mp4)**
+![TermPulse split-pane SSH, tmux recovery, Ctrl+K palette, and live NVIDIA GPU & Docker telemetry](docs/media/en/demo-terminal-telemetry.webp)
 
-### Agent-TUI Smart Completion & Safe `#` AI Drafts
-Four-source merged completion (`Rules` / `SFTP Paths` / `History` / `Snippets`) plus optional `#` natural-language command drafts with deterministic static risk classification (`Low` vs `High-Risk` red guard) — always populating the draft for review and never auto-executing.
+### 2. Four-Source Agent-TUI Completion & Optional `#` AI Static Guardrail
+Unified completion across **44+ CLI specs**, live SFTP paths, smart history, and `{{var}}` snippets (silenced on `password:` / OTP prompts), paired with optional `#` natural-language drafts featuring deterministic `Safe` vs `High-Risk` red guardrails — strictly draft-only and never auto-executing:
 
-![TermPulse Agent-TUI completion and optional AI command drafts with static risk guard](docs/media/en/demo-completion-ai.gif)
+![TermPulse Agent-TUI completion and optional AI command drafts with static risk guard](docs/media/en/demo-completion-ai.webp)
 
-### Live GPU & Server Telemetry, Inline SFTP Editor & Instant Theme Switch
-Real-time sparklines over an isolated SSH `exec` channel, one-click CodeMirror 6 remote file editing with atomic `.part` saves, and instant Dark / Light theme switching without dropping live sessions.
+### 3. Dual-Channel SFTP, CodeMirror 6, `-L/-R/-D` Port Forwards, Zero-Plaintext Vault & Android ARM64
+CWD-synced SFTP browsing isolated from **6-way concurrent transfers** (pause/resume), inline **CodeMirror 6** editing (`Ctrl+S` atomic `.part` save preserving POSIX permissions), visual `-L / -R / -D` port forwarding metrics, OS Keyring / Argon2id zero-plaintext credentials, instant Dark/Light switching, and the native **Android ARM64** mobile workbench:
 
-![TermPulse live telemetry, CodeMirror 6 remote editor, and Dark/Light theme switching](docs/media/en/demo-workbench.gif)
-
-### Light Theme & Built-In Remote Code Editor (CodeMirror 6)
-Syntax highlighting across 19 server and config formats (Nginx, Dockerfile, YAML, Shell, TOML, SQL, Python, Rust, Go, and more) with permission-preserving atomic `Ctrl/Cmd + S` upload.
-
-<img src="docs/media/en/editor-light.png" alt="TermPulse Light Theme with built-in CodeMirror 6 remote Nginx config editor" width="100%" />
+![TermPulse dual-channel SFTP, CodeMirror 6 editor, SSH port forwards, zero-plaintext keyring, theme switch, and native Android ARM64 app](docs/media/en/demo-sftp-forwards-mobile.webp)
 
 ---
 
