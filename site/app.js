@@ -38,6 +38,7 @@ const I18N = {
     "hero.lead":
       "基于 Rust 原生驱动的桌面与移动端 SSH 工作台。多窗格分屏、Agent-TUI 智能补全、实时服务器脉搏与双通道 SFTP，全部装进一个流畅克制的窗口里。",
     "hero.ctaPrimary": "下载 TermPulse",
+    "hero.ctaVideo": "观看 30 秒宣传片",
     "hero.ctaSecondary": "全部平台与校验值",
     "hero.metaDate": "官方云端直链 · 内置签名自动更新",
     "hero.metaReleases": "查看发布记录 →",
@@ -98,6 +99,18 @@ const I18N = {
     "stats.p3Cap": "CodeMirror 6 远程编辑器模式",
     "stats.p4Label": "明文凭据落盘",
     "stats.p4Cap": "系统密钥链 + Argon2id 加密保险库",
+    "video.title": "30 秒实机巡礼：鼠标跟随、聚焦与核心工作流",
+    "video.sub":
+      "直接由真实桌面端渲染录制——完整展示分屏终端、NVIDIA GPU 实时脉搏、Agent-TUI 补全、AI 安全草稿、SFTP 远程编辑与明暗主题瞬切。",
+    "video.playLabel": "播放 30s 实机宣传片",
+    "video.playAria": "播放 30 秒实机宣传片",
+    "video.ch1": "分屏终端与会话连接",
+    "video.ch2": "CPU / GPU 实时监控",
+    "video.ch3": "Agent-TUI 与 AI 护栏",
+    "video.ch4": "SFTP 与 CodeMirror 6",
+    "video.ch5": "明暗主题实时瞬切",
+    "video.specNote": "1280×720 · 30fps H.264 · 自动随页面语言切换中英文实机版本",
+    "video.directLink": "下载 / 独立窗口打开 MP4 →",
     "intro.lead": "为高频服务器运维而生的 SSH 工作台。",
     "intro.body":
       "不必在终端、SFTP 客户端、服务器监控面板与本地编辑器之间反复切换；多窗格分屏、智能补全、实时脉搏与在线编辑，全部融进一条复用的 SSH 连接。",
@@ -300,6 +313,7 @@ const I18N = {
     "hero.lead":
       "A native desktop and mobile SSH workbench powered by Rust. Split panes, Agent-TUI completion, live server telemetry, and dual-channel SFTP — all inside one clean window.",
     "hero.ctaPrimary": "Download TermPulse",
+    "hero.ctaVideo": "Watch 30s Film",
     "hero.ctaSecondary": "All Platforms & Checksums",
     "hero.metaDate": "Direct cloud mirror · Signed in-app auto-updates",
     "hero.metaReleases": "Release notes →",
@@ -360,6 +374,18 @@ const I18N = {
     "stats.p3Cap": "Lazy-loaded CodeMirror 6 modes",
     "stats.p4Label": "Plaintext Secrets",
     "stats.p4Cap": "OS Keyring + Argon2id Encrypted Vault",
+    "video.title": "30-Second Product Film: Cursor-Guided Walkthrough",
+    "video.sub":
+      "Captured directly from the real desktop UI—featuring split-pane SSH, live NVIDIA GPU telemetry, Agent-TUI completion, guarded AI drafts, inline CodeMirror 6 SFTP editing, and instant Dark/Light switching.",
+    "video.playLabel": "Play 30s Product Film",
+    "video.playAria": "Play 30-second product film",
+    "video.ch1": "Split Terminal & Connect",
+    "video.ch2": "Live CPU & GPU Telemetry",
+    "video.ch3": "Agent-TUI & AI Guardrail",
+    "video.ch4": "SFTP & CodeMirror 6",
+    "video.ch5": "Instant Theme Switch",
+    "video.specNote": "1280×720 · 30fps H.264 · Automatically switches between English and Chinese cuts",
+    "video.directLink": "Download / Open MP4 directly →",
     "intro.lead": "An SSH workbench built for daily operations.",
     "intro.body":
       "Stop juggling separate terminals, SFTP clients, server monitors, and local editors. Split panes, smart completion, live metrics, and inline editing all share one multiplexed SSH connection.",
@@ -722,6 +748,7 @@ function applyLanguage(lang) {
   renderTuiSandbox(activeTuiSample);
   renderAiPreset(activeAiPreset);
   updateTourStatusText();
+  syncPromoVideoLocale();
   if (lastReleaseData) applyReleaseData(lastReleaseData);
 }
 
@@ -1158,6 +1185,7 @@ function setupCommandPalette() {
   function getCommands() {
     const isZh = currentLang === "zh-CN";
     return [
+      { label: isZh ? "观看 30 秒实机宣传片（鼠标跟随与特写聚焦）" : "Watch 30s Product Film (Cursor-Guided Showcase)", cat: isZh ? "视频" : "Video", action: () => scrollToId("video-tour") },
       { label: isZh ? "下载 Windows / macOS / Linux / Android 安装包" : "Download for Windows / macOS / Linux / Android", cat: isZh ? "下载" : "Download", action: () => scrollToId("download") },
       { label: isZh ? "macOS 首次启动 3 步解锁（xattr -cr）" : "macOS First-Launch Unlock (xattr -cr)", cat: isZh ? "指南" : "Guide", action: () => scrollToId("macos-guide") },
       { label: isZh ? "查看演示：分屏终端与 tmux 恢复" : "Preview: Split Terminal & tmux", cat: isZh ? "演示" : "Preview", action: () => jumpDemo("terminal") },
@@ -1637,9 +1665,107 @@ function setupCopyButtons() {
 }
 
 /* ==========================================================================
+   30-Second Promo Video Showcase (Locale Sync + Chapter Jump Controls)
+   ========================================================================== */
+let currentPromoLocale = null;
+
+function syncPromoVideoLocale() {
+  const video = document.getElementById("promo-video");
+  const source = document.getElementById("promo-video-src");
+  const playBtn = document.getElementById("promo-video-play");
+  const directLink = document.getElementById("promo-video-direct");
+  if (!video || !source) return;
+
+  const targetLocale = currentLang === "en" ? "en" : "zh";
+  const mp4Url = `./media/promo-${targetLocale}.mp4`;
+  const posterUrl = `./media/promo-poster-${targetLocale}.jpg`;
+
+  if (playBtn) playBtn.setAttribute("aria-label", t("video.playAria"));
+  if (directLink) directLink.setAttribute("href", mp4Url);
+
+  if (currentPromoLocale === targetLocale) return;
+
+  const wasPlaying = !video.paused && !video.ended;
+  const resumeTime = currentPromoLocale ? video.currentTime : 0;
+  currentPromoLocale = targetLocale;
+
+  video.poster = posterUrl;
+  source.setAttribute("src", mp4Url);
+  video.load();
+
+  if (resumeTime > 0) {
+    const restore = () => {
+      try {
+        video.currentTime = Math.min(resumeTime, video.duration || resumeTime);
+      } catch {}
+      if (wasPlaying) void video.play().catch(() => {});
+    };
+    video.addEventListener("loadedmetadata", restore, { once: true });
+  }
+}
+
+function setupPromoVideo() {
+  const shell = document.getElementById("promo-video-shell");
+  const video = document.getElementById("promo-video");
+  const playBtn = document.getElementById("promo-video-play");
+  const chapterBtns = Array.from(document.querySelectorAll("[data-video-seek]"));
+  if (!shell || !video) return;
+
+  const setActiveChapterBtn = (activeBtn) => {
+    for (const btn of chapterBtns) {
+      btn.classList.toggle("is-active", btn === activeBtn);
+    }
+  };
+
+  if (playBtn) {
+    playBtn.addEventListener("click", () => {
+      void video.play().catch(() => {});
+    });
+  }
+
+  video.addEventListener("play", () => shell.classList.add("is-playing"));
+  video.addEventListener("pause", () => shell.classList.remove("is-playing"));
+  video.addEventListener("ended", () => shell.classList.remove("is-playing"));
+
+  const chapterTimes = chapterBtns.map((btn) => ({
+    btn,
+    sec: Number(btn.dataset.videoSeek || 0),
+  }));
+
+  video.addEventListener("timeupdate", () => {
+    if (!chapterTimes.length) return;
+    const now = video.currentTime;
+    let current = chapterTimes[0];
+    for (const item of chapterTimes) {
+      if (now + 0.25 >= item.sec) current = item;
+    }
+    setActiveChapterBtn(current.btn);
+  });
+
+  for (const { btn, sec } of chapterTimes) {
+    btn.addEventListener("click", () => {
+      setActiveChapterBtn(btn);
+      const jumpAndPlay = () => {
+        try {
+          video.currentTime = sec;
+        } catch {}
+        void video.play().catch(() => {});
+      };
+      if (video.readyState >= 1) {
+        jumpAndPlay();
+      } else {
+        video.addEventListener("loadedmetadata", jumpAndPlay, { once: true });
+        video.load();
+      }
+    });
+  }
+}
+
+/* ==========================================================================
    Bootstrap
    ========================================================================== */
 setupMenusAndTheme();
+setupPromoVideo();
 applyLanguage(currentLang);
 setupHeroStage();
 setupLiveSparklines();

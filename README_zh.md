@@ -41,6 +41,13 @@
 
 ## 实机演示与界面预览
 
+### 30 秒实机宣传片（鼠标跟随、特写聚焦与完整工作流）
+由真实桌面端渲染录制的 30 秒产品巡礼——依次演示点击连接分屏终端、NVIDIA GPU 与服务器实时脉搏聚焦、Agent-TUI 四源补全与 `#` AI 静态高危拦截、双通道 SFTP 在线编辑与明暗主题无感瞬切：
+
+[![观看 TermPulse 30 秒实机宣传片](site/media/promo-poster-zh.jpg)](https://termpulse.yanghyy.com/#video-tour)
+
+> ▶ **[前往官网观看（支持章节跳转）](https://termpulse.yanghyy.com/#video-tour)** · **[直接打开 MP4（1280×720, 30fps）](https://termpulse.yanghyy.com/media/promo-zh.mp4)**
+
 ### Agent-TUI 四源智能补全 & 可选 `#` AI 安全草稿
 融合内置运维规则、远端 SFTP 路径、历史命令与片段的四源补全，搭配可选的 `#` 自然语言草稿生成与确定性静态风险评级（高危命令红色警示）——结果永远停留在命令栏草稿箱待人工审阅，绝不自动按回车。
 

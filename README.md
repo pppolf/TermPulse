@@ -41,6 +41,13 @@ Managing remote servers daily often means juggling heavy Electron terminals, pay
 
 ## Interactive Demos & Screenshots
 
+### 30-Second Product Film (Cursor-Guided Zoom Showcase)
+Watch a 30-second cursor-guided walkthrough of TermPulse's real desktop UI — split-pane SSH, live NVIDIA GPU & server telemetry, Agent-TUI completion, guarded `#` AI command drafts, inline CodeMirror 6 SFTP editing, and instant Dark/Light theme switching:
+
+[![Watch the 30-second TermPulse product film](site/media/promo-poster-en.jpg)](https://termpulse.yanghyy.com/#video-tour)
+
+> ▶ **[Watch with interactive chapters on termpulse.yanghyy.com](https://termpulse.yanghyy.com/#video-tour)** · **[Direct MP4 (1280×720, 30fps)](https://termpulse.yanghyy.com/media/promo-en.mp4)**
+
 ### Agent-TUI Smart Completion & Safe `#` AI Drafts
 Four-source merged completion (`Rules` / `SFTP Paths` / `History` / `Snippets`) plus optional `#` natural-language command drafts with deterministic static risk classification (`Low` vs `High-Risk` red guard) — always populating the draft for review and never auto-executing.
 

@@ -219,6 +219,12 @@
                 </svg>
                 <span id="hero-primary-label" data-i18n="hero.ctaPrimary">下载 TermPulse</span>
               </a>
+              <a class="btn" href="#video-tour">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <polygon points="6 4 20 12 6 20 6 4" />
+                </svg>
+                <span data-i18n="hero.ctaVideo">观看 30 秒宣传片</span>
+              </a>
               <a class="btn" href="#download" data-i18n="hero.ctaSecondary">全部平台与校验值</a>
             </div>
 
@@ -694,6 +700,83 @@
             <span class="stat-label" data-i18n="stats.p4Label">明文凭据落盘</span>
             <strong class="stat-value">0</strong>
             <span class="stat-caption" data-i18n="stats.p4Cap">系统密钥链 + Argon2id 加密保险库</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           2.5. 30-SECOND CURSOR-GUIDED PROMO VIDEO SHOWCASE
+           ================================================================ -->
+      <section class="section site-wrap video-section" id="video-tour" aria-labelledby="video-title">
+        <div class="section-head" data-rise>
+          <h2 id="video-title" data-i18n="video.title">30 秒实机巡礼：鼠标跟随、聚焦与核心工作流</h2>
+          <p data-i18n="video.sub">
+            直接由真实桌面端渲染录制——完整展示分屏终端、NVIDIA GPU 实时脉搏、Agent-TUI 补全、AI 安全草稿、SFTP 远程编辑与明暗主题瞬切。
+          </p>
+        </div>
+
+        <div class="video-showcase-card" data-rise>
+          <div class="video-frame-shell" id="promo-video-shell">
+            <video
+              id="promo-video"
+              controls
+              playsinline
+              preload="metadata"
+              poster="./media/promo-poster-zh.jpg"
+            >
+              <source id="promo-video-src" src="./media/promo-zh.mp4" type="video/mp4" />
+            </video>
+
+            <button
+              type="button"
+              class="video-play-overlay"
+              id="promo-video-play"
+              aria-label="播放 30 秒实机宣传片"
+            >
+              <span class="video-play-ring" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="7 4 20 12 7 20 7 4" />
+                </svg>
+              </span>
+              <span class="video-play-badge" data-i18n="video.playLabel">播放 30s 实机宣传片</span>
+            </button>
+          </div>
+
+          <div class="video-chapters" role="group" aria-label="宣传片章节跳转">
+            <button type="button" class="video-chapter-btn is-active" data-video-seek="1.8">
+              <span class="video-ch-time">0:02</span>
+              <span data-i18n="video.ch1">分屏终端与会话连接</span>
+            </button>
+            <button type="button" class="video-chapter-btn" data-video-seek="6.5">
+              <span class="video-ch-time">0:07</span>
+              <span data-i18n="video.ch2">CPU / GPU 实时监控</span>
+            </button>
+            <button type="button" class="video-chapter-btn" data-video-seek="10.5">
+              <span class="video-ch-time">0:11</span>
+              <span data-i18n="video.ch3">Agent-TUI 与 AI 护栏</span>
+            </button>
+            <button type="button" class="video-chapter-btn" data-video-seek="18.5">
+              <span class="video-ch-time">0:19</span>
+              <span data-i18n="video.ch4">SFTP 与 CodeMirror 6</span>
+            </button>
+            <button type="button" class="video-chapter-btn" data-video-seek="23.5">
+              <span class="video-ch-time">0:24</span>
+              <span data-i18n="video.ch5">明暗主题实时瞬切</span>
+            </button>
+          </div>
+
+          <div class="video-footer-note">
+            <span data-i18n="video.specNote">1280×720 · 30fps H.264 · 自动随页面语言切换中英文实机版本</span>
+            <a
+              id="promo-video-direct"
+              class="video-direct-link"
+              href="./media/promo-zh.mp4"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="video.directLink"
+            >
+              下载 / 独立窗口打开 MP4 →
+            </a>
           </div>
         </div>
       </section>
