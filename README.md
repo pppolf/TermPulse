@@ -15,13 +15,50 @@
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-64748b?style=flat-square)](#download--installation)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg?style=flat-square)](LICENSE)
 
+<br />
+
+<img src="docs/media/en/hero-dark.png" alt="TermPulse — Split-pane SSH terminal, live NVIDIA GPU & server monitor, and dual-channel SFTP workspace" width="100%" />
+
 </div>
 
 ---
 
-## Overview
+## Why TermPulse?
 
-Managing remote servers daily often means switching back and forth between separate SSH terminals, SFTP file managers, server monitors, and local code editors. **TermPulse** unifies these everyday workflows into a single lightweight, native application with zero plaintext credential storage:
+Managing remote servers daily often means juggling heavy Electron terminals, paywalled sync accounts, separate SFTP apps, and ad-hoc monitoring commands. **TermPulse** unifies these everyday workflows into a single lightweight, native **Tauri 2 + Rust** workbench with zero plaintext credential storage:
+
+| Dimension | TermPulse | Typical Electron / Commercial Clients |
+| --- | --- | --- |
+| **Runtime & Installer Size** | **Native Rust + Tauri 2** (~7 MB Windows / ~9.5 MB macOS) | Bundled Chromium/Electron (~150–300 MB+) |
+| **License & Account Wall** | **100% MIT Open Source**, no login, no telemetry | Closed-source or freemium paywalls & mandatory accounts |
+| **Live Server & GPU Monitor** | Built-in CPU, Memory, Network, **NVIDIA/AMD GPU**, Docker & systemd | Usually missing or requires separate remote agent install |
+| **SFTP & Remote Editor** | **Dual-channel SFTP** (6-way parallel, resume, CWD sync) + **CodeMirror 6** | Single-channel blocking transfers or external editor round-trips |
+| **Completion & AI Safety** | 4-source Agent-TUI + optional `#` AI drafts with **static risk guard (never auto-runs)** | Often absent or lacks static destructive-command guardrails |
+| **Security & Updates** | OS Keyring + **Argon2id/AES-256-GCM v2 AAD vault**, TOFU, **Minisign** updates | Frequently plaintext configs or unsigned auto-updates |
+| **Mobile Companion** | **Native Android ARM64 APK** included with encrypted backup migration | Desktop-only or paid mobile tier |
+
+---
+
+## Interactive Demos & Screenshots
+
+### Agent-TUI Smart Completion & Safe `#` AI Drafts
+Four-source merged completion (`Rules` / `SFTP Paths` / `History` / `Snippets`) plus optional `#` natural-language command drafts with deterministic static risk classification (`Low` vs `High-Risk` red guard) — always populating the draft for review and never auto-executing.
+
+![TermPulse Agent-TUI completion and optional AI command drafts with static risk guard](docs/media/en/demo-completion-ai.gif)
+
+### Live GPU & Server Telemetry, Inline SFTP Editor & Instant Theme Switch
+Real-time sparklines over an isolated SSH `exec` channel, one-click CodeMirror 6 remote file editing with atomic `.part` saves, and instant Dark / Light theme switching without dropping live sessions.
+
+![TermPulse live telemetry, CodeMirror 6 remote editor, and Dark/Light theme switching](docs/media/en/demo-workbench.gif)
+
+### Light Theme & Built-In Remote Code Editor (CodeMirror 6)
+Syntax highlighting across 19 server and config formats (Nginx, Dockerfile, YAML, Shell, TOML, SQL, Python, Rust, Go, and more) with permission-preserving atomic `Ctrl/Cmd + S` upload.
+
+<img src="docs/media/en/editor-light.png" alt="TermPulse Light Theme with built-in CodeMirror 6 remote Nginx config editor" width="100%" />
+
+---
+
+## Overview
 
 - **One multiplexed SSH connection**: Interactive terminal, live server telemetry, SFTP browsing, and concurrent file transfers share a single encrypted connection without interfering with one another.
 - **Completion strictly decoupled from execution**: Smart TUI suggestions and optional AI command drafts always populate the draft buffer for review—never auto-pressing Enter.

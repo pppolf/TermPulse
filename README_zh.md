@@ -15,13 +15,50 @@
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-64748b?style=flat-square)](#下载与安装)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg?style=flat-square)](LICENSE)
 
+<br />
+
+<img src="docs/media/zh/hero-dark.png" alt="TermPulse — 多窗格分屏 SSH 终端、NVIDIA GPU 与服务器实时监控及双通道 SFTP 工作台" width="100%" />
+
 </div>
 
 ---
 
-## 项目简介
+## 为什么选择 TermPulse？
 
-日常管理远程服务器时，往往需要在 SSH 终端、SFTP 工具、服务器监控面板与本地代码编辑器之间频繁切换。**TermPulse** 将这些高频运维场景整合进一个轻量、克制、零明文凭据落盘的原生应用中：
+日常管理远程服务器时，往往需要在笨重的 Electron 终端、带账号墙的商业客户端、独立 SFTP 工具与监控命令之间频繁切换。**TermPulse** 基于 **Tauri 2 + Rust** 打造，将全部高频运维场景整合进一个原生轻量、零明文凭据落盘的工作台：
+
+| 对比维度 | TermPulse | 常见 Electron / 商业闭源客户端 |
+| --- | --- | --- |
+| **底层架构与体积** | **原生 Rust + Tauri 2**（Windows 安装包仅 ~7 MB / macOS ~9.5 MB） | 内嵌 Chromium/Electron（动辄 150~300 MB+） |
+| **开源与账号限制** | **100% MIT 完全开源**，免登录、无广告、零遥测 | 闭源收费墙、功能阉割或强制云账号登录 |
+| **实时服务器与 GPU 监控** | 内置 CPU、内存、网络、**NVIDIA/AMD 显卡**、Docker 与 systemd（免装 Agent） | 多数缺失或需要远端额外安装监控服务端 |
+| **SFTP 与远程编辑** | **双通道隔离 SFTP**（6 并发、断点续传、跟随 `cd`）+ **CodeMirror 6 编辑器** | 单通道传输阻塞浏览，或需下载回本地改完再传 |
+| **补全与 AI 安全边界** | 四源 Agent-TUI 补全 + 可选 `#` AI 草稿，**静态高危拦截、绝不自动执行** | 缺少运维语境补全或缺乏静态高危命令兜底 |
+| **安全与自动更新** | 系统 Keyring + **Argon2id/AES-256-GCM v2 AAD 保险库**、TOFU、**Minisign 验签** | 部分明文落盘配置或无密码学验签更新 |
+| **移动端配套** | **原生 Android ARM64 APK**，支持加密备份包一键跨端迁移 | 仅桌面端或移动端单独付费 |
+
+---
+
+## 实机演示与界面预览
+
+### Agent-TUI 四源智能补全 & 可选 `#` AI 安全草稿
+融合内置运维规则、远端 SFTP 路径、历史命令与片段的四源补全，搭配可选的 `#` 自然语言草稿生成与确定性静态风险评级（高危命令红色警示）——结果永远停留在命令栏草稿箱待人工审阅，绝不自动按回车。
+
+![TermPulse Agent-TUI 智能补全与 AI 自然语言命令草稿静态高危拦截演示](docs/media/zh/demo-completion-ai.gif)
+
+### 实时 GPU / 服务器监控、在线编辑器与暗/亮主题无缝切换
+独立 SSH `exec` 通道驱动的实时折线图与 GPU 指标、SFTP 面板一键打开 CodeMirror 6 远程编辑器，以及暗/亮色主题实时无感切换（不断开任何活跃会话）。
+
+![TermPulse 实时监控、CodeMirror 6 远程编辑与暗亮主题切换演示](docs/media/zh/demo-workbench.gif)
+
+### 浅色主题 & 内置远程代码编辑器（CodeMirror 6）
+支持 19 种常见服务器与配置语法高亮（Nginx、Dockerfile、YAML、Shell、TOML、SQL、Python、Rust、Go 等），按 `Ctrl/Cmd + S` 通过 `.part` 临时文件原子替换保存并保留原文件权限。
+
+<img src="docs/media/zh/editor-light.png" alt="TermPulse 浅色主题与内置 CodeMirror 6 远程 Nginx 配置文件编辑器" width="100%" />
+
+---
+
+## 项目简介
 
 - **单条 SSH 连接四通道复用**：交互终端、实时服务器监控、SFTP 目录浏览与并发文件传输共享同一条加密连接，互不干扰。
 - **补全与执行严格解耦**：无论 Agent-TUI 智能补全还是可选的 AI 自然语言命令草稿，都仅填入草稿供人工确认，绝不误发回车。
