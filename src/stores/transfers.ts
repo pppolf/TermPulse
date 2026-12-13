@@ -117,6 +117,7 @@ export const useTransfersStore = defineStore("transfers", () => {
         error: null,
       };
       items.value.unshift(item);
+      item = items.value[0]!;
     }
 
     try {
@@ -250,6 +251,7 @@ export const useTransfersStore = defineStore("transfers", () => {
         error: null,
       };
       items.value.unshift(item);
+      item = items.value[0]!;
     }
 
     try {
