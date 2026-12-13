@@ -151,6 +151,13 @@ TermPulse checks for new releases automatically and verifies every update before
 
 ---
 
+## Security, Privacy & Code Signing
+
+- **Security Policy**: See [SECURITY.md](SECURITY.md) for vulnerability reporting and security architecture details.
+- **Code Signing & Privacy Policy**: See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). TermPulse collects zero telemetry and will not transfer any information to other networked systems unless specifically requested by the user.
+
+---
+
 ## License
 
 TermPulse is open-source software released under the [MIT License](LICENSE). Issues and Pull Requests are welcome!

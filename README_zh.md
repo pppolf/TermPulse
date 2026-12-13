@@ -151,6 +151,13 @@ TermPulse 内置安全校验的应用内更新（云端镜像与 GitHub Releases
 
 ---
 
+## 安全、隐私与代码签名政策
+
+- **安全披露政策**：安全架构说明与漏洞私密报告渠道见 [SECURITY.md](SECURITY.md)。
+- **代码签名与隐私政策**：详见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。TermPulse 零遥测、无埋点，除用户主动发起的连接与更新检查外不会向任何外部网络传输数据。
+
+---
+
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。欢迎提交 Issue 与 Pull Request！
